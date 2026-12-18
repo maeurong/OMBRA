@@ -316,8 +316,8 @@ impl MeteoError {
     /// Whether the file was read and found not to be hourly, as opposed to not
     /// read at all. The Corsa stops on both and says which: `SenzaMeteo` for a
     /// file that is not there, `MeteoNonOrario` for one that is not hourly,
-    /// which would pair every Ora with the wrong record. Not hourly is a minute that is not 0 or 60, a month, day or hour
-    /// outside the calendar, an hour written twice, an hour missing or out of
+    /// which would pair every Ora with the wrong record. Not hourly is a minute
+    /// that is not 0 or 60, a month, day or hour outside the calendar, an hour written twice, an hour missing or out of
     /// order. `GiornoAssente` and `GiornoMonco` answer no: they come from
     /// `ore_dal`, on a file that was read, and say a Periodo does not fit in
     /// it.
@@ -441,8 +441,9 @@ fn misurato(valore: f64, assente: f64) -> Option<f64> {
 
 /// As [`misurato`], for a field whose sentinel is the top of a range the
 /// format caps below it: the value is missing when it reaches the sentinel,
-/// as upstream reads the pressure
-/// (`solweig@41840b7 pysrc/solweig/io_epw.py:349-353` and `:393`).
+/// as upstream reads the pressure and the three radiations
+/// (`solweig@41840b7 pysrc/solweig/io_epw.py:349-353` and `:393`). A value that
+/// is not a number is missing too.
 fn misurato_sotto(valore: f64, assente: f64) -> Option<f64> {
     (valore < assente).then_some(valore)
 }
@@ -574,15 +575,15 @@ impl Epw {
                 ora,
                 temperatura_c: misurato(leggi(7, "la temperatura dell'aria")?, ASSENTE_TEMPERATURA),
                 umidita_relativa: misurato(leggi(9, "l'umidità relativa")?, ASSENTE_PERCENTO),
-                globale_orizzontale_wm2: misurato(
+                globale_orizzontale_wm2: misurato_sotto(
                     leggi(14, "la radiazione globale orizzontale")?,
                     ASSENTE_RADIAZIONE,
                 ),
-                diretta_normale_wm2: misurato(
+                diretta_normale_wm2: misurato_sotto(
                     leggi(15, "la radiazione diretta normale")?,
                     ASSENTE_RADIAZIONE,
                 ),
-                diffusa_orizzontale_wm2: misurato(
+                diffusa_orizzontale_wm2: misurato_sotto(
                     leggi(16, "la radiazione diffusa orizzontale")?,
                     ASSENTE_RADIAZIONE,
                 ),

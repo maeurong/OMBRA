@@ -1111,6 +1111,27 @@ fn la_pressione_si_legge_dall_epw() {
 }
 
 #[test]
+fn una_radiazione_sopra_il_segnaposto_e_assente_come_la_legge_monte() {
+    // Upstream reads ghi, dni and dhi as missing at or above 9999 W/m2
+    // (solweig@41840b7 pysrc/solweig/io_epw.py:349-353 and :393), and 9998 is a
+    // value.
+    let f = leggi(&epw(vec![riga(
+        7, 15, 1, "20", "50", "99999", "10000", "9999.5", "90", "2",
+    )]))
+    .unwrap();
+    let ora = f.ore_dal(data(7, 15), 1).unwrap()[0];
+    assert_eq!(ora.globale_orizzontale_wm2, None);
+    assert_eq!(ora.diretta_normale_wm2, None);
+    assert_eq!(ora.diffusa_orizzontale_wm2, None);
+    let f = leggi(&epw(vec![riga(
+        7, 15, 1, "20", "50", "9998", "9998", "9998", "90", "2",
+    )]))
+    .unwrap();
+    let ora = f.ore_dal(data(7, 15), 1).unwrap()[0];
+    assert_eq!(ora.globale_orizzontale_wm2, Some(9998.0));
+}
+
+#[test]
 fn una_pressione_sopra_il_segnaposto_e_assente_come_la_legge_monte() {
     // Upstream reads the pressure as missing at or above 999999 Pa, not only at
     // it (solweig@41840b7 pysrc/solweig/io_epw.py:393): a file that writes

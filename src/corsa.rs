@@ -84,11 +84,15 @@ pub enum CorsaError {
         ora: String,
         campo: &'static str,
     },
-    /// A pressure outside the 300 to 1100 hPa the upstream accepts. The file
-    /// writes pascal, and a pressure of the wrong unit lands far outside.
-    PressioneFuoriIntervallo {
+    /// A value outside the range upstream accepts for it: humidity, pressure
+    /// or one of the radiations. `ammesso` says the range. The pressure is in
+    /// hPa and the file writes pascal, so one of the wrong unit lands far
+    /// outside.
+    ValoreFuoriIntervallo {
         ora: String,
-        hpa: f64,
+        campo: &'static str,
+        valore: f64,
+        ammesso: &'static str,
     },
     Derivazione(DerivazioneError),
     Progetto(ProgettoError),
@@ -115,19 +119,32 @@ impl fmt::Display for CorsaError {
             Self::MeteoNonOrario(e) => write!(f, "file meteo: {e}"),
             Self::SenzaMeteo(file) => write!(
                 f,
-                "il file meteo {} non c'è o non si legge: senza fuso orario e senza \
-                 valori meteorologici la Corsa non calcola niente",
+                "il file meteo {} non c'è o non si legge: controlla il percorso «meteo» del \
+                 Periodo. Senza fuso orario e senza valori meteorologici la Corsa non \
+                 calcola niente",
                 file.display()
             ),
             Self::MeteoNonAbbinato(motivo) => write!(f, "file meteo: {motivo}"),
             Self::MeteoMancante { ora, campo } => write!(
                 f,
-                "file meteo: manca il valore «{campo}» dell'Ora {ora}, e la Corsa non lo riempie"
+                "file meteo: manca il valore «{campo}» dell'Ora {ora}, o non è un numero \
+                 finito: completa il valore nel file o cambia Periodo"
             ),
-            Self::PressioneFuoriIntervallo { ora, hpa } => write!(
+            Self::ValoreFuoriIntervallo {
+                ora,
+                campo,
+                valore,
+                ammesso,
+            } => write!(
                 f,
-                "file meteo: la pressione dell'Ora {ora} è {hpa} hPa, fuori dai 300–1100 hPa \
-                 che il nucleo accetta: la colonna del file è in pascal"
+                "file meteo: il valore «{campo}» dell'Ora {ora} è {valore}, fuori dai {ammesso} \
+                 che il Motore accetta{}",
+                if *campo == "pressione" {
+                    ": il file scrive la pressione in Pa e qui è letta in hPa, dopo la divisione \
+                     per 100"
+                } else {
+                    ""
+                }
             ),
             Self::Derivazione(e) => write!(f, "derivazione: {e}"),
             Self::Progetto(e) => write!(f, "progetto: {e}"),
@@ -271,7 +288,8 @@ struct PeriodoCitato<'a> {
     /// Whether the Periodo runs off the end of the weather file and goes on
     /// from its first hour. Only a file of a whole year is allowed to, and then
     /// it is a modelling claim: the year after the last has no weather of its
-    /// own, and this says it was borrowed.
+    /// own, and this says it was borrowed. False in the Giornale of a Corsa
+    /// that was refused for running off a file that is not a whole year.
     avvolto_sul_file_meteo: bool,
 }
 
@@ -395,8 +413,9 @@ fn coordinate<'a>(
 /// of `maeurong/OMBRA` and ADR 0005.
 ///
 /// Everything the Motore needs from the weather is checked here and nothing is
-/// filled: a value the file declares missing, and a pressure outside the range
-/// upstream accepts, stop the Corsa and name the Ora. The wind is the exception
+/// filled: a value the file declares missing or writes as a number that is not
+/// finite, and a value outside the range upstream accepts for it, stop the
+/// Corsa and name the Ora. The wind is the exception
 /// and is not checked: an Ora without it has no UTCI and everything else of it
 /// stands.
 ///
@@ -409,7 +428,7 @@ fn coordinate<'a>(
 ///
 /// [`CorsaError::MeteoNonAbbinato`] for a time zone an Ora cannot be written
 /// against, a Periodo that does not fit the file, or a date the file lacks;
-/// [`CorsaError::MeteoMancante`] and [`CorsaError::PressioneFuoriIntervallo`]
+/// [`CorsaError::MeteoMancante`] and [`CorsaError::ValoreFuoriIntervallo`]
 /// for the values.
 pub fn record_delle_ore<'a>(
     epw: &'a Epw,
@@ -442,30 +461,66 @@ pub fn record_delle_ore<'a>(
                 ))
             })
         };
+        // The ranges are upstream's `Weather.__post_init__`
+        // (`solweig@41840b7 pysrc/solweig/models/weather.py:107-117`): humidity
+        // in [0, 100], pressure in [300, 1100] hPa, the three radiations not
+        // below zero. Upstream has no range for the air temperature, and
+        // neither has this.
         let del_record = [
-            (valori.temperatura_c, "temperatura"),
-            (valori.umidita_relativa, "umidità"),
-            (valori.pressione_hpa, "pressione"),
-            (valori.globale_orizzontale_wm2, "globale"),
-            (valori.diretta_normale_wm2, "diretta"),
-            (valori.diffusa_orizzontale_wm2, "diffusa"),
+            (
+                valori.temperatura_c,
+                "temperatura",
+                f64::NEG_INFINITY..=f64::INFINITY,
+                "",
+            ),
+            (valori.umidita_relativa, "umidità", 0.0..=100.0, "0–100 %"),
+            (
+                valori.pressione_hpa,
+                "pressione",
+                300.0..=1100.0,
+                "300–1100 hPa",
+            ),
+            (
+                valori.globale_orizzontale_wm2,
+                "globale",
+                0.0..=f64::INFINITY,
+                "0 W/m2 o più",
+            ),
+            (
+                valori.diretta_normale_wm2,
+                "diretta",
+                0.0..=f64::INFINITY,
+                "0 W/m2 o più",
+            ),
+            (
+                valori.diffusa_orizzontale_wm2,
+                "diffusa",
+                0.0..=f64::INFINITY,
+                "0 W/m2 o più",
+            ),
         ];
-        if let Some(&(_, campo)) = del_record.iter().find(|(valore, _)| valore.is_none()) {
+        // A value that is not a finite number is as missing as a sentinel: the
+        // reader takes "NaN" and "inf" for numbers, and a NaN would pass every
+        // range below.
+        if let Some((_, campo, ..)) = del_record
+            .iter()
+            .find(|(valore, ..)| !valore.is_some_and(f64::is_finite))
+        {
             return Err(CorsaError::MeteoMancante { ora: iso()?, campo });
         }
-        if let Some(hpa) = valori.pressione_hpa {
-            if !(PRESSIONE_MINIMA_HPA..=PRESSIONE_MASSIMA_HPA).contains(&hpa) {
-                return Err(CorsaError::PressioneFuoriIntervallo { ora: iso()?, hpa });
+        for (valore, campo, intervallo, ammesso) in &del_record {
+            if let Some(valore) = valore.filter(|v| !intervallo.contains(v)) {
+                return Err(CorsaError::ValoreFuoriIntervallo {
+                    ora: iso()?,
+                    campo,
+                    valore,
+                    ammesso,
+                });
             }
         }
     }
     Ok(record)
 }
-
-/// The range of pressure upstream's `Weather` accepts, in hPa
-/// (`solweig@41840b7 pysrc/solweig/models/weather.py:114-115`).
-const PRESSIONE_MINIMA_HPA: f64 = 300.0;
-const PRESSIONE_MASSIMA_HPA: f64 = 1100.0;
 
 /// The sun of an Ora is computed at its centre: Ora `k` of a Periodo, counted
 /// from zero, runs from `k` to `k + 1` hours after midnight of the first day,
@@ -871,7 +926,8 @@ pub fn esegui(
                 Stagione::SenzaFoglie => "senza foglie",
             },
             inizio: periodo.inizio,
-            avvolto_sul_file_meteo: meteo.is_ok_and(|e| e.si_avvolge(periodo.inizio, periodo.ore)),
+            avvolto_sul_file_meteo: meteo
+                .is_ok_and(|e| e.e_anno_intero() && e.si_avvolge(periodo.inizio, periodo.ore)),
         },
     )?;
     giornale.annota("ingresso", &ingressi)?;

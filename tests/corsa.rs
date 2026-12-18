@@ -1215,6 +1215,156 @@ fn un_fuso_a_mezz_ora_arriva_intero_fino_al_giornale() {
     );
 }
 
+/// A file of 15 July, 24 hours, with `cambia` applied to the record of hour 2.
+fn epw_con_il_secondo_record_cambiato(cambia: &[(usize, &str)]) -> ombra::meteo::Epw {
+    let righe: Vec<String> = (1..=24)
+        .map(|ora| riga_epw(7, 15, ora, "0", if ora == 2 { cambia } else { &[] }))
+        .collect();
+    ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe)).unwrap()
+}
+
+#[test]
+fn un_valore_non_finito_vale_mancante() {
+    // The reader takes "NaN" and "inf" for numbers. A NaN compares false with
+    // every bound, so without this it would pass every range below.
+    for (colonna, valore, campo) in [
+        (7, "NaN", "temperatura"),
+        (7, "inf", "temperatura"),
+        (9, "NaN", "umidità"),
+        (14, "inf", "globale"),
+        (15, "NaN", "diretta"),
+        (16, "-inf", "diffusa"),
+    ] {
+        let epw = epw_con_il_secondo_record_cambiato(&[(colonna, valore)]);
+        let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
+        assert!(
+            matches!(&errore, CorsaError::MeteoMancante { campo: c, .. } if *c == campo),
+            "{campo} = {valore}: {errore:?}"
+        );
+    }
+}
+
+#[test]
+fn un_valore_fuori_dall_intervallo_di_monte_ferma_la_corsa() {
+    // Upstream's `Weather.__post_init__` (solweig@41840b7
+    // pysrc/solweig/models/weather.py:107-117): humidity in [0, 100], the three
+    // radiations not below zero. The edges are inside; the air temperature has
+    // no range.
+    for (colonna, valore, campo) in [
+        (9, "101", "umidità"),
+        (9, "-1", "umidità"),
+        (14, "-1", "globale"),
+        (15, "-1", "diretta"),
+        (16, "-1", "diffusa"),
+    ] {
+        let epw = epw_con_il_secondo_record_cambiato(&[(colonna, valore)]);
+        let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
+        match &errore {
+            CorsaError::ValoreFuoriIntervallo {
+                ora,
+                campo: c,
+                valore: v,
+                ..
+            } => {
+                assert_eq!(ora, "2021-07-15T01:00+01:00/PT1H", "{campo}");
+                assert_eq!(*c, campo);
+                assert_eq!(*v, valore.parse::<f64>().unwrap());
+            }
+            altro => panic!("{campo} = {valore}: {altro:?}"),
+        }
+    }
+    for (colonna, valore) in [
+        (9, "0"),
+        (9, "100"),
+        (14, "0"),
+        (15, "0"),
+        (16, "0"),
+        (7, "-60"),
+    ] {
+        let epw = epw_con_il_secondo_record_cambiato(&[(colonna, valore)]);
+        assert!(
+            corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).is_ok(),
+            "colonna {colonna} = {valore}"
+        );
+    }
+}
+
+#[test]
+fn il_vento_mancante_non_ferma_la_corsa() {
+    // The wind is the one value an Ora can lack: its UTCI will be NaN and the
+    // rest of the Ora stands. 999 is what the file writes for "not measured".
+    let epw = epw_con_il_secondo_record_cambiato(&[(22, "999")]);
+    let record = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap();
+    assert_eq!(record[0].vento_ms, Some(4.0));
+    assert_eq!(record[1].vento_ms, None);
+    assert_eq!(record[2].vento_ms, Some(4.0));
+}
+
+/// A non-leap year of 8760 records, every value present.
+fn righe_di_un_anno_intero() -> Vec<String> {
+    const GIORNI: [u32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    (1..=12)
+        .flat_map(|mese| {
+            (1..=GIORNI[mese as usize - 1]).flat_map(move |giorno| {
+                (1..=24).map(move |ora| riga_epw(mese, giorno, ora, "0", &[]))
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn il_giornale_dice_se_il_periodo_si_avvolge_sul_file_meteo() {
+    // A whole year lets a Periodo from 31 December go on from 1 January, and
+    // the Giornale says it did. A file of two days does not: the Corsa is
+    // refused and its Giornale does not claim a wrap that never happened.
+    let casi = [
+        (
+            "anno-intero",
+            righe_di_un_anno_intero(),
+            12,
+            31,
+            26,
+            true,
+            None,
+        ),
+        (
+            "due-giorni",
+            due_giorni("0")
+                .iter()
+                .map(|(g, o, m)| riga_epw(7, *g, *o, m, &[]))
+                .collect(),
+            7,
+            15,
+            49,
+            false,
+            Some("anno intero"),
+        ),
+    ];
+    for (nome, righe, mese, giorno, ore, avvolto, errore_atteso) in casi {
+        let dir = tempdir_di_prova(&format!("avvolto-{nome}"));
+        let percorso = dir.join("prova.epw");
+        fs::write(&percorso, testo_epw(1.0, &righe)).unwrap();
+        let mut progetto = progetto_di_prova(6, vec![periodo("p", mese, giorno, ore)]);
+        progetto.periodi[0].meteo = percorso;
+        ombra::progetto::scrivi(&dir, &progetto).unwrap();
+        let rapporto = corsa::esegui_progetto(&dir).unwrap();
+
+        let esito = &rapporto.corse[0];
+        match errore_atteso {
+            None => assert_eq!(esito.errore, None, "{nome}"),
+            Some(testo) => {
+                let errore = esito.errore.as_deref().expect(nome);
+                assert!(errore.contains(testo), "{nome}: {errore}");
+            }
+        }
+        assert_eq!(
+            rileggi(&esito.giornale)["periodo"]["avvolto_sul_file_meteo"].as_bool(),
+            Some(avvolto),
+            "{nome}"
+        );
+    }
+}
+
 #[test]
 fn senza_file_meteo_la_corsa_si_ferma() {
     // Without the file there is no time zone and no weather: a Corsa that went
@@ -1228,8 +1378,13 @@ fn senza_file_meteo_la_corsa_si_ferma() {
 
     let esito = &rapporto.corse[0];
     let errore = esito.errore.as_deref().expect("la Corsa deve fermarsi");
-    assert!(errore.contains("questo-file-non-esiste.epw"), "{errore}");
+    // The variant, through its text: `esegui` hands the error back as a string.
+    assert_eq!(
+        errore,
+        CorsaError::SenzaMeteo(dir.join("questo-file-non-esiste.epw")).to_string()
+    );
     assert!(errore.contains("non c'è o non si legge"), "{errore}");
+    assert!(errore.contains("controlla il percorso"), "{errore}");
     assert!(esito.campi.is_none(), "niente è stato calcolato");
 
     let tabella = rileggi(&esito.giornale);
@@ -1387,7 +1542,7 @@ fn un_valore_mancante_prima_dell_ultima_ora_ferma_la_corsa_prima_di_ogni_passo()
     assert!(esito.campi.is_none());
     let tabella = rileggi(&esito.giornale);
     assert_eq!(tabella["conclusione"]["esito"].as_str(), Some("fallita"));
-    for sezione in ["cielo", "campo", "serie", "verifica_ombra"] {
+    for sezione in ["sole", "cielo", "campo", "serie", "verifica_ombra"] {
         assert!(!tabella.contains_key(sezione), "{sezione}");
     }
 }
@@ -1408,15 +1563,19 @@ fn una_pressione_fuori_dall_intervallo_ferma_la_corsa_e_dice_ora_e_valore() {
                 .unwrap();
         let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
         match &errore {
-            CorsaError::PressioneFuoriIntervallo { ora, hpa: trovata } => {
+            CorsaError::ValoreFuoriIntervallo {
+                ora, campo, valore, ..
+            } => {
                 assert_eq!(ora, "2021-07-15T02:00+01:00/PT1H");
-                assert!((trovata - pascal.parse::<f64>().unwrap() / 100.0).abs() < 1e-9);
+                assert_eq!(*campo, "pressione");
+                assert!((valore - pascal.parse::<f64>().unwrap() / 100.0).abs() < 1e-9);
             }
             altro => panic!("{pascal} Pa, variante: {altro:?}"),
         }
         let testo = errore.to_string();
         assert!(testo.contains("2021-07-15T02:00+01:00/PT1H"), "{testo}");
         assert!(testo.contains(hpa), "{testo}");
+        assert!(testo.contains("Pa") && testo.contains("Motore"), "{testo}");
     }
     // The edges are inside.
     for pascal in ["30000", "110000"] {
