@@ -251,7 +251,8 @@ fn attenuazione(ombra: &Raster, trasmissivita: f32) -> Raster {
 ///
 /// # Panics
 ///
-/// If the rasters of `ombra_per_strato` do not have shape `forma`. The Motore
+/// If `strati` and `ombra_per_strato` differ in length, or if the rasters of
+/// `ombra_per_strato` do not have shape `forma`. The Motore
 /// builds them on the surface model, so no Progetto gets here.
 ///
 /// [`motore::OmbreDellOra::ombra_per_strato`]: crate::motore::OmbreDellOra::ombra_per_strato
@@ -260,7 +261,11 @@ pub fn trasmissivita_lungo_il_raggio(
     strati: &[StratoDiChioma],
     ombra_per_strato: &[Raster],
 ) -> Raster {
-    debug_assert_eq!(strati.len(), ombra_per_strato.len());
+    assert_eq!(
+        strati.len(),
+        ombra_per_strato.len(),
+        "uno Strato di chioma senza la sua ombra, o l'ombra di uno Strato che non c'è"
+    );
     let mut lungo_il_raggio = Raster::ones(forma);
     for (strato, ombra) in strati.iter().zip(ombra_per_strato) {
         // `Zip` and not `*=`, which would stretch a raster of another shape.
@@ -285,9 +290,10 @@ pub fn trasmissivita_lungo_il_raggio(
 /// `svfbuveg = svf − volta_coperta · (1 − trasmissivita_verso_il_cielo)`.
 /// Upstream writes that sum with one scalar `psi`:
 /// solweig@41840b7 pysrc/solweig/components/svf_resolution.py:141 (and
-/// `adjust_svfbuveg_with_psi`'s docstring); umep-solweig@ff5bc5c
-/// src/umep_solweig/functions/SOLWEIGpython/Solweig_run.py:383 writes it the
-/// same way. A raster instead of a scalar is OMBRA's: upstream has one layer.
+/// `adjust_svfbuveg_with_psi`'s docstring). umep-solweig@ff5bc5c
+/// src/umep_solweig/functions/SOLWEIGpython/Solweig_run.py:383-385 diverges: it
+/// subtracts with the raw `transVeg`, not the season-adjusted `psi` of :366-367.
+/// A raster instead of a scalar is OMBRA's: upstream has one layer.
 ///
 /// Largest gap on the reference case between `svfbuveg` rebuilt that way, in
 /// f32 as upstream, and `con_le_chiome` of 0.3.0: 1.19e-7 (one ulp of f32 at 1), over every

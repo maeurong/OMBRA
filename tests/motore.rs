@@ -1509,10 +1509,14 @@ fn il_cielo_con_due_strati_sta_fra_le_due_trasmissivita() {
     );
     let mut coperte = 0;
     for (&v, &volta) in t.iter().zip(&passata.volta_coperta) {
-        if volta > 0.01 {
+        // Every covered cell, however thin the vault: the ratio is f32 noise at
+        // a few ulp, and the clamp keeps it in [0, 1]. Largest excursion past
+        // the two bounds measured here, aarch64-apple-darwin: 7.4e-8, so the
+        // margin is 1e-7 (a few ulp of 1) and not a looser one.
+        if volta > 0.0 {
             coperte += 1;
             assert!(
-                v >= basso - 1e-6 && v <= alto + 1e-6,
+                v >= basso - 1e-7 && v <= alto + 1e-7,
                 "una cella coperta ha Trasmissività {v}, fuori da [{basso}, {alto}]"
             );
         }
@@ -1530,14 +1534,14 @@ fn senza_chiome_la_trasmissivita_verso_il_cielo_vale_uno() {
 
 #[test]
 fn ombre_per_strato_ricompone_l_illuminata() {
-    // A tower and two canopies over the same cells, one of them inside the
-    // tower's shadow: `illuminata` is the building shadow times the beam
-    // Trasmissività, which `ombra_per_strato` alone has to be enough to give.
+    // A tower and two canopies of different heights: `illuminata` is the
+    // building shadow times the beam Trasmissività, which `ombra_per_strato`
+    // alone has to be enough to give, and each layer's shade is its own.
     let lato = 25;
     let c = lato / 2;
     let strati = [
         chioma_al_centro("chiome", TRASMISSIVITA_CON_FOGLIE, lato, 10.0),
-        chioma_al_centro("chiome spoglie", TRASMISSIVITA_SENZA_FOGLIE, lato, 10.0),
+        chioma_al_centro("chiome spoglie", TRASMISSIVITA_SENZA_FOGLIE, lato, 6.0),
     ];
     let sole = sole_a(45.0, 180.0);
     // The tower stands eight cells east of the canopies: its shadow and theirs
@@ -1551,13 +1555,20 @@ fn ombre_per_strato_ricompone_l_illuminata() {
     assert_eq!(minimo(&senza_chiome), 0.0, "la torre non getta ombra");
     assert!(minimo(&esito.illuminata) < 0.5, "le chiome non ombreggiano");
     assert_eq!(esito.illuminata, &senza_chiome * &t);
-    assert!(
-        (c - 9..c - 5).any(|riga| esito.ombra_per_strato[0][[riga, c]] > 0.0),
-        "nessuna ombra di chioma fra 5 e 9 m a nord"
+    assert_ne!(
+        esito.ombra_per_strato[0], esito.ombra_per_strato[1],
+        "le due chiome hanno la stessa ombra: il caso non distingue gli Strati"
     );
-    assert!(esito.ombra_per_strato[0]
-        .iter()
-        .all(|v| (0.0..=1.0).contains(v)));
+    for (i, strato) in strati.iter().enumerate() {
+        let da_solo = ombre_per_strato(&con_torre, 1.0, sole, std::slice::from_ref(strato));
+        assert_eq!(
+            esito.ombra_per_strato[i], da_solo.ombra_per_strato[0],
+            "l'ombra dello Strato {i} non è la sua"
+        );
+        assert!(esito.ombra_per_strato[i]
+            .iter()
+            .all(|v| (0.0..=1.0).contains(v)));
+    }
 }
 
 #[test]

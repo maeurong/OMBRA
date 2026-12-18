@@ -780,35 +780,35 @@ fn il_raggio_attraverso_due_strati_e_il_prodotto() {
     }
 }
 
-/// A sky pass with only the two fields `svfalfa` reads: the rest is a copy of
-/// `svf_veg`, which no function under test looks at.
+/// A sky pass with only the two fields `svfalfa` reads, `senza_chiome` and
+/// `svf_veg`: every other field is NAN, so reading one of them turns the result
+/// into NAN and the comparison fails.
 fn passata_a_mano(svf: Raster, svf_veg: Raster) -> PassataDelCielo {
-    let zeri = Raster::zeros(svf.dim());
-    let v = svf_veg.clone();
+    let nan = Raster::from_elem(svf.dim(), f32::NAN);
     PassataDelCielo {
         sky_view_factor: SkyViewFactor {
-            senza_chiome: svf.clone(),
-            con_le_chiome: svf.clone(),
+            senza_chiome: svf,
+            con_le_chiome: nan.clone(),
         },
         direzionali: Direzionali {
-            svf_n: svf.clone(),
-            svf_e: svf.clone(),
-            svf_s: svf.clone(),
-            svf_w: svf,
+            svf_n: nan.clone(),
+            svf_e: nan.clone(),
+            svf_s: nan.clone(),
+            svf_w: nan.clone(),
             svf_veg,
-            svf_veg_n: v.clone(),
-            svf_veg_e: v.clone(),
-            svf_veg_s: v.clone(),
-            svf_veg_w: v.clone(),
-            svf_aveg: v.clone(),
-            svf_aveg_n: v.clone(),
-            svf_aveg_e: v.clone(),
-            svf_aveg_s: v.clone(),
-            svf_aveg_w: v,
+            svf_veg_n: nan.clone(),
+            svf_veg_e: nan.clone(),
+            svf_veg_s: nan.clone(),
+            svf_veg_w: nan.clone(),
+            svf_aveg: nan.clone(),
+            svf_aveg_n: nan.clone(),
+            svf_aveg_e: nan.clone(),
+            svf_aveg_s: nan.clone(),
+            svf_aveg_w: nan.clone(),
         },
         matrici: None,
-        detrazione: zeri.clone(),
-        volta_coperta: zeri,
+        detrazione: nan.clone(),
+        volta_coperta: nan,
     }
 }
 
