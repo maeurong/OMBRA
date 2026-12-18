@@ -81,10 +81,24 @@ fn di_notte_firstdaytime_torna_a_uno() {
 
 #[test]
 fn il_sole_esattamente_all_orizzonte_e_notte() {
-    // upstream `is_daytime` is `sun_altitude > 0` (weather.py:290-291).
+    // upstream `is_daytime` is `sun_altitude > 0` (weather.py:290-292).
     let dopo = dopo_il_passo(stato_con_valori(0), 0.0);
     assert_eq!(dopo.firstdaytime, 1);
     assert_eq!(dopo.timeadd, 0.0);
+}
+
+#[test]
+fn un_centesimo_di_grado_decide_il_giorno_dalla_notte() {
+    assert_eq!(dopo_il_passo(stato_con_valori(1), 0.01).firstdaytime, 0);
+    let notte = dopo_il_passo(stato_con_valori(0), -0.01);
+    assert_eq!((notte.firstdaytime, notte.timeadd), (1, 0.0));
+}
+
+#[test]
+fn un_sole_nan_e_notte_come_a_monte() {
+    // `NaN > 0` is false upstream too (weather.py:292).
+    let dopo = dopo_il_passo(stato_con_valori(0), f64::NAN);
+    assert_eq!((dopo.firstdaytime, dopo.timeadd), (1, 0.0));
 }
 
 #[test]
