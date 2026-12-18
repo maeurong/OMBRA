@@ -1,0 +1,559 @@
+"""Write the upstream records in tests/record/ from the solweig wheel at the pin.
+
+Run by hand, never in CI:
+
+    python -I strumenti/record/genera.py <part>|tutto
+
+`S:<path>:<line>` cites the solweig repository at PIN. Every value written is
+what the wheel returns; the inputs sit next to it in the same record.
+"""
+
+import hashlib
+import json
+import math
+import sys
+import tomllib
+from datetime import date, datetime, timedelta
+from importlib.metadata import version
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+
+WHEEL = "0.1.0b101"
+PIN = "41840b74cd7c003f88dbde0c30fff736cb51bd5d"  # tag v0.1.0b101, the wheel's commit
+RADICE = Path(__file__).resolve().parents[2]
+CARTELLA = RADICE / "tests" / "record"
+
+
+def verifica(condizione, messaggio):
+    if not condizione:
+        raise SystemExit(f"genera.py: {messaggio}")
+
+
+# --- writers ---------------------------------------------------------------
+
+
+def toml_valore(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        verifica(not math.isnan(v), "NaN is not a value a record can compare")
+        if math.isinf(v):
+            return "inf" if v > 0 else "-inf"
+        return repr(v)
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, list):
+        return "[" + ", ".join(toml_valore(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{ " + ", ".join(f"{k} = {toml_valore(x)}" for k, x in v.items()) + " }"
+    raise TypeError(f"no TOML form for {type(v).__name__}: convert to a Python type first")
+
+
+def scrivi_toml(nome, record):
+    """Top-level keys first, then a dict as [table] and a list of dicts as [[table]]."""
+    righe, tabelle = [], []
+    for k, v in record.items():
+        if isinstance(v, dict):
+            tabelle.append((f"[{k}]", [v]))
+        elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
+            tabelle.append((f"[[{k}]]", v))
+        else:
+            righe.append(f"{k} = {toml_valore(v)}")
+    for testata, voci in tabelle:
+        for voce in voci:
+            righe += ["", testata] + [f"{k} = {toml_valore(x)}" for k, x in voce.items()]
+    testo = "\n".join(righe).lstrip("\n") + "\n"
+    verifica(tomllib.loads(testo) == record, f"{nome}: the TOML does not read back as written")
+    (CARTELLA / f"{nome}.toml").write_text(testo, encoding="utf-8")
+
+
+def scrivi_campo(nome, intestazione, strati, extra):
+    """`<nome>.f32`: the layers stacked, little-endian f32, row-major, row 0 north."""
+    pila = np.stack([np.asarray(a, dtype=np.float32) for a in strati.values()])
+    byte = pila.astype("<f4").tobytes(order="C")
+    (CARTELLA / f"{nome}.f32").write_bytes(byte)
+    scrivi_toml(
+        nome,
+        {
+            **intestazione,
+            **extra,
+            "strati": list(strati),
+            "forma": list(pila.shape),
+            "sha256": hashlib.sha256(byte).hexdigest(),
+        },
+    )
+
+
+def intestazione(parte, monte, nota=None):
+    voce = {
+        "pin": PIN,
+        "wheel": f"solweig=={WHEEL}",
+        "numpy": np.__version__,
+        "comando": f"python -I strumenti/record/genera.py {parte}",
+        "monte": monte,
+    }
+    if nota:
+        voce["nota"] = nota
+    return voce
+
+
+def scalare(x):
+    """A value upstream may hand back as a 0-d array, read as weather.py:189 does."""
+    return float(np.asarray(x).flat[0])
+
+
+# --- sole ------------------------------------------------------------------
+
+
+def sole():
+    from solweig.models.location import Location
+    from solweig.models.weather import Weather
+    from solweig.physics import sun_position as sp
+    from solweig.timeseries import _precompute_weather
+
+    # quota 213 m: the EPW station, casi/bastia/valori-di-riferimento.toml:25
+    luoghi = {
+        "bastia": Location(43.07, 12.55, 213.0, 1.0),
+        "bastia-1830": Location(43.07, 12.55, 1830.0, 1.0),
+        "bastia-0": Location(43.07, 12.55, 0.0, 1.0),
+        "tromso": Location(69.65, 18.96, 0.0, 1.0),
+        "sydney": Location(-33.87, 151.21, 0.0, 10.0),
+    }
+    richieste = [
+        ("bastia", g, k * 0.5)
+        for g in (date(2026, 6, 21), date(2026, 12, 21), date(2026, 3, 20))
+        for k in range(49)
+    ]
+    richieste += [
+        ("bastia-1830", date(2026, 6, 21), 12.0),
+        ("bastia-0", date(2026, 6, 21), 12.0),
+        ("tromso", date(2026, 6, 21), 0.0),
+        ("tromso", date(2026, 6, 21), 24.0),
+        ("sydney", date(2026, 6, 21), 12.0),
+    ]
+
+    altmax, casi = {}, []
+    for nome, giorno, ora in richieste:
+        luogo = luoghi[nome]
+        istante = datetime(giorno.year, giorno.month, giorno.day) + timedelta(hours=ora)
+        # the time dict of S:pysrc/solweig/models/weather.py:173-181
+        chiamata = {
+            "year": istante.year,
+            "month": istante.month,
+            "day": istante.day,
+            "hour": istante.hour,
+            "min": istante.minute,
+            "sec": istante.second,
+            "UTC": luogo.utc_offset,
+        }
+        # S:pysrc/solweig/physics/sun_position.py:8, on S:pysrc/solweig/models/location.py:225-231
+        sun = sp.sun_position(dict(chiamata), luogo.to_sun_position_dict())
+        chiave = (nome, istante.date())
+        if chiave not in altmax:
+            w = Weather(datetime=istante, ta=20.0, rh=50.0, global_rad=0.0)
+            _precompute_weather([w], luogo)  # S:pysrc/solweig/timeseries.py:89-124
+            altmax[chiave] = float(w.precomputed_altmax)
+        casi.append(
+            {
+                "luogo": nome,
+                "latitudine": luogo.latitude,
+                "longitudine": luogo.longitude,
+                "quota_m": luogo.altitude,
+                "fuso_ore": luogo.utc_offset,
+                "anno": giorno.year,
+                "mese": giorno.month,
+                "giorno": giorno.day,
+                "ora_locale_h": ora,
+                "chiamata": chiamata,
+                "zenit": scalare(sun["zenith"]),
+                "azimut": scalare(sun["azimuth"]),
+                "altmax": altmax[chiave],
+            }
+        )
+
+    scrivi_toml(
+        "sole",
+        {
+            "intestazione": intestazione(
+                "sole",
+                [
+                    "pysrc/solweig/physics/sun_position.py:8",
+                    "pysrc/solweig/models/location.py:225-231",
+                    "pysrc/solweig/models/weather.py:173-181",
+                    "pysrc/solweig/timeseries.py:89-124",
+                ],
+                "No half-step offset: the sun at `chiamata` as given. `altmax` is the day of "
+                "`chiamata`, which is the next day when `ora_locale_h` is 24 (timeseries.py:92).",
+            ),
+            "caso": casi,
+        },
+    )
+
+
+# --- scalari ---------------------------------------------------------------
+
+# Synthetic EPW hours (ghi, dni, dhi in W/m2). Hour 5 is the dawn: sun below
+# the horizon at its centre, radiation measured above zero.
+SERENO = {
+    5: (12, 30, 10), 6: (95, 330, 45), 7: (260, 560, 75), 8: (430, 690, 95),
+    9: (590, 770, 105), 10: (720, 820, 110), 11: (810, 850, 115), 12: (860, 865, 115),
+    13: (865, 865, 115), 14: (825, 850, 115), 15: (735, 820, 110), 16: (610, 770, 105),
+    17: (455, 690, 95), 18: (290, 570, 80), 19: (130, 380, 55), 20: (25, 110, 15),
+}
+COPERTO_LA_SERA = {16: (300, 40, 280), 17: (180, 10, 175), 18: (90, 0, 90), 19: (40, 0, 40), 20: (4, 0, 4)}
+
+
+def ora_epw(anno, mese, giorno, ora, ta, rh, ghi, dni, dhi, pa):
+    return {
+        "anno": anno, "mese": mese, "giorno": giorno, "ora": ora,
+        "temperatura_c": float(ta), "umidita_relativa": float(rh),
+        "globale_orizzontale_wm2": float(ghi), "diretta_normale_wm2": float(dni),
+        "diffusa_orizzontale_wm2": float(dhi), "pressione_pa": float(pa),
+    }
+
+
+def ore_estate():
+    """48 hours from the Periodo estate (casi/bastia/progetto/periodi/estate.toml), evening of the 15th overcast."""
+    ore = []
+    for giorno, sera in ((15, COPERTO_LA_SERA), (16, {})):
+        for ora in range(1, 25):
+            ghi, dni, dhi = {**SERENO, **sera}.get(ora, (0, 0, 0))
+            fase = math.cos(2 * math.pi * (ora - 15) / 24)
+            ore.append(ora_epw(2021, 7, giorno, ora, round(24 + 6 * fase, 1), round(60 - 20 * fase), ghi, dni, dhi, 98600))
+    return ore
+
+
+def etichetta(r):
+    """S:pysrc/solweig/io_epw.py:376-379: EPW hour 24 is midnight of the next day."""
+    if r["ora"] == 24:
+        return datetime(r["anno"], r["mese"], r["giorno"]) + timedelta(days=1)
+    return datetime(r["anno"], r["mese"], r["giorno"], r["ora"])
+
+
+def longitudine_al_tramonto(Location, sp):
+    """A longitude where the centre of EPW hour 20 of 15/07/2021 has the sun between 0 and 0.01 degrees."""
+
+    def altezza(lon):
+        luogo = Location(43.07, lon, 213.0, 1.0)
+        t = {"year": 2021, "month": 7, "day": 15, "hour": 19, "min": 30, "sec": 0, "UTC": 1.0}
+        return 90.0 - scalare(sp.sun_position(t, luogo.to_sun_position_dict())["zenith"])
+
+    a, b = 12.55, 25.0
+    verifica(altezza(a) > 0 > altezza(b), "the sunset bracket does not straddle the horizon")
+    for _ in range(200):
+        m = (a + b) / 2
+        h = altezza(m)
+        if 0.002 < h < 0.008:
+            return m
+        a, b = (m, b) if h > 0 else (a, m)
+    raise SystemExit("genera.py: no longitude puts the sun between 0 and 0.01 degrees")
+
+
+def scalari():
+    from solweig.models.location import Location
+    from solweig.models.weather import Weather
+    from solweig.physics import sun_position as sp
+    from solweig.physics.clearnessindex_2013b import clearnessindex_2013b
+    from solweig.physics.daylen import daylen
+    from solweig.physics.diffusefraction import diffusefraction
+    from solweig.timeseries import _precompute_weather
+
+    bastia = Location(43.07, 12.55, 213.0, 1.0)
+    tramonto = Location(43.07, longitudine_al_tramonto(Location, sp), 213.0, 1.0)
+    serie = {
+        "estate": (bastia, ore_estate()),
+        "fine-anno": (bastia, [ora_epw(2021, 12, 31, 24, 2.0, 85, 0, 0, 0, 99500)]),
+        "clearness-infinito": (
+            tramonto,
+            [ora_epw(2021, 7, 15, h, 25.0, 50, g, 0, g, 98600) for h, g in ((20, 5), (21, 0), (22, 0))],
+        ),
+    }
+
+    casi = []
+    for nome, (luogo, ore) in serie.items():
+        # built as S:pysrc/solweig/models/weather.py:485-496 builds them, measured branch
+        meteo = [
+            Weather(
+                datetime=etichetta(r),
+                ta=r["temperatura_c"],
+                rh=r["umidita_relativa"],
+                global_rad=r["globale_orizzontale_wm2"],
+                pressure=r["pressione_pa"] / 100.0,
+                measured_direct_rad=r["diretta_normale_wm2"],
+                measured_diffuse_rad=r["diffusa_orizzontale_wm2"],
+            )
+            for r in ore
+        ]
+        _precompute_weather(meteo, luogo)  # S:pysrc/solweig/timeseries.py:64-143, clearness from 1.0
+        for r, w in zip(ore, meteo, strict=True):
+            # the locals of S:pysrc/solweig/computation.py:308, :340-364, :384-385
+            doy = w.datetime.timetuple().tm_yday  # :308
+            _, _, _, snup = daylen(doy, luogo.latitude)  # :340
+            dectime = (w.datetime.hour + w.datetime.minute / 60.0) / 24.0  # :341
+            zen_deg = 90.0 - w.sun_altitude  # :342
+            zen_rad = zen_deg * (np.pi / 180.0)  # :345
+            sito = {"latitude": luogo.latitude, "longitude": luogo.longitude, "altitude": 0.0}  # :346-350
+            i0, _, _, _, _ = clearnessindex_2013b(
+                zen_rad, doy, w.ta, w.rh / 100.0, w.global_rad, sito, -999.0
+            )  # :351-359
+            if i0 > 0 and w.sun_altitude > 0:  # :360
+                rad_i0, rad_d0 = diffusefraction(i0, w.sun_altitude, 1.0, w.ta, w.rh)  # :361
+                rad_g0 = rad_i0 * np.sin(w.sun_altitude * np.pi / 180.0) + rad_d0  # :362
+            else:
+                rad_g0 = 0.0  # :364
+            casi.append(
+                {
+                    "serie": nome,
+                    "latitudine": luogo.latitude,
+                    "longitudine": luogo.longitude,
+                    "quota_m": luogo.altitude,
+                    "fuso_ore": luogo.utc_offset,
+                    **r,
+                    "sun_azimuth": float(w.sun_azimuth),
+                    "sun_altitude": float(w.sun_altitude),
+                    "sun_zenith": float(w.sun_zenith),
+                    "ta": float(w.ta),
+                    "rh": float(w.rh),
+                    "global_rad": float(w.global_rad),
+                    "direct_rad": float(w.direct_rad),
+                    "diffuse_rad": float(w.diffuse_rad),
+                    "altmax": float(w.altmax),
+                    "clearness_index": float(w.clearness_index),
+                    "dectime": float(dectime),
+                    "snup": float(snup),
+                    "rad_g0": float(rad_g0),
+                    "zen_deg": float(zen_deg),
+                    "is_daytime": bool(w.sun_altitude > 0),  # :384
+                    "jday": int(w.datetime.timetuple().tm_yday),  # :385
+                }
+            )
+
+    # The cases the plan asks for must exist, or the record silently lacks them.
+    def caso(serie, giorno, ora):
+        return next(c for c in casi if c["serie"] == serie and c["giorno"] == giorno and c["ora"] == ora)
+
+    for giorno in (15, 16):
+        verifica(
+            any(c["serie"] == "estate" and c["giorno"] == giorno and c["sun_altitude"] <= 0 < c["global_rad"] for c in casi),
+            f"no dawn hour on {giorno}/07: sun below the horizon with radiation above zero",
+        )
+    sera, notte = caso("estate", 15, 20), caso("estate", 16, 1)
+    verifica(sera["sun_altitude"] > 0 and sera["clearness_index"] < 0.95, "15/07 hour 20 is not an overcast daytime hour")
+    verifica(notte["clearness_index"] == sera["clearness_index"], "16/07 hour 1 does not carry the overcast clearness index")
+    fine = caso("fine-anno", 31, 24)
+    verifica(fine["jday"] == 1 and fine["dectime"] == 0.0, "31/12 hour 24 is not 1 January at midnight")
+    alba, buio = caso("clearness-infinito", 15, 20), caso("clearness-infinito", 15, 21)
+    verifica(0 < alba["sun_altitude"] < 0.01, "hour 20 of the infinite case has the sun outside (0, 0.01)")
+    verifica(math.isinf(alba["clearness_index"]) and math.isinf(buio["clearness_index"]), "the infinite clearness index is not carried into the night")
+
+    scrivi_toml(
+        "scalari",
+        {
+            "intestazione": intestazione(
+                "scalari",
+                [
+                    "pysrc/solweig/models/weather.py:236-252",
+                    "pysrc/solweig/models/weather.py:485-496",
+                    "pysrc/solweig/io_epw.py:376-379",
+                    "pysrc/solweig/timeseries.py:64-143",
+                    "pysrc/solweig/computation.py:308",
+                    "pysrc/solweig/computation.py:340-364",
+                    "pysrc/solweig/computation.py:384-385",
+                ],
+                "Synthetic EPW hours, measured branch. Each `serie` starts its clearness index from 1.0 "
+                "(timeseries.py:138). dectime, snup, rad_g0, zen_deg, is_daytime and jday recompose the "
+                "lines of computation.py cited in `monte`. patch_option is not here: upstream takes it "
+                "from the shadow matrices (computation.py:519), built with 2 (models/surface.py:1413).",
+            ),
+            "caso": casi,
+        },
+    )
+
+
+# --- suolo -----------------------------------------------------------------
+
+
+def suolo():
+    from solweig.models.surface import SurfaceData
+
+    classi = [0, 1, 2, 5, 6, 7]
+    superficie = SurfaceData(dsm=np.zeros((1, len(classi))), land_cover=np.array([classi]))
+    alb, emis, tgk, tstart, tmaxlst = superficie.get_land_cover_properties()  # S:pysrc/solweig/models/surface.py:1913-1986
+    casi = [
+        {
+            "classe": c,
+            "albedo": float(alb[0, i]),
+            "emissivita": float(emis[0, i]),
+            "tgk": float(tgk[0, i]),
+            "tstart": float(tstart[0, i]),
+            "tmaxlst": float(tmaxlst[0, i]),
+        }
+        for i, c in enumerate(classi)
+    ]
+    scrivi_toml(
+        "suolo",
+        {
+            "intestazione": intestazione(
+                "suolo",
+                ["pysrc/solweig/models/surface.py:1913-1986"],
+                "The f32 grid values, widened to f64 exactly.",
+            ),
+            "caso": casi,
+        },
+    )
+
+
+# --- muri ------------------------------------------------------------------
+
+
+def casi_muri():
+    """DSM and the Edificio heights above ground (costruite), row 0 north, 1 m cells."""
+
+    def piano(righe, colonne, quota=0.0):
+        return np.full((righe, colonne), quota, dtype=np.float32)
+
+    casi = {}
+    d = piano(20, 20)
+    d[:, 10:] = 3.0
+    casi["gradino"] = (d, piano(20, 20))
+    d = piano(20, 20)
+    d[:, 10:] = 1.0  # exactly the threshold
+    casi["soglia"] = (d, piano(20, 20))
+    d, k = piano(20, 20), piano(20, 20)
+    d[10, 10] = k[10, 10] = 6.0
+    casi["edificio-una-cella"] = (d, k)
+    d, k = piano(20, 20), piano(20, 20)
+    d[0:6, 7:12] = k[0:6, 7:12] = 6.0
+    casi["edificio-sul-bordo"] = (d, k)
+    d = piano(20, 20, 250.0)
+    d[10:, :] = 252.0
+    casi["gradino-del-terreno"] = (d, piano(20, 20))
+    # At 1 m the filter leaves 4 rows/columns unprocessed north and west, 6 south
+    # and east (vendor/solweig/src/wall_aspect.rs:174-177). Each Edificio has
+    # walls inside that band and walls outside it.
+    d, k = piano(32, 32), piano(32, 32)
+    for r, c in ((slice(2, 7), slice(14, 18)), (slice(25, 30), slice(14, 18)),
+                 (slice(14, 18), slice(2, 7)), (slice(14, 18), slice(25, 30))):
+        d[r, c] = k[r, c] = 6.0
+    casi["fascia-di-bordo"] = (d, k)
+    casi["senza-edifici"] = (piano(20, 20, 213.0), piano(20, 20))
+    return casi
+
+
+def muri():
+    from solweig.physics.wallalgorithms import filter1Goodwin_as_aspect_v3, findwalls
+
+    passo_m = 1.0
+    for nome, (dsm, costruite) in casi_muri().items():
+        dsm_f32 = np.asarray(dsm, dtype=np.float32)
+        # as S:pysrc/solweig/models/surface.py:1162-1165
+        walls = findwalls(dsm_f32, 1.0)
+        dirwalls = filter1Goodwin_as_aspect_v3(walls, 1.0 / passo_m, dsm_f32)
+        scrivi_campo(
+            f"muri-{nome}",
+            intestazione(
+                "muri",
+                [
+                    "pysrc/solweig/models/surface.py:1162-1165",
+                    "pysrc/solweig/physics/wallalgorithms.py:10",
+                    "pysrc/solweig/physics/wallalgorithms.py:61",
+                ],
+            ),
+            {"dsm": dsm_f32, "costruite": costruite, "altezza": walls, "orientamento": dirwalls},
+            {"passo_m": passo_m, "soglia_m": 1.0},
+        )
+
+
+# --- svfalfa ---------------------------------------------------------------
+
+
+def svfalfa():
+    import dataclasses
+
+    from solweig.components.svf_resolution import resolve_svf
+    from solweig.models.precomputed import SvfArrays
+
+    # Every pair of svf and svf_veg in tenths: both sides of the clip at svf + svf_veg = 1.
+    decimi = np.arange(11, dtype=np.float32) / np.float32(10)
+    svf = np.repeat(decimi[:, None], 11, axis=1)
+    svf_veg = np.repeat(decimi[None, :], 11, axis=0)
+    campi = {f.name: (svf_veg if f.name.startswith("svf_veg") else svf) for f in dataclasses.fields(SvfArrays)}
+    # S:pysrc/solweig/components/svf_resolution.py:22, :96-100, on S:pysrc/solweig/models/precomputed.py:29
+    alfa = resolve_svf(SimpleNamespace(svf=SvfArrays(**campi)), None).svfalfa
+    scrivi_campo(
+        "svfalfa",
+        intestazione(
+            "svfalfa",
+            [
+                "pysrc/solweig/components/svf_resolution.py:22",
+                "pysrc/solweig/components/svf_resolution.py:96-100",
+                "pysrc/solweig/models/precomputed.py:29",
+            ],
+            "Directional svf fields equal svf, svf_veg* fields equal svf_veg.",
+        ),
+        {"svf": svf, "svf_veg": svf_veg, "svfalfa": alfa},
+        {"tipo_di_monte": str(alfa.dtype)},
+    )
+
+
+# --- stato -----------------------------------------------------------------
+
+
+def stato():
+    from solweig.models.state import ThermalState
+
+    forma = (3, 4)
+    s = ThermalState.initial(forma)  # S:pysrc/solweig/models/state.py:61-83
+    caso = {"righe": forma[0], "colonne": forma[1], "timestep_dec_di_initial": float(s.timestep_dec)}
+    # S:pysrc/solweig/timeseries.py:465-466 for two hourly records, assigned at :588
+    t0 = datetime(2021, 7, 15, 1)
+    s.timestep_dec = (t0 + timedelta(hours=1) - t0).total_seconds() / 86400.0
+    verifica(s.timestep_dec == 1.0 / 24.0, "two hourly records do not give the 1/24 of timeseries.py:470")
+    caso |= {"firstdaytime": float(s.firstdaytime), "timeadd": float(s.timeadd), "timestep_dec": float(s.timestep_dec)}
+    for nome in ("tgmap1", "tgmap1_e", "tgmap1_s", "tgmap1_w", "tgmap1_n", "tgout1"):
+        a = getattr(s, nome)
+        verifica(a.shape == forma and a.dtype == np.float32 and (a == a.flat[0]).all(), f"{nome} is not a uniform f32 grid")
+        caso[nome] = float(a.flat[0])
+    scrivi_toml(
+        "stato",
+        {
+            "intestazione": intestazione(
+                "stato",
+                [
+                    "pysrc/solweig/models/state.py:61-83",
+                    "pysrc/solweig/timeseries.py:465-470",
+                    "pysrc/solweig/timeseries.py:587-588",
+                ],
+                "Each raster field is uniform: its value is written once. `timestep_dec` is the one the "
+                "series assigns (timeseries.py:588); `initial` alone leaves 0.0.",
+            ),
+            "caso": [caso],
+        },
+    )
+
+
+PARTI = {"sole": sole, "scalari": scalari, "suolo": suolo, "muri": muri, "svfalfa": svfalfa, "stato": stato}
+
+
+def main():
+    verifica(sys.flags.isolated, "run it with python -I")
+    argomenti = sys.argv[1:]
+    verifica(
+        len(argomenti) == 1 and argomenti[0] in [*PARTI, "tutto"],
+        f"usage: python -I strumenti/record/genera.py {{{'|'.join(PARTI)}|tutto}}",
+    )
+    verifica(version("solweig") == WHEEL, f"solweig {version('solweig')} installed, the records need {WHEEL}")
+    provenienza = tomllib.loads((RADICE / "vendor" / "solweig" / "PROVENIENZA.toml").read_text(encoding="utf-8"))
+    verifica(provenienza["commit"] == PIN, "the vendored copy is not at the wheel's commit: regenerate with its wheel")
+    CARTELLA.mkdir(exist_ok=True)
+    for parte in PARTI if argomenti[0] == "tutto" else argomenti:
+        PARTI[parte]()
+        print(f"{parte}: ok")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,17 @@
+# The generator's environment, every package at an exact version.
+# Resolved for Python 3.12 on macOS arm64, without installing, with:
+#   MACOSX_DEPLOYMENT_TARGET=15.0 uv pip compile --no-build --python-version 3.12 \
+#     --python-platform aarch64-apple-darwin <(echo solweig==0.1.0b101)
+# Install with `uv pip sync`, which removes anything not listed here.
+affine==3.0.1
+attrs==26.1.0
+certifi==2026.11.20
+click==8.5.1
+numpy==2.5.5
+pillow==13.0.0
+pyparsing==3.3.4
+pyproj==3.8.0
+rasterio==1.5.2
+shapely==2.2.0
+solweig==0.1.0b101
+tqdm==4.70.2
