@@ -206,3 +206,12 @@ fn sul_campo_ogni_cella_ha_l_utci_del_suo_radiante() {
     assert_eq!(campo[[0, 1]], campo[[1, 0]]);
     assert!(campo[[0, 1]] < campo[[0, 0]]);
 }
+
+#[test]
+fn un_ingresso_mancante_non_e_un_limite_superato() {
+    // NaN is "no value": a missing wind is not an extrapolation.
+    let nan = f64::NAN;
+    assert_eq!(estrapolata(nan, 30.0, 1.0), None);
+    assert_eq!(estrapolata(30.0, nan, 1.0), None);
+    assert_eq!(estrapolata(30.0, 30.0, nan), None);
+}

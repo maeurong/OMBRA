@@ -4,6 +4,7 @@
 //! that the two constants are not copies of each other, and that the choice of
 //! language does what a user expects.
 
+use ombra::comfort::CategoriaDiStress as C;
 use ombra::lingua::{Lingua, INGLESE, ITALIANO};
 
 #[test]
@@ -158,5 +159,39 @@ fn i_mesi_brevi() {
     assert_eq!(INGLESE.mesi_brevi[5], "Jun");
     for messaggi in [&ITALIANO, &INGLESE] {
         assert!(messaggi.mesi_brevi.iter().all(|m| !m.is_empty()));
+    }
+}
+
+#[test]
+fn ogni_categoria_ha_il_suo_nome() {
+    let it = [
+        (C::CaldoEstremo, "stress da caldo estremo"),
+        (C::CaldoMoltoForte, "stress da caldo molto forte"),
+        (C::CaldoForte, "stress da caldo forte"),
+        (C::CaldoModerato, "stress da caldo moderato"),
+        (C::Nessuno, "nessuno stress termico"),
+        (C::FreddoLeggero, "leggero stress da freddo"),
+        (C::FreddoModerato, "stress da freddo moderato"),
+        (C::FreddoForte, "stress da freddo forte"),
+        (C::FreddoMoltoForte, "stress da freddo molto forte"),
+        (C::FreddoEstremo, "stress da freddo estremo"),
+    ];
+    let en = [
+        (C::CaldoEstremo, "extreme heat stress"),
+        (C::CaldoMoltoForte, "very strong heat stress"),
+        (C::CaldoForte, "strong heat stress"),
+        (C::CaldoModerato, "moderate heat stress"),
+        (C::Nessuno, "no thermal stress"),
+        (C::FreddoLeggero, "slight cold stress"),
+        (C::FreddoModerato, "moderate cold stress"),
+        (C::FreddoForte, "strong cold stress"),
+        (C::FreddoMoltoForte, "very strong cold stress"),
+        (C::FreddoEstremo, "extreme cold stress"),
+    ];
+    for (categoria, nome) in it {
+        assert_eq!(ITALIANO.categorie_di_stress[categoria as usize], nome);
+    }
+    for (categoria, nome) in en {
+        assert_eq!(INGLESE.categorie_di_stress[categoria as usize], nome);
     }
 }

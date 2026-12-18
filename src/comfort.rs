@@ -69,13 +69,19 @@ pub enum LimiteSuperato {
 /// second is to raise it to half a metre per second, and it is the remedy that
 /// makes a still summer courtyard — the case a mitigation study is *about* —
 /// come back cooler than it is, without leaving a trace. Here the value is
-/// computed on the wind that was measured and the Giornale says how many hours
-/// stood outside the fit.
+/// computed on the wind that was measured, and the Giornale will say how many
+/// hours stood outside the fit.
+///
+/// A NaN input is "no value" and returns `None`: a missing wind is not an
+/// extrapolation.
 pub fn estrapolata(
     temperatura_c: f64,
     temperatura_media_radiante_c: f64,
     vento_ms: f64,
 ) -> Option<LimiteSuperato> {
+    if temperatura_c.is_nan() || temperatura_media_radiante_c.is_nan() || vento_ms.is_nan() {
+        return None;
+    }
     if !(TEMPERATURA_C.0..=TEMPERATURA_C.1).contains(&temperatura_c) {
         return Some(LimiteSuperato::TemperaturaDellAria);
     }
@@ -114,7 +120,7 @@ pub enum CategoriaDiStress {
 /// The lower bound of each Categoria but the coldest, hottest first. The bound
 /// is **excluded**: a UTCI of exactly 46 is `CaldoMoltoForte`, and 46,01 is
 /// `CaldoEstremo`. It is the single source of the thresholds, and the one the
-/// Giornale reports.
+/// Giornale will report.
 pub const SOGLIE_DELLE_CATEGORIE: [(CategoriaDiStress, f64); 9] = [
     (CategoriaDiStress::CaldoEstremo, 46.0),
     (CategoriaDiStress::CaldoMoltoForte, 38.0),
@@ -128,7 +134,8 @@ pub const SOGLIE_DELLE_CATEGORIE: [(CategoriaDiStress, f64); 9] = [
 ];
 
 /// The Categoria di stress of a UTCI value. A NaN falls to the coldest, as the
-/// comparisons are all false: callers keep NaN out before asking.
+/// comparisons are all false: the callers in the Corsa will keep NaN out
+/// before asking.
 pub fn categoria_di_stress(utci_c: f64) -> CategoriaDiStress {
     SOGLIE_DELLE_CATEGORIE
         .iter()
