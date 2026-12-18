@@ -57,7 +57,7 @@ fatta contiene 37 pacchetti: tutti, tranne `probe`, alle stesse versioni del loc
   macchina `~/.cargo/bin` non esiste, e `cargo` e `rustc` vengono da Homebrew
   (`/opt/homebrew/Cellar/rust/1.99.1`). Non cambia nulla della prova. `[M]`
 - **Precisazione al ticket.** Il ticket riporta l'avviso di monte: «a binary that links this crate
-  directly will not find the Python symbols» (`fonti/umep-solweig-issue-14.md:121`). Sul macOS di
+  directly will not find the Python symbols» (`fonti/solweig-issue-14.md:121`). Sul macOS di
   prova il primo collegamento che fallisce però non è quello del binario di test: è quello della
   `cdylib` di monte, che cargo costruisce anche quando il crate entra come dipendenza (§1). Il
   binario di test, nel profilo `test`, non contiene alcun riferimento a simboli di Python (§2).
@@ -271,7 +271,7 @@ crate collegherebbe `libpython` da sé, come in A2, senza patch. `[INF]`
   **cosa se ne prende** `rust/Cargo.toml:8`, `:11`, `:29-33`; `pyproject.toml:50-54`;
   `rust/src/lib.rs:30`; `rust/src/pipeline_scalars.rs:8`; `rust/src/pipeline.rs:571-576`
 - **URL** https://github.com/UMEP-dev/solweig/issues/14 · [V]
-  (catturata in `fonti/umep-solweig-issue-14.md`, sidecar accanto)
+  (catturata in `fonti/solweig-issue-14.md`, sidecar accanto)
   **perché conta qui** è l'avviso di monte sui simboli di Python, e il rifiuto di mettere pyo3
   dietro una feature
   **cosa se ne prende** il limite dichiarato (`:121`) e il punto 4 aperto a una PR (`:48`), da

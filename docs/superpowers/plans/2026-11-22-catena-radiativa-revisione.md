@@ -7,8 +7,8 @@ della spec, i confini dei moduli, l'ordine. Non annota i singoli task: assegnazi
 riferimento per task stanno nelle annotazioni dei tre piani.
 
 **Provenienza.** Repository `OMBRA`, branch `main`, HEAD `d89b78f`. Monte letto in un clone a
-`41840b7` (`UMEP-dev/solweig`, v0.1.0b101). Ricerca `04-strato-python-monte.md` letta dal branch
-`origin/research/strato-python-monte`, perché in `main` non c'è ancora. Ogni rilievo porta la riga
+`41840b7` (`UMEP-dev/solweig`, v0.1.0b101). Ricerca sullo strato Python (oggi `06-strato-python-monte.md`) letta
+dal branch `origin/research/strato-python-monte`, perché in `main` non c'era ancora. Ogni rilievo porta la riga
 del piano (`A:`, `B:`, `C:`, `indice:`), della spec (`spec:`) o del codice che lo prova.
 
 **Premessa del dispatch corretta.** `src/motore.rs:1-5` dice che il Motore è l'unico modulo che
@@ -429,5 +429,6 @@ parallela lavora in un worktree suo, con `git add` sui percorsi espliciti.
   comando, oppure questa mappa deve scrivere un raster.
 - **Il nome `Cielo`:** resta, oppure diventa `VoltaCeleste`, perché `[cielo]` nel Giornale è il
   Modello di cielo.
-- **Il doppio prefisso `04-`:** `04-stato-termico.md` è in `main` e `04-strato-python-monte.md`
-  arriva dal suo branch; si tiene così, oppure il secondo prende il numero libero prima dell'unione.
+- **Il doppio prefisso `04-`:** `04-stato-termico.md` è in `main` e la ricerca sullo strato Python
+  arriva dal suo branch con lo stesso prefisso; si tiene così, oppure il secondo prende il numero
+  libero prima dell'unione. Deciso: è entrata come `06-strato-python-monte.md`.

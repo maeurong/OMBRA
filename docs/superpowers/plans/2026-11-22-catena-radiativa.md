@@ -25,7 +25,7 @@ La spec copre tre strati, che sono anche i suoi tre seam di test. Ognuno è un p
 
 - la PR [#53](https://github.com/maeurong/OMBRA/pull/53), con la voce Postura di `CONTEXT.md`, è unita: il piano C nomina `Postura` nel codice;
 - la PR [#62](https://github.com/maeurong/OMBRA/pull/62), con `docs/ricerca/05-crate-rlib.md`, è unita: il task 5 di A la cita;
-- la ricerca `04-strato-python-monte.md` del ticket [#54](https://github.com/maeurong/OMBRA/issues/54), oggi sul branch `research/strato-python-monte`, è unita: il piano B cita le sue righe per decidere dove `umep-solweig` coincide e dove diverge. Il prefisso `04-` è già preso da `04-stato-termico.md`: all'unione uno dei due si rinumera.
+- la ricerca `docs/ricerca/06-strato-python-monte.md` del ticket [#54](https://github.com/maeurong/OMBRA/issues/54) è unita: il piano B cita le sue righe per decidere dove `umep-solweig` coincide e dove diverge. Sul suo branch portava il prefisso `04-`, già preso da `04-stato-termico.md`, ed è entrata come `06-`.
 
 ## Global Constraints
 
