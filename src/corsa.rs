@@ -240,6 +240,9 @@ struct SoleCitato<'a> {
     /// zone derived from the longitude are not the same claim, and a Giornale
     /// that showed only the number would not let anyone tell them apart.
     fuso_da: &'static str,
+    /// Height of the sun's observer above sea level: the station's, or 0
+    /// without a weather file.
+    quota_m: f64,
     /// Which instant of an Ora the sun is computed at. One value today, and
     /// written all the same: a Giornale of version 0.1.0 has the sun half an
     /// hour earlier, and nothing else in the file would tell a reader why two
@@ -365,7 +368,9 @@ const CENTRO_DELL_ORA_H: f64 = 0.5;
 /// What `[sole]` says in every Giornale, and what it adds when the weather
 /// file was read. Two texts and not one: a Giornale whose time zone was
 /// guessed from the longitude must not go on about what the file declares.
-const NOTA_DEL_SOLE: &str = "posizione solare calcolata da OMBRA e non chiesta al Motore. \
+const NOTA_DEL_SOLE: &str = "posizione solare dallo SPA di solweig (NREL/TP-560-34302), \
+    portato in OMBRA e non chiesto al Motore: la verifica dell'ombra controlla l'orientamento \
+    e la convenzione dell'azimut, non il sole. \
     L'Ora k di un Periodo, contata da zero, va da k a k + 1 ore dopo la mezzanotte del primo \
     giorno, nell'ora del fuso scritto in fuso_ore, e ha il sole al suo centro, a k + 0:30: \
     un solo sole per le ombre, le ore di sole, \
@@ -782,6 +787,7 @@ pub fn esegui(
                     longitudine_gradi: luogo.longitudine,
                     fuso_ore: luogo.fuso_ore,
                     fuso_da: luogo.fonte_del_fuso,
+                    quota_m: luogo.quota_m,
                     istante: "centro dell'Ora",
                     minuti_del_file_meteo: luogo.minuti_del_file_meteo.as_deref(),
                     nota: match luogo.minuti_del_file_meteo {

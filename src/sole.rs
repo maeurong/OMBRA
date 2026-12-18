@@ -1,15 +1,28 @@
-//! Where the sun is: upstream's solar position algorithm, ported line for line.
+//! Where the sun is: upstream's solar position algorithm, ported into OMBRA.
 //!
 //! The position is the SPA of Reda and Andreas (NREL/TP-560-34302) as upstream's
 //! Python layer computes it, `solweig@41840b7 pysrc/solweig/physics/sun_position.py`,
-//! in `f64` and in the same order of operations, checked against the wheel at the
-//! pin (`tests/sole.rs`). The vendored kernel only ever receives the two angles.
+//! ported function by function in `f64`, keeping each expression's operations
+//! and their grouping, and checked against the wheel at the pin
+//! (`tests/sole.rs`). Two departures: the periodic series are summed in
+//! sequence where numpy's `np.sum` sums pairwise, and the whole port stays
+//! within 1.3e-13 relative of the record on the zenith; and only the Gregorian
+//! calendar is ported, so a year before 1583 has no position. The vendored
+//! kernel only ever receives the two angles.
+//!
+//! Bare `:N-M` references point into that `sun_position.py`. `U:` ones point
+//! into `umep-solweig@ff5bc5c src/umep_solweig/util/SEBESOLWEIGCommonFiles/sun_position.py`,
+//! whose sixteen functions match upstream's by syntax tree except
+//! `sun_topocentric_zenith_angle_calculate`, which takes the scalar out of a
+//! one-element array with `[0]` (U:1205, U:1221): the same numbers. Python's
+//! names are kept on purpose, so each line can be found upstream.
 //!
 //! The shadow check of the Giornale compares the shadow the Motore casts with
 //! the angles the Motore was given: it verifies the orientation, the direction
 //! of the rows and the azimuth convention, and says nothing about whether the
-//! sun itself is right. An error shared by the wheel and this port is seen by
-//! neither check.
+//! sun itself is right. An error shared by the wheel and this port escapes both
+//! that check and the record; only the NREL reference case in `tests/sole.rs`
+//! catches it, and only above about 0.005 degrees.
 //!
 //! Azimuth is degrees from north, clockwise, as everywhere else in the project.
 
@@ -33,8 +46,11 @@ pub struct PosizioneSolare {
 /// of the observer above sea level. An hour past 24 is an hour of a later day:
 /// it is carried into the calendar date before the Julian day, as upstream's
 /// `datetime` does (`weather.py:173-181`), so the Julian day is summed from
-/// the same terms. `None` when the Data is not a date: it is deserialised from
-/// a file a user may edit by hand.
+/// the same terms.
+///
+/// `None` when the Data is not a date (it is deserialised from a file a user
+/// may edit by hand), when a number is not finite, or when the instant falls
+/// before 1583, where upstream switches to the Julian calendar.
 pub fn posizione(
     data: Data,
     ora_locale_h: f64,
@@ -44,10 +60,22 @@ pub fn posizione(
     altitudine_m: f64,
 ) -> Option<PosizioneSolare> {
     data.giorno_dell_anno()?;
+    if !finiti(&[
+        ora_locale_h,
+        fuso_ore,
+        latitudine_gradi,
+        longitudine_gradi,
+        altitudine_m,
+    ]) {
+        return None;
+    }
     // Whole seconds, as the time dict upstream builds from a `datetime`.
     let secondi = (ora_locale_h * 3600.0).round() as i64;
     let (anno, mese, giorno) =
         data_del_giorno(giorni_dal_1970(data) + secondi.div_euclid(SECONDI_AL_GIORNO));
+    if anno < PRIMO_ANNO_GREGORIANO {
+        return None;
+    }
     let giuliano = giorno_giuliano(
         anno,
         mese,
@@ -56,7 +84,9 @@ pub fn posizione(
         fuso_ore,
     );
     let (zenit, azimut) = sun_position(giuliano, latitudine_gradi, longitudine_gradi, altitudine_m);
-    // solweig@41840b7 pysrc/solweig/models/weather.py:191
+    // solweig@41840b7 pysrc/solweig/models/weather.py:191. umep-solweig
+    // diverges: it lowers a zenith in (89, 90] to 89 and keeps both angles in
+    // `f32` (U:…/SEBESOLWEIGCommonFiles/Solweig_v2015_metdata_noload.py:83-87).
     Some(PosizioneSolare {
         altezza_gradi: 90.0 - zenit,
         azimut_gradi: azimut,
@@ -66,17 +96,27 @@ pub fn posizione(
 /// The highest the sun gets on `data`, never below zero: upstream's `altmax`,
 /// sampled every 15 minutes from midnight of the local clock.
 ///
-/// `data` is a date `posizione` accepts; one that is not rolls over into the
-/// next month rather than failing.
+/// `None` in the cases `posizione` refuses: a Data that is not a date, a number
+/// that is not finite, a year before 1583.
 // solweig@41840b7 pysrc/solweig/models/weather.py:197-232, and the same loop in
-// pysrc/solweig/timeseries.py:91-119
+// pysrc/solweig/timeseries.py:91-119. umep-solweig diverges: it starts at 10:15
+// and climbs in 15-minute steps while the altitude grows, and keeps the value in
+// `f32` (U:…/SEBESOLWEIGCommonFiles/Solweig_v2015_metdata_noload.py:53-69, :45).
+// Its samples are a subset of these, so the maximum is the same, up to that
+// `f32`, when the highest sample falls after 10:15 and the day has one peak.
 pub fn altezza_massima_del_giorno(
     data: Data,
     fuso_ore: f64,
     latitudine_gradi: f64,
     longitudine_gradi: f64,
     altitudine_m: f64,
-) -> f64 {
+) -> Option<f64> {
+    data.giorno_dell_anno()?;
+    if !finiti(&[fuso_ore, latitudine_gradi, longitudine_gradi, altitudine_m])
+        || i64::from(data.anno) < PRIMO_ANNO_GREGORIANO
+    {
+        return None;
+    }
     let (anno, mese, giorno) = (
         i64::from(data.anno),
         i64::from(data.mese),
@@ -90,10 +130,19 @@ pub fn altezza_massima_del_giorno(
             90.0 - zenit
         })
         .fold(-90.0, f64::max);
-    massimo.max(0.0)
+    Some(massimo.max(0.0))
 }
 
 const SECONDI_AL_GIORNO: i64 = 86_400;
+
+/// The first whole year of the Gregorian calendar. Upstream takes the Julian
+/// calendar before 15 October 1582 (`:200-218`, U:223-247), and that branch is
+/// not ported: an earlier instant gets no position rather than a wrong one.
+const PRIMO_ANNO_GREGORIANO: i64 = 1583;
+
+fn finiti(valori: &[f64]) -> bool {
+    valori.iter().all(|x| x.is_finite())
+}
 
 /// Days from 1 January 1970 to a valid date, proleptic Gregorian. Howard
 /// Hinnant, "chrono-Compatible Low-Level Date Algorithms", `days_from_civil`.
@@ -133,12 +182,9 @@ fn data_del_giorno(giorni: i64) -> (i64, i64, i64) {
     )
 }
 
-/// The Julian day of a local clock reading, `secondi` into the day.
-///
-/// shortcut: Gregorian calendar only; upstream's Julian-calendar branch for
-/// dates before 15 October 1582 (`:200-218`) is left out, no Periodo reaches
-/// back there.
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:164-233
+/// The Julian day of a local clock reading, `secondi` into the day, in a year
+/// from `PRIMO_ANNO_GREGORIANO` on.
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:164-233; U:181-267
 fn giorno_giuliano(anno: i64, mese: i64, giorno: i64, secondi: i64, fuso_ore: f64) -> f64 {
     let (y, m) = if mese <= 2 {
         (anno - 1, mese + 12)
@@ -146,32 +192,32 @@ fn giorno_giuliano(anno: i64, mese: i64, giorno: i64, secondi: i64, fuso_ore: f6
         (anno, mese)
     };
     let (ora, minuto, secondo) = (secondi / 3600, secondi % 3600 / 60, secondi % 60);
-    // :195-198
+    // :195-198; U:213-220
     let ut_time = ((ora as f64 - fuso_ore) / 24.0)
         + (minuto as f64 / (60.0 * 24.0))
         + (secondo as f64 / (60.0 * 60.0 * 24.0));
     let d = giorno as f64 + ut_time;
-    // :220-222
+    // :220-222; U:248-250
     let a = (y as f64 / 100.0).floor();
     let b = 2.0 - a + (a / 4.0).floor();
-    // :225
+    // :225; U:253-259
     d + b + (365.25 * (y + 4716) as f64).floor() + (30.6001 * (m + 1) as f64).floor() - 1524.5
 }
 
 /// Zenith and azimuth, in degrees, of the sun at Julian day `jd` (UT).
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:8 and :118-161
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:8 and :108-161; U:7, U:107-178
 fn sun_position(jd: f64, latitude: f64, longitude: f64, altitude: f64) -> (f64, f64) {
-    // :227-231. delta_t is 0, so the ephemeris day is the day itself.
+    // :227-231; U:261-265. delta_t is 0, so the ephemeris day is the day itself.
     let jc = (jd - 2451545.0) / 36525.0;
     let jce = jc;
     let jme = jce / 10.0;
 
     let (helio_longitude, helio_latitude, radius) = earth_heliocentric_position(jme);
-    // :584-596
+    // :584-596; U:640-660
     let geo_longitude = set_to_range(helio_longitude + 180.0);
     let geo_latitude = set_to_range(-helio_latitude);
     let (nutation_longitude, nutation_obliquity) = nutation(jce);
-    // :799-828
+    // :799-828; U:891-934
     let u = jme / 10.0;
     let mean_obliquity = OBLIQUITY_POLY
         .iter()
@@ -179,34 +225,34 @@ fn sun_position(jd: f64, latitude: f64, longitude: f64, altitude: f64) -> (f64, 
         .map(|(i, p)| p * u.powf((10 - i) as f64))
         .fold(0.0, |s, t| s + t);
     let true_obliquity = (mean_obliquity / 3600.0) + nutation_obliquity;
-    // :839
+    // :839; U:945-947
     let aberration_correction = -20.4898 / (3600.0 * radius);
-    // :852
+    // :852; U:962-966
     let apparent_sun_longitude = geo_longitude + nutation_longitude + aberration_correction;
-    // :870-880
+    // :870-880; U:984-996
     let mean_stime = set_to_range(
         280.46061837 + (360.98564736629 * (jd - 2451545.0)) + (0.000387933 * jc.powf(2.0))
             - (jc.powf(3.0) / 38710000.0),
     );
     let apparent_stime = mean_stime + (nutation_longitude * (true_obliquity * PI / 180.0).cos());
-    // :893-899
+    // :893-899; U:1011-1024
     let numerator = ((apparent_sun_longitude * PI / 180.0).sin()
         * (true_obliquity * PI / 180.0).cos())
         - ((geo_latitude * PI / 180.0).tan() * (true_obliquity * PI / 180.0).sin());
     let denominator = (apparent_sun_longitude * PI / 180.0).cos();
     let right_ascension = set_to_range(numerator.atan2(denominator) * 180.0 / PI);
-    // :912-918
+    // :912-918; U:1039-1048
     let argument = ((geo_latitude * PI / 180.0).sin() * (true_obliquity * PI / 180.0).cos())
         + ((geo_latitude * PI / 180.0).cos()
             * (true_obliquity * PI / 180.0).sin()
             * (apparent_sun_longitude * PI / 180.0).sin());
     let declination = argument.asin() * 180.0 / PI;
-    // :932-934
+    // :932-934; U:1064-1070
     let local_hour = set_to_range(apparent_stime + longitude - right_ascension);
 
-    // :953-986, the topocentric position. `y` goes into the denominator of
-    // the declination where Reda and Andreas have `x` (:982-984): ported as
-    // upstream has it.
+    // :953-986; U:1094-1146, the topocentric position. `y` goes into the
+    // denominator of the declination where Reda and Andreas have `x` (:982-984;
+    // U:1141-1143): ported as upstream has it.
     let eq_horizontal_parallax = 8.794 / (3600.0 * radius);
     let u = (0.99664719 * (latitude * PI / 180.0).tan()).atan();
     let x = u.cos() + ((altitude / 6378140.0) * (latitude * PI / 180.0).cos());
@@ -222,10 +268,11 @@ fn sun_position(jd: f64, latitude: f64, longitude: f64, altitude: f64) -> (f64, 
     let denominator = (declination * PI / 180.0).cos()
         - (y * (eq_horizontal_parallax * PI / 180.0).sin()) * (local_hour * PI / 180.0).cos();
     let topocentric_declination = numerator.atan2(denominator) * 180.0 / PI;
-    // :998
+    // :998; U:1161-1164
     let topocentric_local_hour = local_hour - ascension_parallax * 180.0 / PI;
 
-    // :1014-1049, refraction at 1010 mbar and 283 K, by night too.
+    // :1014-1049; U:1183-1222, which differs only by the `[0]` of U:1205 and
+    // U:1221. Refraction at 1010 mbar and 283 K, by night too.
     let argument = ((latitude * PI / 180.0).sin() * (topocentric_declination * PI / 180.0).sin())
         + ((latitude * PI / 180.0).cos()
             * (topocentric_declination * PI / 180.0).cos()
@@ -243,7 +290,7 @@ fn sun_position(jd: f64, latitude: f64, longitude: f64, altitude: f64) -> (f64, 
 
 /// Heliocentric longitude and latitude of the Earth, in degrees, and its
 /// distance from the sun, in AU.
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:236-581
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:236-581; U:270-637
 fn earth_heliocentric_position(jme: f64) -> (f64, f64, f64) {
     let polinomio = |serie: &[&[[f64; 3]]]| {
         serie
@@ -253,21 +300,23 @@ fn earth_heliocentric_position(jme: f64) -> (f64, f64, f64) {
             .fold(0.0, |s, t| s + t)
             / 1e8
     };
-    // :422-442
+    // :422-442; U:456-483
     let longitude = set_to_range(
         polinomio(&[
             &L0_TERMS, &L1_TERMS, &L2_TERMS, &L3_TERMS, &L4_TERMS, &L5_TERMS,
         ]) * 180.0
             / PI,
     );
-    // :460-469
+    // :460-469; U:507-520
     let latitude = set_to_range(polinomio(&[&B0_TERMS, &B1_TERMS]) * 180.0 / PI);
-    // :577-579, on the sums of :570-574
+    // :577-579, on the sums of :570-574; U:629-635, on U:622-626
     let radius = polinomio(&[&R0_TERMS, &R1_TERMS, &R2_TERMS, &R3_TERMS, &R4_TERMS]);
     (longitude, latitude, radius)
 }
 
-/// `np.sum(A * np.cos(B + (C * JME)))`, summed in order.
+/// `np.sum(A * np.cos(B + (C * JME)))`, with the terms added in sequence:
+/// numpy adds them pairwise. Measured on the record, the whole port stays
+/// within 1.3e-13 relative of upstream on the zenith.
 fn periodic_terms(termini: &[[f64; 3]], jme: f64) -> f64 {
     termini
         .iter()
@@ -275,13 +324,14 @@ fn periodic_terms(termini: &[[f64; 3]], jme: f64) -> f64 {
         .fold(0.0, |s, t| s + t)
 }
 
-/// Nutation in longitude and in obliquity, in degrees.
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:599-796
+/// Nutation in longitude and in obliquity, in degrees. The two sums run in
+/// sequence too, where numpy's `np.sum` is pairwise.
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:599-796; U:663-888
 fn nutation(jce: f64) -> (f64, f64) {
     let x = NUTATION_POLY.map(|p| p[0] * jce.powf(3.0) + p[1] * jce.powf(2.0) + p[2] * jce + p[3]);
     let (mut longitude, mut obliquity) = (0.0, 0.0);
     for (y, n) in Y_TERMS.iter().zip(&NUTATION_TERMS) {
-        // :784, the row of `Y_terms.dot(Xi)`, then into radians.
+        // :784; U:872, the row of `Y_terms.dot(Xi)`, then into radians.
         let argument =
             (y[0] * x[0] + y[1] * x[1] + y[2] * x[2] + y[3] * x[3] + y[4] * x[4]) * (PI / 180.0);
         longitude += (n[0] + (n[1] * jce)) * argument.sin();
@@ -291,7 +341,7 @@ fn nutation(jce: f64) -> (f64, f64) {
 }
 
 /// Into [0, 360).
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:1052-1065
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:1052-1065; U:1225-1238
 fn set_to_range(var: f64) -> f64 {
     let var = var - 360.0 * (var / 360.0).floor();
     if var < 0.0 {
@@ -302,7 +352,8 @@ fn set_to_range(var: f64) -> f64 {
 }
 
 /// The five polynomials of the nutation arguments, highest power first.
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:611, :619, :625, :631, :638
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:611, :619, :625, :631, :638;
+// U:675, U:687, U:698, U:709, U:721
 const NUTATION_POLY: [[f64; 4]; 5] = [
     [1.0 / 189474.0, -0.0019142, 445267.11148, 297.85036],
     [-(1.0 / 300000.0), -0.0001603, 35999.05034, 357.52772],
@@ -313,12 +364,12 @@ const NUTATION_POLY: [[f64; 4]; 5] = [
 
 /// The mean obliquity, in arc seconds, as a polynomial of `JME / 10`, highest
 /// power first.
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:808
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:808; U:900
 const OBLIQUITY_POLY: [f64; 11] = [
     2.45, 5.79, 27.87, 7.12, -39.05, -249.67, -51.38, 1999.25, -1.55, -4680.93, 84381.448,
 ];
 
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:246
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:246; U:280
 const L0_TERMS: [[f64; 3]; 64] = [
     [175347046.0, 0.0, 0.0],
     [3341656.0, 4.6692568, 6283.07585],
@@ -385,7 +436,7 @@ const L0_TERMS: [[f64; 3]; 64] = [
     [30.0, 2.74, 1349.87],
     [25.0, 3.16, 4690.48],
 ];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:315
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:315; U:349
 const L1_TERMS: [[f64; 3]; 34] = [
     [628331966747.0, 0.0, 0.0],
     [206059.0, 2.678235, 6283.07585],
@@ -422,7 +473,7 @@ const L1_TERMS: [[f64; 3]; 34] = [
     [6.0, 2.65, 9437.76],
     [6.0, 4.67, 4690.48],
 ];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:354
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:354; U:388
 const L2_TERMS: [[f64; 3]; 20] = [
     [52919.0, 0.0, 0.0],
     [8720.0, 1.0721, 6283.0758],
@@ -445,7 +496,7 @@ const L2_TERMS: [[f64; 3]; 20] = [
     [2.0, 4.38, 5223.69],
     [2.0, 3.75, 0.98],
 ];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:379
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:379; U:413
 const L3_TERMS: [[f64; 3]; 7] = [
     [289.0, 5.844, 6283.076],
     [35.0, 0.0, 0.0],
@@ -455,7 +506,7 @@ const L3_TERMS: [[f64; 3]; 7] = [
     [1.0, 5.3, 18849.23],
     [1.0, 5.97, 242.73],
 ];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:390
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:390; U:424
 #[expect(
     clippy::approx_constant,
     reason = "the phase of a periodic term as upstream tabulates it, not a rounded pi"
@@ -465,13 +516,13 @@ const L4_TERMS: [[f64; 3]; 3] = [
     [8.0, 4.13, 6283.08],
     [1.0, 3.84, 12566.15],
 ];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:392
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:392; U:428
 #[expect(
     clippy::approx_constant,
     reason = "the phase of a periodic term as upstream tabulates it, not a rounded pi"
 )]
 const L5_TERMS: [[f64; 3]; 1] = [[1.0, 3.14, 0.0]];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:446
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:446; U:487
 const B0_TERMS: [[f64; 3]; 5] = [
     [280.0, 3.199, 84334.662],
     [102.0, 5.422, 5507.553],
@@ -479,9 +530,9 @@ const B0_TERMS: [[f64; 3]; 5] = [
     [44.0, 3.7, 2352.87],
     [32.0, 4.0, 1577.34],
 ];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:450
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:450; U:497
 const B1_TERMS: [[f64; 3]; 2] = [[9.0, 3.9, 5507.55], [6.0, 1.73, 5223.69]];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:473
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:473; U:524
 const R0_TERMS: [[f64; 3]; 40] = [
     [100013989.0, 0.0, 0.0],
     [1670700.0, 3.0984635, 6283.07585],
@@ -524,7 +575,7 @@ const R0_TERMS: [[f64; 3]; 40] = [
     [28.0, 1.9, 6279.55],
     [26.0, 4.59, 10447.39],
 ];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:518
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:518; U:569
 #[expect(
     clippy::approx_constant,
     reason = "the phase of a periodic term as upstream tabulates it, not a rounded pi"
@@ -541,7 +592,7 @@ const R1_TERMS: [[f64; 3]; 10] = [
     [9.0, 1.42, 6275.96],
     [9.0, 0.27, 5486.78],
 ];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:533
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:533; U:584
 #[expect(
     clippy::approx_constant,
     reason = "the phase of a periodic term as upstream tabulates it, not a rounded pi"
@@ -554,11 +605,11 @@ const R2_TERMS: [[f64; 3]; 6] = [
     [6.0, 1.87, 5573.14],
     [3.0, 5.47, 18849.0],
 ];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:544
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:544; U:595
 const R3_TERMS: [[f64; 3]; 2] = [[145.0, 4.273, 6283.076], [7.0, 3.92, 12566.15]];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:546
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:546; U:597
 const R4_TERMS: [[f64; 3]; 1] = [[4.0, 2.56, 6283.08]];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:644
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:644; U:732
 const Y_TERMS: [[f64; 5]; 63] = [
     [0.0, 0.0, 0.0, 0.0, 1.0],
     [-2.0, 0.0, 0.0, 2.0, 2.0],
@@ -624,7 +675,7 @@ const Y_TERMS: [[f64; 5]; 63] = [
     [0.0, 0.0, 3.0, 2.0, 2.0],
     [2.0, -1.0, 0.0, 2.0, 2.0],
 ];
-// solweig@41840b7 pysrc/solweig/physics/sun_position.py:712
+// solweig@41840b7 pysrc/solweig/physics/sun_position.py:712; U:800
 const NUTATION_TERMS: [[f64; 4]; 63] = [
     [-171996.0, -174.2, 92025.0, 8.9],
     [-13187.0, -1.6, 5736.0, -3.1],

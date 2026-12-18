@@ -89,11 +89,11 @@ fn a_un_ora_dell_orologio_fissa_il_sole_sta_dove_deve() {
     // of the day. Everything that scans for a culmination is blind to a time
     // error by construction: shift the clock and the culmination moves with it.
     // 170.10 degrees is where the sun is over Bastia Umbra at 12:00 of the local
-    // solar clock on 15 July, at 68.17 of elevation (upstream's SPA, measured
-    // on the port). Move the clock by the six minutes of the equation of time
-    // and it reads 173.84, drop the longitude and it reads 142.29, get the
-    // offset wrong by an hour and it reads 137.83: half a degree of tolerance
-    // refuses all three.
+    // solar clock on 15 July, at 68.17 of elevation (upstream's SPA). Move the
+    // clock by the six minutes of the equation of time and it reads 173.84,
+    // drop the longitude and it reads 142.29, get the offset wrong by an hour
+    // and it reads 137.83: half a degree of tolerance refuses all three. All
+    // five numbers measured on the port.
     let mezzogiorno = posizione(luglio(), 12.0, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap();
     assert!(
         (mezzogiorno.azimut_gradi - 170.10).abs() < 0.5,
@@ -109,9 +109,10 @@ fn a_un_ora_dell_orologio_fissa_il_sole_sta_dove_deve() {
 
 #[test]
 fn l_alba_e_il_tramonto_cadono_all_ora_giusta_dell_orologio() {
-    // Sunrise at 04:46 and sunset at 19:46 of the local solar clock, refraction
-    // included (upstream's SPA, measured on the port), and each probe within
-    // eight minutes of its crossing. The sun climbs about ten degrees an
+    // Sunrise at 04:45:33 and sunset at 19:45:30 of the local solar clock,
+    // refraction included (upstream's SPA, measured on the port). The probes
+    // sit 3.6 and 8.4 minutes either side of sunrise, 9.5 and 2.5 of sunset,
+    // between -0.46 and 1.30 degrees. The sun climbs about ten degrees an
     // hour here, so the box below is two degrees tall: any time error worth the
     // name — a quarter of an hour of equation of time, fifty minutes of
     // longitude, a whole hour of offset — pushes the sun out of it.

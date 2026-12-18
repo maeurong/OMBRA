@@ -78,7 +78,8 @@ fn casi() -> Vec<Caso> {
             }
         })
         .collect();
-    assert!(!casi.is_empty(), "record sole senza casi");
+    // Pinned: a generator that drops cases must not pass for one that agrees.
+    assert_eq!(casi.len(), 153, "record sole: numero di casi");
     casi
 }
 
@@ -115,7 +116,8 @@ fn scarti(caso: &Caso) -> [f64; 3] {
         caso.latitudine,
         caso.longitudine,
         caso.quota_m,
-    );
+    )
+    .expect("le date del record sono date");
     [
         relativo(90.0 - sole.altezza_gradi, caso.zenit),
         angolare(sole.azimut_gradi, caso.azimut),
@@ -129,6 +131,14 @@ fn il_sole_coincide_con_monte() {
     let mut fuori = Vec::new();
     for caso in casi() {
         let s = scarti(&caso);
+        let azimut = sole_del_caso(&caso).azimut_gradi;
+        assert!(
+            (0.0..360.0).contains(&azimut),
+            "{} {:?} ore {}: azimut {azimut} fuori da [0, 360)",
+            caso.luogo,
+            caso.data,
+            caso.ora_locale_h
+        );
         for (m, x) in massimi.iter_mut().zip(s) {
             *m = m.max(x);
         }
@@ -149,6 +159,12 @@ fn il_sole_coincide_con_monte() {
 /// An Ora past the twenty-fourth is an instant of a later day, and it reaches
 /// the Julian day as that day's date and clock, as upstream's `datetime` does
 /// (`weather.py:173-181`): across a month, a year and a leap day.
+///
+/// Only the record case is an oracle independent of `src/sole.rs`, and for one
+/// crossing. The four pairs after it compare two spellings of one instant: the
+/// later date is written here by hand, but both sides go through the same date
+/// helpers, so they pin that carrying the hours lands on the date named, and
+/// trust that a date with nothing to carry comes back unchanged.
 #[test]
 fn l_ora_oltre_la_ventiquattresima_e_un_ora_del_giorno_dopo() {
     let casi = casi();
@@ -189,9 +205,11 @@ fn la_quota_sposta_il_sole() {
 }
 
 /// The worked example of Reda and Andreas, "Solar Position Algorithm for Solar
-/// Radiation Applications", NREL/TP-560-34302 (rev. 2008), appendix A.5:
-/// Golden, Colorado, 17 October 2003 at 12:30:30 local time, UTC-7. The one
-/// check left that does not come from upstream.
+/// Radiation Applications", NREL/TP-560-34302, revised January 2008, page A-16:
+/// Golden, Colorado, 17 October 2003 at 12:30:30 local time, UTC-7.
+/// <https://digital.library.unt.edu/ark:/67531/metadc1416160/m2/1/high_res_d/15003974.pdf>
+/// The one check left that does not come from upstream, and so the only one an
+/// error shared by upstream and this port can fail, above about 0.005 degrees.
 #[test]
 fn il_sole_di_riferimento_nrel() {
     const ZENIT_NREL: f64 = 50.11162;
@@ -217,4 +235,27 @@ fn il_sole_di_riferimento_nrel() {
         "azimut {}",
         sole.azimut_gradi
     );
+}
+
+/// The cases `posizione` and `altezza_massima_del_giorno` refuse rather than
+/// answer wrong: a Data that is not a date, a number that is not finite, and a
+/// year before 1583, whose Julian-calendar branch upstream has and the port
+/// does not.
+#[test]
+fn il_sole_non_risponde_fuori_dal_suo_dominio() {
+    let bastia = |data: Data, ora: f64, latitudine: f64| {
+        (
+            posizione(data, ora, 1.0, latitudine, 12.55, 213.0),
+            altezza_massima_del_giorno(data, 1.0, latitudine, 12.55, 213.0),
+        )
+    };
+    assert_eq!(bastia(data(2026, 4, 31), 12.0, 43.07), (None, None));
+    assert_eq!(bastia(data(1582, 12, 31), 12.0, 43.07), (None, None));
+    assert_eq!(bastia(data(2026, 4, 30), 12.0, f64::NAN), (None, None));
+    assert_eq!(bastia(data(2026, 4, 30), f64::INFINITY, 43.07).0, None);
+    // The first day of the Gregorian years is in, and so is the last instant
+    // of 1582 carried into it.
+    let (sole, altmax) = bastia(data(1583, 1, 1), 12.0, 43.07);
+    assert!(sole.is_some() && altmax.is_some());
+    assert!(bastia(data(1582, 12, 31), 36.0, 43.07).0.is_some());
 }

@@ -1084,6 +1084,26 @@ fn il_fuso_orario_della_corsa_viene_dal_file_meteo() {
     assert_eq!(tabella["sole"]["fuso_da"].as_str(), Some("file meteo"));
 }
 
+/// The observer of the sun stands at the station's height, which the weather
+/// file declares (213 m here), and at 0 without one. The Giornale is the only
+/// place it shows: 1830 m against 0 moves the zenith by 2.5e-7 degrees in the
+/// record, far below anything a shadow can see, so no test of the shadows
+/// covers the
+/// passage from `Luogo` to `sole::posizione` inside `marcia`.
+#[test]
+fn la_quota_del_sole_viene_dal_file_meteo() {
+    let dir = tempdir_di_prova("quota-dal-meteo");
+    let epw = scrivi_epw(&dir, 1.0);
+    let mut progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 2)]);
+    progetto.periodi[0].meteo = epw;
+    ombra::progetto::scrivi(&dir, &progetto).unwrap();
+    let rapporto = corsa::esegui_progetto(&dir).unwrap();
+    assert_eq!(
+        rileggi(&rapporto.corse[0].giornale)["sole"]["quota_m"].as_float(),
+        Some(213.0)
+    );
+}
+
 #[test]
 fn un_fuso_a_mezz_ora_arriva_intero_fino_al_giornale() {
     // Kathmandu is at +5.75 and Adelaide at +9.5. The guess from the longitude
@@ -1121,6 +1141,7 @@ fn senza_file_meteo_il_fuso_torna_alla_longitudine_e_il_giornale_lo_dice() {
     // the file declares. The instant of the sun is OMBRA's own and is declared
     // all the same.
     assert!(tabella["sole"].get("minuti_del_file_meteo").is_none());
+    assert_eq!(tabella["sole"]["quota_m"].as_float(), Some(0.0));
     let nota = tabella["sole"]["nota"].as_str().unwrap();
     assert!(!nota.contains("file"), "{nota}");
     assert!(nota.contains("k + 0:30"), "{nota}");
