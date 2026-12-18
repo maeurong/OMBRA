@@ -54,8 +54,8 @@ pub struct ValoriOrari {
     pub direzione_vento_gradi: Option<f64>,
     /// Station pressure, hPa. The file writes Pa, and upstream divides by 100
     /// (`solweig@41840b7 pysrc/solweig/models/weather.py:491-493`). The clearness
-    /// index needs it: a `None` here will stop the Corsa, as the other values
-    /// the step needs will (plan C, task 3, not written yet).
+    /// index needs it: a `None` here stops the Corsa, as `None` in any other
+    /// value but the wind does (`corsa::record_delle_ore`).
     pub pressione_hpa: Option<f64>,
 }
 
@@ -314,10 +314,9 @@ impl std::error::Error for MeteoError {}
 
 impl MeteoError {
     /// Whether the file was read and found not to be hourly, as opposed to not
-    /// read at all. The Corsa treats the two differently: without a file it
-    /// still runs, on a time zone it guesses and declares, while a file that is
-    /// not hourly would pair every Ora with the wrong record once a Corsa reads
-    /// them. Not hourly is a minute that is not 0 or 60, a month, day or hour
+    /// read at all. The Corsa stops on both and says which: `SenzaMeteo` for a
+    /// file that is not there, `MeteoNonOrario` for one that is not hourly,
+    /// which would pair every Ora with the wrong record. Not hourly is a minute that is not 0 or 60, a month, day or hour
     /// outside the calendar, an hour written twice, an hour missing or out of
     /// order. `GiornoAssente` and `GiornoMonco` answer no: they come from
     /// `ore_dal`, on a file that was read, and say a Periodo does not fit in
@@ -438,6 +437,14 @@ const PRIMO_MARZO: MeseGiornoOra = MeseGiornoOra {
 /// A value, unless the file says it is the sentinel that means "not measured".
 fn misurato(valore: f64, assente: f64) -> Option<f64> {
     (valore != assente).then_some(valore)
+}
+
+/// As [`misurato`], for a field whose sentinel is the top of a range the
+/// format caps below it: the value is missing when it reaches the sentinel,
+/// as upstream reads the pressure
+/// (`solweig@41840b7 pysrc/solweig/io_epw.py:349-353` and `:393`).
+fn misurato_sotto(valore: f64, assente: f64) -> Option<f64> {
+    (valore < assente).then_some(valore)
 }
 
 impl Epw {
@@ -584,7 +591,7 @@ impl Epw {
                     leggi(21, "la direzione del vento")?,
                     ASSENTE_DIREZIONE,
                 ),
-                pressione_hpa: misurato(
+                pressione_hpa: misurato_sotto(
                     leggi(10, ITALIANO.pressione_atmosferica)?,
                     ASSENTE_PRESSIONE,
                 )
@@ -616,13 +623,15 @@ impl Epw {
     /// The `ore` records a Periodo asks for, beginning at the first hour of
     /// `inizio`.
     ///
-    /// **The year runs in a circle.** A Periodo of 48 hours starting on 31
-    /// December needs the first of January, and an EPW is a *typical* year, not
-    /// a calendar one: the file has no next year to read, and the hour after
-    /// its last is its first. A Corsa that wraps will follow 31 December with
-    /// the January the file opens with, which is what every tool that reads a
-    /// typical year does, and the Giornale is where that will have to be
-    /// said. No Corsa calls this yet: the pairing of records and Ore will.
+    /// **The year runs in a circle, and this is the whole of it.** A Periodo of
+    /// 48 hours starting on 31 December needs the first of January, and an EPW
+    /// is a *typical* year, not a calendar one: the file has no next year to
+    /// read, and the hour after its last is its first. This function wraps on
+    /// any file that reaches the end, a whole year or not. It is the Corsa that
+    /// allows it only for a whole year ([`Epw::e_anno_intero`]): a file cut
+    /// anywhere else has no hour after its last, and
+    /// `corsa::record_delle_ore` refuses the Periodo instead. When a Corsa does
+    /// wrap, [`Epw::si_avvolge`] is what its Giornale reports.
     ///
     /// **Record `k` of the answer is hour `k % 24 + 1`.** The reader has
     /// checked that the records follow one another, not that the file begins
@@ -691,6 +700,16 @@ impl Epw {
             .is_some_and(|primo| primo + ore as usize > self.ore.len())
     }
 
+    /// Whether the file runs from 1 January hour 1 to 31 December hour 24, so
+    /// that the hour after its last is its first.
+    pub fn e_anno_intero(&self) -> bool {
+        matches!(
+            (self.ore.first(), self.ore.last()),
+            (Some(a), Some(z)) if (a.mese, a.giorno, a.ora) == (1, 1, 1)
+                && (z.mese, z.giorno, z.ora) == (12, 31, 24)
+        )
+    }
+
     /// The records before the first hour of `inizio`, the latest first. Empty
     /// when the file has no such day.
     ///
@@ -699,11 +718,7 @@ impl Epw {
     /// ones at its start, as the hour before 1 January is 31 December. In a
     /// file cut anywhere else, the hour before its first is not in it.
     pub(crate) fn ore_prima_di(&self, inizio: Data) -> impl Iterator<Item = &ValoriOrari> + '_ {
-        let anno_intero = matches!(
-            (self.ore.first(), self.ore.last()),
-            (Some(a), Some(z)) if (a.mese, a.giorno, a.ora) == (1, 1, 1)
-                && (z.mese, z.giorno, z.ora) == (12, 31, 24)
-        );
+        let anno_intero = self.e_anno_intero();
         let (prima, dopo): (&[ValoriOrari], &[ValoriOrari]) = match self.primo_del(inizio) {
             Some(primo) => (
                 &self.ore[..primo],

@@ -1109,3 +1109,13 @@ fn la_pressione_si_legge_dall_epw() {
     let f = leggi(&senza).unwrap();
     assert_eq!(f.ore_dal(data(7, 15), 1).unwrap()[0].pressione_hpa, None);
 }
+
+#[test]
+fn una_pressione_sopra_il_segnaposto_e_assente_come_la_legge_monte() {
+    // Upstream reads the pressure as missing at or above 999999 Pa, not only at
+    // it (solweig@41840b7 pysrc/solweig/io_epw.py:393): a file that writes
+    // 1000000 for "not measured" is read the same way.
+    let senza = epw(vec![riga_piena(7, 15, 1)]).replace(",98792,", ",1000000,");
+    let f = leggi(&senza).unwrap();
+    assert_eq!(f.ore_dal(data(7, 15), 1).unwrap()[0].pressione_hpa, None);
+}

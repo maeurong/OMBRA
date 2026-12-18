@@ -496,7 +496,7 @@ fn un_giornale_che_e_un_collegamento_e_rifiutato() {
 // La Corsa
 // ---------------------------------------------------------------------------
 
-use ombra::corsa;
+use ombra::corsa::{self, CorsaError};
 use ombra::dominio::{
     Albero, Data, Edificio, FonteAltezza, Griglia, ModelloDiCielo, Periodo, Postura, Progetto,
     Provenienza, PuntoDiOsservazione, Rettangolo, ScelteDiProgetto, Scenario,
@@ -572,9 +572,16 @@ fn periodo(nome: &str, mese: u32, giorno: u32, ore: u32) -> Periodo {
     }
 }
 
+/// Writes the Progetto with an hourly weather file for every Periodo, and runs
+/// it. A Corsa without a weather file stops, so a test that is not about the
+/// weather has to give it one.
 fn scrivi_ed_esegui(nome: &str, progetto: &Progetto) -> (PathBuf, corsa::Rapporto) {
     let dir = tempdir_di_prova(nome);
-    ombra::progetto::scrivi(&dir, progetto).unwrap();
+    let mut progetto = progetto.clone();
+    for periodo in &mut progetto.periodi {
+        periodo.meteo = scrivi_meteo_del_periodo(&dir, periodo);
+    }
+    ombra::progetto::scrivi(&dir, &progetto).unwrap();
     let rapporto = corsa::esegui_progetto(&dir).unwrap();
     (dir, rapporto)
 }
@@ -609,12 +616,18 @@ fn due_periodi_di_stagioni_diverse_derivano_due_volte() {
 
 #[test]
 fn un_periodo_con_una_data_impossibile_fa_fallire_la_corsa_invece_di_andare_in_panico() {
-    let progetto = progetto_di_prova(6, vec![periodo("impossibile", 2, 30, 1)]);
+    // 29 February 2021: the file has the day, a typical year being cut from
+    // leap and non-leap years alike, and the Periodo's year does not.
+    let progetto = progetto_di_prova(6, vec![periodo("impossibile", 2, 29, 1)]);
     let (_, rapporto) = scrivi_ed_esegui("data-impossibile", &progetto);
 
     let esito = &rapporto.corse[0];
     let errore = esito.errore.as_deref().expect("la Corsa deve fallire");
-    assert!(errore.contains("30"), "l'errore nomina la data: {errore}");
+    assert!(
+        errore.contains("29/2/2021"),
+        "l'errore nomina la data: {errore}"
+    );
+    assert!(errore.contains("non è una data"), "{errore}");
 
     let tabella = rileggi(&esito.giornale);
     assert_eq!(tabella["conclusione"]["esito"].as_str(), Some("fallita"));
@@ -748,24 +761,104 @@ fn il_giornale_dichiara_ogni_strato_di_chioma_con_la_sua_trasmissivita() {
     }
 }
 
-/// A weather file with `fuso` as its time zone and one record of July per
-/// `(giorno, ora, minuto)`, written into the Progetto so the test does not
-/// depend on a file that is not in the repository.
-fn scrivi_epw_di(dir: &std::path::Path, fuso: f64, record: &[(u32, u32, &str)]) -> PathBuf {
+/// The fields of a record from column 6 on, all present: 24.0 degrees, 55 per
+/// cent, 98792 Pa, 120, 300 and 80 W/m2 of global, direct and diffuse
+/// radiation, 4.0 m/s of wind.
+const CAMPI_DAL_SESTO: [&str; 30] = [
+    "?9?9",
+    "24.0",
+    "7.2",
+    "55",
+    "98792",
+    "9999",
+    "9999",
+    "290",
+    "120",
+    "300",
+    "80",
+    "999900",
+    "999900",
+    "999900",
+    "99990",
+    "45",
+    "4.0",
+    "1",
+    "1",
+    "999.0",
+    "999",
+    "9",
+    "999999999",
+    "0",
+    "0.0000",
+    "0",
+    "88",
+    "999.000",
+    "999.0",
+    "99.0",
+];
+
+/// One record of an EPW, with the columns in `cambia` (numbered from 1, as the
+/// format numbers them) replaced.
+fn riga_epw(mese: u32, giorno: u32, ora: u32, minuto: &str, cambia: &[(usize, &str)]) -> String {
+    let mut campi = CAMPI_DAL_SESTO;
+    for (colonna, valore) in cambia {
+        campi[colonna - 6] = valore;
+    }
+    format!("2005,{mese},{giorno},{ora},{minuto},{}", campi.join(","))
+}
+
+/// An EPW whose time zone is `fuso` and whose records are `righe`.
+fn testo_epw(fuso: f64, righe: &[String]) -> String {
     let mut testo = format!("LOCATION,Prova,-,ITA,X,000000,43.07,12.56,{fuso},213.0");
     for _ in 0..7 {
         testo.push_str("\nRIGA DI INTESTAZIONE,ignorata");
     }
-    for (giorno, ora, minuto) in record {
-        testo.push_str(&format!(
-            "\n2005,7,{giorno},{ora},{minuto},?9?9,24.0,7.2,55,98792,9999,9999,290,120,300,80,\
-             999900,999900,999900,99990,45,4.0,1,1,999.0,999,9,999999999,0,0.0000,0,88,\
-             999.000,999.0,99.0"
-        ));
+    for riga in righe {
+        testo.push('\n');
+        testo.push_str(riga);
     }
     testo.push('\n');
+    testo
+}
+
+/// A weather file with `fuso` as its time zone and one record of `mese` per
+/// `(giorno, ora, minuto)`, written into the Progetto so the test does not
+/// depend on a file that is not in the repository.
+fn scrivi_epw_di(
+    dir: &std::path::Path,
+    fuso: f64,
+    mese: u32,
+    record: &[(u32, u32, &str)],
+) -> PathBuf {
+    let righe: Vec<String> = record
+        .iter()
+        .map(|(giorno, ora, minuto)| riga_epw(mese, *giorno, *ora, minuto, &[]))
+        .collect();
     let percorso = dir.join("prova.epw");
-    fs::write(&percorso, testo).unwrap();
+    fs::write(&percorso, testo_epw(fuso, &righe)).unwrap();
+    percorso
+}
+
+/// The hourly file a Periodo runs on: whole days from its first one, as many
+/// as its Ore need, every value present, written into `dir` under the name of
+/// the Periodo. Time zone +1, which is Bastia's.
+fn scrivi_meteo_del_periodo(dir: &std::path::Path, periodo: &Periodo) -> PathBuf {
+    let giorni = periodo.ore.div_ceil(24);
+    let righe: Vec<String> = (0..giorni)
+        .flat_map(|d| {
+            (1..=24).map(move |ora| {
+                riga_epw(
+                    periodo.inizio.mese,
+                    periodo.inizio.giorno + d,
+                    ora,
+                    "0",
+                    &[],
+                )
+            })
+        })
+        .collect();
+    let percorso = dir.join(format!("{}.epw", periodo.nome));
+    fs::write(&percorso, testo_epw(1.0, &righe)).unwrap();
     percorso
 }
 
@@ -778,7 +871,7 @@ fn due_giorni(minuto: &'static str) -> Vec<(u32, u32, &'static str)> {
 }
 
 fn scrivi_epw(dir: &std::path::Path, fuso: f64) -> PathBuf {
-    scrivi_epw_di(dir, fuso, &due_giorni("0"))
+    scrivi_epw_di(dir, fuso, 7, &due_giorni("0"))
 }
 
 /// Runs a Corsa of forty-eight Ore at `latitudine`, with a weather file on the
@@ -951,7 +1044,7 @@ fn il_giornale_dichiara_l_istante_del_sole_e_il_minuto_del_file_meteo() {
     // the Giornale reports which one the file used.
     for (minuto, atteso) in [("0", 0), ("60", 60)] {
         let dir = tempdir_di_prova(&format!("istante-minuto-{minuto}"));
-        let epw = scrivi_epw_di(&dir, 1.0, &due_giorni(minuto));
+        let epw = scrivi_epw_di(&dir, 1.0, 7, &due_giorni(minuto));
         let mut progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 2)]);
         progetto.periodi[0].meteo = epw;
         ombra::progetto::scrivi(&dir, &progetto).unwrap();
@@ -998,7 +1091,7 @@ fn un_file_meteo_non_orario_ferma_la_corsa_prima_del_calcolo() {
         ("meteo-ora-25", ora_25, "l'ora è «25»"),
     ] {
         let dir = tempdir_di_prova(nome);
-        let epw = scrivi_epw_di(&dir, 1.0, &record);
+        let epw = scrivi_epw_di(&dir, 1.0, 7, &record);
         let mut progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 2)]);
         progetto.periodi[0].meteo = epw;
         ombra::progetto::scrivi(&dir, &progetto).unwrap();
@@ -1029,7 +1122,7 @@ fn ogni_periodo_risponde_del_suo_file_meteo_e_non_di_quello_di_un_altro() {
     let mut mezz_ora = due_giorni("0");
     mezz_ora[30].2 = "30";
     let guasto = dir.join("guasto.epw");
-    fs::rename(scrivi_epw_di(&dir, 1.0, &mezz_ora), &guasto).unwrap();
+    fs::rename(scrivi_epw_di(&dir, 1.0, 7, &mezz_ora), &guasto).unwrap();
     let orario = scrivi_epw(&dir, 1.0);
 
     let mut progetto = progetto_di_prova(
@@ -1123,30 +1216,218 @@ fn un_fuso_a_mezz_ora_arriva_intero_fino_al_giornale() {
 }
 
 #[test]
-fn senza_file_meteo_il_fuso_torna_alla_longitudine_e_il_giornale_lo_dice() {
-    // The Corsa still runs — the weather file is an Ingresso and its absence is
-    // already recorded — but the number it used is a guess, and a Giornale that
-    // showed only the number would not let anyone tell the two apart.
-    let dir = tempdir_di_prova("fuso-senza-meteo");
+fn senza_file_meteo_la_corsa_si_ferma() {
+    // Without the file there is no time zone and no weather: a Corsa that went
+    // on would compute on a zone guessed from the longitude and on air that
+    // does not exist.
+    let dir = tempdir_di_prova("senza-meteo");
     let mut progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 2)]);
     progetto.periodi[0].meteo = dir.join("questo-file-non-esiste.epw");
     ombra::progetto::scrivi(&dir, &progetto).unwrap();
     let rapporto = corsa::esegui_progetto(&dir).unwrap();
-    let tabella = rileggi(&rapporto.corse[0].giornale);
 
-    assert_eq!(tabella["sole"]["fuso_ore"].as_float(), Some(1.0));
-    let fonte = tabella["sole"]["fuso_da"].as_str().unwrap();
-    assert!(fonte.contains("longitudine"), "{fonte}");
-    assert!(fonte.contains("non si è potuto leggere"), "{fonte}");
-    // No file, no minute to report, and a note that does not go on about what
-    // the file declares. The instant of the sun is OMBRA's own and is declared
-    // all the same.
-    assert!(tabella["sole"].get("minuti_del_file_meteo").is_none());
-    assert_eq!(tabella["sole"]["quota_m"].as_float(), Some(0.0));
-    let nota = tabella["sole"]["nota"].as_str().unwrap();
-    assert!(!nota.contains("file"), "{nota}");
-    assert!(nota.contains("k + 0:30"), "{nota}");
-    assert_eq!(tabella["sole"]["istante"].as_str(), Some("centro dell'Ora"));
+    let esito = &rapporto.corse[0];
+    let errore = esito.errore.as_deref().expect("la Corsa deve fermarsi");
+    assert!(errore.contains("questo-file-non-esiste.epw"), "{errore}");
+    assert!(errore.contains("non c'è o non si legge"), "{errore}");
+    assert!(esito.campi.is_none(), "niente è stato calcolato");
+
+    let tabella = rileggi(&esito.giornale);
+    assert_eq!(tabella["conclusione"]["esito"].as_str(), Some("fallita"));
+    assert_eq!(tabella["conclusione"]["errore"].as_str(), Some(errore));
+    // Before any step: no sun was written, and nothing the steps write.
+    for sezione in ["sole", "cielo", "campo", "serie", "verifica_ombra"] {
+        assert!(!tabella.contains_key(sezione), "{sezione}");
+    }
+}
+
+/// An hourly EPW of 15 July whose record of hour `h` carries `temperature[h-1]`
+/// as its air temperature.
+fn epw_con_le_temperature(temperature: &[&str]) -> ombra::meteo::Epw {
+    let righe: Vec<String> = temperature
+        .iter()
+        .enumerate()
+        .map(|(indice, t)| riga_epw(7, 15, indice as u32 + 1, "0", &[(7, t)]))
+        .collect();
+    ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe)).unwrap()
+}
+
+#[test]
+fn l_ora_k_prende_il_record_k() {
+    // Records at hours 1 to 4, 10 to 13 degrees. Ora 0 of the Periodo is the
+    // first hour of the day and takes the record of hour 1: one record late
+    // and the three would be 11, 12, 13.
+    let epw = epw_con_le_temperature(&["10.0", "11.0", "12.0", "13.0"]);
+    let periodo = periodo("estate", 7, 15, 3);
+    let record = corsa::record_delle_ore(&epw, &periodo).unwrap();
+    let temperature: Vec<Option<f64>> = record.iter().map(|v| v.temperatura_c).collect();
+    assert_eq!(temperature, vec![Some(10.0), Some(11.0), Some(12.0)]);
+}
+
+#[test]
+fn un_file_che_comincia_a_meta_giornata_ferma_la_corsa() {
+    // 15 July from hour 13: Ora 0 would take the record of the afternoon.
+    let righe: Vec<String> = (13..=24)
+        .map(|ora| riga_epw(7, 15, ora, "0", &[]))
+        .chain((1..=24).map(|ora| riga_epw(7, 16, ora, "0", &[])))
+        .collect();
+    let epw =
+        ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
+            .unwrap();
+    let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
+    let CorsaError::MeteoNonAbbinato(testo) = &errore else {
+        panic!("variante: {errore:?}");
+    };
+    assert!(testo.contains("chiede il 15/7, ora 1"), "{testo}");
+    assert!(testo.contains("porta il 15/7, ora 13"), "{testo}");
+}
+
+#[test]
+fn un_periodo_piu_lungo_di_un_file_che_non_e_un_anno_ferma_la_corsa() {
+    // Two days and a Periodo of 49 Ore: Ora 48 would take hour 1 of the first
+    // day again, a day of another year the file does not have.
+    let righe: Vec<String> = due_giorni("0")
+        .iter()
+        .map(|(g, o, m)| riga_epw(7, *g, *o, m, &[]))
+        .collect();
+    let epw =
+        ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
+            .unwrap();
+    assert_eq!(
+        corsa::record_delle_ore(&epw, &periodo("a", 7, 15, 48))
+            .unwrap()
+            .len(),
+        48
+    );
+    let errore = corsa::record_delle_ore(&epw, &periodo("b", 7, 15, 49)).unwrap_err();
+    let CorsaError::MeteoNonAbbinato(testo) = &errore else {
+        panic!("variante: {errore:?}");
+    };
+    assert!(testo.contains("anno intero"), "{testo}");
+}
+
+#[test]
+fn un_fuso_che_non_si_scrive_ferma_la_corsa() {
+    // The reader takes "inf" and "99" as numbers; an Ora cannot be written
+    // against either.
+    for fuso in ["inf", "99"] {
+        let righe: Vec<String> = (1..=24).map(|o| riga_epw(7, 15, o, "0", &[])).collect();
+        let testo =
+            testo_epw(1.0, &righe).replacen("12.56,1,213.0", &format!("12.56,{fuso},213.0"), 1);
+        let epw = ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo).unwrap();
+        let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
+        let CorsaError::MeteoNonAbbinato(testo) = &errore else {
+            panic!("fuso {fuso}, variante: {errore:?}");
+        };
+        assert!(testo.contains("fuso"), "fuso {fuso}: {testo}");
+    }
+}
+
+#[test]
+fn un_valore_mancante_ferma_la_corsa_e_dice_quale() {
+    // The value is missing at Ora 1, the second: the message names that Ora in
+    // ISO 8601, on the file's clock, and the field.
+    for (colonna, sentinella, campo) in [
+        (7, "99.9", "temperatura"),
+        (9, "999", "umidità"),
+        (10, "999999", "pressione"),
+        (14, "9999", "globale"),
+        (15, "9999", "diretta"),
+        (16, "9999", "diffusa"),
+    ] {
+        let righe: Vec<String> = (1..=24)
+            .map(|ora| {
+                let cambia: &[(usize, &str)] = if ora == 2 {
+                    &[(colonna, sentinella)]
+                } else {
+                    &[]
+                };
+                riga_epw(7, 15, ora, "0", cambia)
+            })
+            .collect();
+        let epw =
+            ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
+                .unwrap();
+        let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
+        match &errore {
+            CorsaError::MeteoMancante {
+                ora,
+                campo: trovato,
+            } => {
+                assert_eq!(ora, "2021-07-15T01:00+01:00/PT1H", "{campo}");
+                assert_eq!(*trovato, campo);
+            }
+            altro => panic!("{campo}, variante: {altro:?}"),
+        }
+        assert!(errore.to_string().contains(campo), "{errore}");
+    }
+}
+
+#[test]
+fn un_valore_mancante_prima_dell_ultima_ora_ferma_la_corsa_prima_di_ogni_passo() {
+    // End to end: the Giornale says why, and has none of what a step writes.
+    let dir = tempdir_di_prova("meteo-con-un-buco-di-temperatura");
+    let righe: Vec<String> = (1..=24)
+        .map(|ora| {
+            let cambia: &[(usize, &str)] = if ora == 2 { &[(7, "99.9")] } else { &[] };
+            riga_epw(7, 15, ora, "0", cambia)
+        })
+        .collect();
+    let percorso = dir.join("prova.epw");
+    fs::write(&percorso, testo_epw(1.0, &righe)).unwrap();
+    let mut progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 3)]);
+    progetto.periodi[0].meteo = percorso;
+    ombra::progetto::scrivi(&dir, &progetto).unwrap();
+    let rapporto = corsa::esegui_progetto(&dir).unwrap();
+
+    let esito = &rapporto.corse[0];
+    let errore = esito.errore.as_deref().expect("la Corsa deve fermarsi");
+    assert!(errore.contains("2021-07-15T01:00+01:00/PT1H"), "{errore}");
+    assert!(errore.contains("temperatura"), "{errore}");
+    assert!(esito.campi.is_none());
+    let tabella = rileggi(&esito.giornale);
+    assert_eq!(tabella["conclusione"]["esito"].as_str(), Some("fallita"));
+    for sezione in ["cielo", "campo", "serie", "verifica_ombra"] {
+        assert!(!tabella.contains_key(sezione), "{sezione}");
+    }
+}
+
+#[test]
+fn una_pressione_fuori_dall_intervallo_ferma_la_corsa_e_dice_ora_e_valore() {
+    // 300 to 1100 hPa is the range upstream accepts. A file that writes a
+    // pressure in kPa, or in hPa where Pa belong, lands outside it.
+    for (pascal, hpa) in [("29900", "299"), ("110100", "1101"), ("1013", "10.13")] {
+        let righe: Vec<String> = (1..=24)
+            .map(|ora| {
+                let cambia: &[(usize, &str)] = if ora == 3 { &[(10, pascal)] } else { &[] };
+                riga_epw(7, 15, ora, "0", cambia)
+            })
+            .collect();
+        let epw =
+            ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
+                .unwrap();
+        let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
+        match &errore {
+            CorsaError::PressioneFuoriIntervallo { ora, hpa: trovata } => {
+                assert_eq!(ora, "2021-07-15T02:00+01:00/PT1H");
+                assert!((trovata - pascal.parse::<f64>().unwrap() / 100.0).abs() < 1e-9);
+            }
+            altro => panic!("{pascal} Pa, variante: {altro:?}"),
+        }
+        let testo = errore.to_string();
+        assert!(testo.contains("2021-07-15T02:00+01:00/PT1H"), "{testo}");
+        assert!(testo.contains(hpa), "{testo}");
+    }
+    // The edges are inside.
+    for pascal in ["30000", "110000"] {
+        let righe: Vec<String> = (1..=24)
+            .map(|ora| riga_epw(7, 15, ora, "0", &[(10, pascal)]))
+            .collect();
+        let epw =
+            ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
+                .unwrap();
+        assert!(corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).is_ok());
+    }
 }
 
 fn punto(id: u32, posizione_m: (f64, f64)) -> PuntoDiOsservazione {

@@ -17,8 +17,9 @@ use crate::dominio::{
 use crate::giornale::{
     arrotonda, conta_provenienza, inviluppo, Giornale, GiornaleError, Impronta, Ingresso, Inviluppo,
 };
-use crate::meteo::{Epw, MeteoError};
+use crate::meteo::{Epw, MeteoError, ValoriOrari};
 use crate::motore::{self, MotoreError, SkyViewFactor};
+use crate::ore;
 use crate::progetto::{self, ProgettoError};
 use crate::sole::{self, Luogo, PosizioneSolare};
 use serde::Serialize;
@@ -67,6 +68,28 @@ pub enum CorsaError {
     /// `MeteoError::non_orario` answers yes to. The Corsa stops before the
     /// Motore is called.
     MeteoNonOrario(String),
+    /// The Periodo's weather file is not there or does not read. Without it
+    /// there is no time zone and no weather, and the Corsa stops: nothing
+    /// stands in for either.
+    SenzaMeteo(PathBuf),
+    /// The weather file was read and does not fit the Periodo: a day it lacks
+    /// or has only in part, a Periodo longer than a file that is not a whole
+    /// year, a time zone an Ora cannot be written against. The text is the
+    /// reason, in the words of the reader.
+    MeteoNonAbbinato(String),
+    /// A value the Ora needs and the file declares missing. `ora` is the Ora
+    /// as ISO 8601 writes it, `campo` the quantity. The wind is not here: an
+    /// Ora without wind has no UTCI, and everything else of it stands.
+    MeteoMancante {
+        ora: String,
+        campo: &'static str,
+    },
+    /// A pressure outside the 300 to 1100 hPa the upstream accepts. The file
+    /// writes pascal, and a pressure of the wrong unit lands far outside.
+    PressioneFuoriIntervallo {
+        ora: String,
+        hpa: f64,
+    },
     Derivazione(DerivazioneError),
     Progetto(ProgettoError),
     Giornale(GiornaleError),
@@ -90,6 +113,22 @@ impl fmt::Display for CorsaError {
                 origine.0, origine.1
             ),
             Self::MeteoNonOrario(e) => write!(f, "file meteo: {e}"),
+            Self::SenzaMeteo(file) => write!(
+                f,
+                "il file meteo {} non c'è o non si legge: senza fuso orario e senza \
+                 valori meteorologici la Corsa non calcola niente",
+                file.display()
+            ),
+            Self::MeteoNonAbbinato(motivo) => write!(f, "file meteo: {motivo}"),
+            Self::MeteoMancante { ora, campo } => write!(
+                f,
+                "file meteo: manca il valore «{campo}» dell'Ora {ora}, e la Corsa non lo riempie"
+            ),
+            Self::PressioneFuoriIntervallo { ora, hpa } => write!(
+                f,
+                "file meteo: la pressione dell'Ora {ora} è {hpa} hPa, fuori dai 300–1100 hPa \
+                 che il nucleo accetta: la colonna del file è in pascal"
+            ),
             Self::Derivazione(e) => write!(f, "derivazione: {e}"),
             Self::Progetto(e) => write!(f, "progetto: {e}"),
             Self::Giornale(e) => write!(f, "giornale: {e}"),
@@ -229,6 +268,11 @@ struct PeriodoCitato<'a> {
     direzione_vento_gradi: Option<f64>,
     stagione: &'static str,
     inizio: crate::dominio::Data,
+    /// Whether the Periodo runs off the end of the weather file and goes on
+    /// from its first hour. Only a file of a whole year is allowed to, and then
+    /// it is a modelling claim: the year after the last has no weather of its
+    /// own, and this says it was borrowed.
+    avvolto_sul_file_meteo: bool,
 }
 
 #[derive(Serialize)]
@@ -236,12 +280,11 @@ struct SoleCitato<'a> {
     latitudine_gradi: f64,
     longitudine_gradi: f64,
     fuso_ore: f64,
-    /// Where the time zone came from. A zone taken from the weather file and a
-    /// zone derived from the longitude are not the same claim, and a Giornale
-    /// that showed only the number would not let anyone tell them apart.
+    /// Where the time zone came from. Always the weather file, and written all
+    /// the same: a Giornale says where a number comes from and does not leave
+    /// it to the reader to know there is no other place.
     fuso_da: &'static str,
-    /// Height of the sun's observer above sea level: the station's, or 0
-    /// without a weather file.
+    /// Height of the sun's observer above sea level: the station's.
     quota_m: f64,
     /// Which instant of an Ora the sun is computed at. One value today, and
     /// written all the same: a Giornale of version 0.1.0 has the sun half an
@@ -249,9 +292,7 @@ struct SoleCitato<'a> {
     /// Corse of the same Progetto disagree.
     istante: &'static str,
     /// The values the minute field takes in the weather file, each once.
-    /// Absent when the file could not be read, which `fuso_da` already says.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    minuti_del_file_meteo: Option<&'a [u32]>,
+    minuti_del_file_meteo: &'a [u32],
     nota: String,
 }
 
@@ -300,23 +341,18 @@ struct Parametri<'a> {
 
 // ---------------------------------------------------------------------------
 
-/// The [`Luogo`] of a Corsa, and what only the Giornale wants to know about it:
-/// where the time zone came from and the minutes the weather file carries.
-struct LuogoDellaCorsa {
-    luogo: Luogo,
-    fonte_del_fuso: &'static str,
-    minuti_del_file_meteo: Option<Vec<u32>>,
-}
-
-/// Latitude, longitude and clock offset of a Griglia.
+/// Latitude, longitude and clock offset of a Griglia, with the weather file
+/// the offset comes from.
 ///
-/// The offset comes from the weather file. Without a file that reads it falls
-/// back to the nearest whole hour of longitude, and the Giornale says which of
-/// the two it was; a file that reads and is not hourly is an error.
-fn coordinate(
+/// The offset is the one the weather file declares, and a Corsa without a file
+/// that reads stops: the longitude can stand in for a time zone to the nearest
+/// hour, but nothing can stand in for the weather. A file that reads and is not
+/// hourly stops it as well.
+fn coordinate<'a>(
     griglia: &Griglia,
-    meteo: Result<&Epw, &MeteoError>,
-) -> Result<LuogoDellaCorsa, CorsaError> {
+    meteo: Result<&'a Epw, &MeteoError>,
+    file: &Path,
+) -> Result<(Luogo, &'a Epw), CorsaError> {
     let (longitudine, latitudine) = griglia.origine;
     if !griglia.crs.eq_ignore_ascii_case("EPSG:4326")
         || !(-90.0..=90.0).contains(&latitudine)
@@ -327,37 +363,109 @@ fn coordinate(
             origine: griglia.origine,
         });
     }
+    let epw = match meteo {
+        Ok(epw) => epw,
+        Err(e) if e.non_orario() => return Err(CorsaError::MeteoNonOrario(e.to_string())),
+        Err(_) => return Err(CorsaError::SenzaMeteo(file.to_path_buf())),
+    };
     // The weather file states its time zone, and the hours it carries are
     // written against that zone. Deriving one from the longitude instead was a
     // guess with a whole hour of granularity — fifteen degrees of hour angle,
     // enough to move every shadow — and it cannot represent the half-hour and
     // quarter-hour zones at all.
     // The altitude of the sun's observer is the station's, as upstream's
-    // `Location.from_epw` (solweig@41840b7 pysrc/solweig/models/location.py:221),
-    // and 0 without a file, as its default (:65).
-    let (fuso_ore, quota_m, fonte_del_fuso, minuti_del_file_meteo) = match meteo {
-        Ok(epw) => (
-            epw.fuso_ore,
-            epw.quota_m,
-            FONTE_FILE_METEO,
-            Some(epw.minuti.clone()),
-        ),
-        // Read, and not hourly: no fallback. The longitude can stand in for a
-        // time zone, nothing can stand in for the hours.
-        Err(e) if e.non_orario() => return Err(CorsaError::MeteoNonOrario(e.to_string())),
-        Err(_) => ((longitudine / 15.0).round(), 0.0, FONTE_LONGITUDINE, None),
-    };
-    Ok(LuogoDellaCorsa {
-        luogo: Luogo {
+    // `Location.from_epw` (solweig@41840b7 pysrc/solweig/models/location.py:221).
+    Ok((
+        Luogo {
             latitudine,
             longitudine,
-            fuso_ore,
-            quota_m,
+            fuso_ore: epw.fuso_ore,
+            quota_m: epw.quota_m,
         },
-        fonte_del_fuso,
-        minuti_del_file_meteo,
-    })
+        epw,
+    ))
 }
+
+/// The record of each Ora of a Periodo, in order: Ora `k`, counted from zero,
+/// is element `k`, because [`Epw::ore_dal`] already begins at hour 1 of the
+/// first day. An Ora runs from `k` to `k + 1` hours after midnight and its sun
+/// is at the centre; the record of hour `k + 1` is the average over that hour
+/// and is the one the Ora takes. Measured at Bastia in
+/// `docs/ricerca/02-sole-meta-passo.md:105`, with the decisions in ticket #21
+/// of `maeurong/OMBRA` and ADR 0005.
+///
+/// Everything the Motore needs from the weather is checked here and nothing is
+/// filled: a value the file declares missing, and a pressure outside the range
+/// upstream accepts, stop the Corsa and name the Ora. The wind is the exception
+/// and is not checked: an Ora without it has no UTCI and everything else of it
+/// stands.
+///
+/// A Periodo that runs off the end of the file goes on from its first hour only
+/// when the file is a whole year, as [`Epw::e_anno_intero`] says. A file cut
+/// anywhere else has no hour after its last, and the Corsa stops instead of
+/// inventing one.
+///
+/// # Errors
+///
+/// [`CorsaError::MeteoNonAbbinato`] for a time zone an Ora cannot be written
+/// against, a Periodo that does not fit the file, or a date the file lacks;
+/// [`CorsaError::MeteoMancante`] and [`CorsaError::PressioneFuoriIntervallo`]
+/// for the values.
+pub fn record_delle_ore<'a>(
+    epw: &'a Epw,
+    periodo: &Periodo,
+) -> Result<Vec<&'a ValoriOrari>, CorsaError> {
+    if !epw.fuso_ore.is_finite() || epw.fuso_ore.abs() > 24.0 {
+        return Err(CorsaError::MeteoNonAbbinato(format!(
+            "il fuso orario del file è {} ore, e un'Ora non si scrive su un fuso che non è \
+             un numero entro 24 ore da UTC",
+            epw.fuso_ore
+        )));
+    }
+    if epw.si_avvolge(periodo.inizio, periodo.ore) && !epw.e_anno_intero() {
+        return Err(CorsaError::MeteoNonAbbinato(format!(
+            "il Periodo «{}» chiede {} ore dal {}/{}, e il file ne ha meno di quante gliene \
+             servono: ricominciare dalla sua prima ora vale solo per un anno intero, e questo \
+             file non lo è",
+            periodo.nome, periodo.ore, periodo.inizio.giorno, periodo.inizio.mese
+        )));
+    }
+    let record = epw
+        .ore_dal(periodo.inizio, periodo.ore)
+        .map_err(|e| CorsaError::MeteoNonAbbinato(e.to_string()))?;
+    for (ora, valori) in (0u32..).zip(&record) {
+        let iso = || {
+            ore::intervallo_iso(periodo.inizio, ora, epw.fuso_ore).ok_or_else(|| {
+                CorsaError::MeteoNonAbbinato(format!(
+                    "l'Ora {ora} del Periodo «{}» non si scrive in ISO 8601 sul fuso del file",
+                    periodo.nome
+                ))
+            })
+        };
+        let del_record = [
+            (valori.temperatura_c, "temperatura"),
+            (valori.umidita_relativa, "umidità"),
+            (valori.pressione_hpa, "pressione"),
+            (valori.globale_orizzontale_wm2, "globale"),
+            (valori.diretta_normale_wm2, "diretta"),
+            (valori.diffusa_orizzontale_wm2, "diffusa"),
+        ];
+        if let Some(&(_, campo)) = del_record.iter().find(|(valore, _)| valore.is_none()) {
+            return Err(CorsaError::MeteoMancante { ora: iso()?, campo });
+        }
+        if let Some(hpa) = valori.pressione_hpa {
+            if !(PRESSIONE_MINIMA_HPA..=PRESSIONE_MASSIMA_HPA).contains(&hpa) {
+                return Err(CorsaError::PressioneFuoriIntervallo { ora: iso()?, hpa });
+            }
+        }
+    }
+    Ok(record)
+}
+
+/// The range of pressure upstream's `Weather` accepts, in hPa
+/// (`solweig@41840b7 pysrc/solweig/models/weather.py:114-115`).
+const PRESSIONE_MINIMA_HPA: f64 = 300.0;
+const PRESSIONE_MASSIMA_HPA: f64 = 1100.0;
 
 /// The sun of an Ora is computed at its centre: Ora `k` of a Periodo, counted
 /// from zero, runs from `k` to `k + 1` hours after midnight of the first day,
@@ -369,9 +477,8 @@ fn coordinate(
 /// One sun per Ora: everything `marcia` computes in an Ora comes from it.
 const CENTRO_DELL_ORA_H: f64 = 0.5;
 
-/// What `[sole]` says in every Giornale, and what it adds when the weather
-/// file was read. Two texts and not one: a Giornale whose time zone was
-/// guessed from the longitude must not go on about what the file declares.
+/// What `[sole]` says in every Giornale, followed by what the weather file
+/// adds.
 const NOTA_DEL_SOLE: &str = "posizione solare dallo SPA di solweig (NREL/TP-560-34302), \
     portato in OMBRA e non chiesto al Motore. La verifica dell'ombra controlla il verso delle \
     righe, l'orientamento e la convenzione dell'azimut, non il sole. \
@@ -386,7 +493,6 @@ const NOTA_DEL_FILE_METEO: &str = ". Le ore di un file EPW sono in ora solare tu
     il sole";
 
 const FONTE_FILE_METEO: &str = "file meteo";
-const FONTE_LONGITUDINE: &str = "longitudine, perché il file meteo non si è potuto leggere";
 
 /// The centre of mass of the cells `dentro` accepts, in metric axes: `x` east,
 /// `y` north, with row 0 the northernmost.
@@ -765,6 +871,7 @@ pub fn esegui(
                 Stagione::SenzaFoglie => "senza foglie",
             },
             inizio: periodo.inizio,
+            avvolto_sul_file_meteo: meteo.is_ok_and(|e| e.si_avvolge(periodo.inizio, periodo.ore)),
         },
     )?;
     giornale.annota("ingresso", &ingressi)?;
@@ -782,35 +889,40 @@ pub fn esegui(
     giornale.annota("provenienza", &conta_provenienza(scenario))?;
 
     let costruite = &raster.modello_di_superficie - &raster.modello_di_terreno;
-    let esito = match coordinate(&progetto.griglia, meteo) {
+    let esito = match coordinate(&progetto.griglia, meteo, &periodo.meteo) {
         Err(e) => Err(e),
-        Ok(luogo) => {
-            giornale.annota(
-                "sole",
-                &SoleCitato {
-                    latitudine_gradi: luogo.luogo.latitudine,
-                    longitudine_gradi: luogo.luogo.longitudine,
-                    fuso_ore: luogo.luogo.fuso_ore,
-                    fuso_da: luogo.fonte_del_fuso,
-                    quota_m: luogo.luogo.quota_m,
-                    istante: "centro dell'Ora",
-                    minuti_del_file_meteo: luogo.minuti_del_file_meteo.as_deref(),
-                    nota: match luogo.minuti_del_file_meteo {
-                        Some(_) => format!("{NOTA_DEL_SOLE}{NOTA_DEL_FILE_METEO}"),
-                        None => NOTA_DEL_SOLE.to_owned(),
+        // The records are paired and checked before the sun is written and
+        // before the Motore is called: a Corsa that stops here has computed
+        // nothing and its Giornale has no `[sole]`.
+        Ok((luogo, epw)) => match record_delle_ore(epw, periodo) {
+            Err(e) => Err(e),
+            // Not used yet: the hourly chain that will take them is still to
+            // be written, and until then the Corsa only checks them.
+            Ok(_record) => {
+                giornale.annota(
+                    "sole",
+                    &SoleCitato {
+                        latitudine_gradi: luogo.latitudine,
+                        longitudine_gradi: luogo.longitudine,
+                        fuso_ore: luogo.fuso_ore,
+                        fuso_da: FONTE_FILE_METEO,
+                        quota_m: luogo.quota_m,
+                        istante: "centro dell'Ora",
+                        minuti_del_file_meteo: &epw.minuti,
+                        nota: format!("{NOTA_DEL_SOLE}{NOTA_DEL_FILE_METEO}"),
                     },
-                },
-            )?;
-            marcia(
-                &raster.modello_di_superficie,
-                &costruite,
-                &raster.strati_di_chioma,
-                &progetto.griglia,
-                periodo,
-                &progetto.punti,
-                &luogo.luogo,
-            )
-        }
+                )?;
+                marcia(
+                    &raster.modello_di_superficie,
+                    &costruite,
+                    &raster.strati_di_chioma,
+                    &progetto.griglia,
+                    periodo,
+                    &progetto.punti,
+                    &luogo,
+                )
+            }
+        },
     };
 
     let (campi, errore, tempo_motore) = match esito {
@@ -874,12 +986,11 @@ pub fn esegui_progetto(dir: impl AsRef<Path>) -> Result<Rapporto, CorsaError> {
     // Read once per distinct file and not once per Corsa: an EPW is 8760 records
     // and four Corse of a Progetto usually name the same one.
     //
-    // A file that will not read is not fatal here. It is already an Ingresso,
-    // so the Giornale records that it was missing or unreadable, and the sun
-    // falls back to the time zone of the longitude — which the Giornale also
-    // says, in the same place as the zone itself. The error is kept and not
-    // dropped because one kind of it is fatal to a Corsa: a file that reads
-    // and is not hourly, which `coordinate` refuses.
+    // A file that will not read does not end the Progetto. It is already an
+    // Ingresso, so the Giornale records that it was missing or unreadable, and
+    // the Corsa that names it stops with `SenzaMeteo`, as one whose file reads
+    // and is not hourly stops with `MeteoNonOrario`: the error is kept and not
+    // dropped so that `coordinate` can tell the two apart.
     let mut meteo: BTreeMap<&Path, Result<Epw, MeteoError>> = BTreeMap::new();
     for periodo in &progetto.periodi {
         meteo
