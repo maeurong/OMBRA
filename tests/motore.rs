@@ -8,14 +8,14 @@
 mod comune;
 
 use ombra::derivazione::{
-    ChiomeRiunite, Raster, Stagione, StratoDiChioma, TRASMISSIVITA_CON_FOGLIE,
-    TRASMISSIVITA_SENZA_FOGLIE,
+    trasmissivita_lungo_il_raggio, trasmissivita_verso_il_cielo, ChiomeRiunite, Raster, Stagione,
+    StratoDiChioma, TRASMISSIVITA_CON_FOGLIE, TRASMISSIVITA_SENZA_FOGLIE,
 };
 use ombra::dominio::Data;
 use ombra::motore::{
-    self, muri, ombre, sky_view_factor, versione, HumanScalars, IngressiDelloScenario, Muri,
-    PassataDelCielo, PassoDelloScenario, ProprietaDelSuolo, SkyViewFactor, StatoTermico,
-    WeatherScalars, ALTEZZA_MINIMA_GRADI, SOGLIA_DEL_MURO_M,
+    self, muri, ombre, ombre_per_strato, sky_view_factor, versione, HumanScalars,
+    IngressiDelloScenario, Muri, PassataDelCielo, PassoDelloScenario, ProprietaDelSuolo,
+    SkyViewFactor, StatoTermico, WeatherScalars, ALTEZZA_MINIMA_GRADI, SOGLIA_DEL_MURO_M,
 };
 use ombra::sole::{posizione, PosizioneSolare};
 
@@ -1464,6 +1464,151 @@ fn con_due_strati_la_detrazione_non_somma_quelle_per_strato() {
         sotto_la_somma > 0.01,
         "nessuna cella condivisa toglie meno della somma per Strato: al più {sotto_la_somma}"
     );
+}
+
+#[test]
+fn con_uno_strato_il_cielo_e_la_sua_trasmissivita() {
+    let lato = 21;
+    let strato = bosco("chiome", TRASMISSIVITA_CON_FOGLIE, lato, 2, 10.0);
+    let passata = motore::cielo(&Raster::zeros((lato, lato)), 1.0, &[strato], false)
+        .expect("la passata del cielo");
+    let t = trasmissivita_verso_il_cielo(&passata);
+    let mut scarto = 0.0_f32;
+    let mut coperte = 0;
+    for (&v, &volta) in t.iter().zip(&passata.volta_coperta) {
+        if volta > 0.0 {
+            coperte += 1;
+            scarto = scarto.max((v - TRASMISSIVITA_CON_FOGLIE).abs());
+        }
+    }
+    assert!(coperte > 0, "nessuna cella coperta");
+    // Largest gap measured, aarch64-apple-darwin: 8.8e-8, a few ulp of 1 — the tolerance is the measure rounded up.
+    assert!(
+        scarto < 2e-7,
+        "la Trasmissività verso il cielo si scosta di {scarto}"
+    );
+}
+
+#[test]
+fn il_cielo_con_due_strati_sta_fra_le_due_trasmissivita() {
+    let piatto = Raster::zeros((41, 41));
+    let sempreverde = blocco("chiome", TRASMISSIVITA_CON_FOGLIE, 16..=20, 10.0, 3.0);
+    let spoglio = blocco(
+        "chiome spoglie",
+        TRASMISSIVITA_SENZA_FOGLIE,
+        18..=22,
+        14.0,
+        8.0,
+    );
+    let passata =
+        motore::cielo(&piatto, 1.0, &[sempreverde, spoglio], false).expect("la passata del cielo");
+    let t = trasmissivita_verso_il_cielo(&passata);
+    let (basso, alto) = (
+        TRASMISSIVITA_CON_FOGLIE * TRASMISSIVITA_SENZA_FOGLIE,
+        TRASMISSIVITA_SENZA_FOGLIE,
+    );
+    let mut coperte = 0;
+    for (&v, &volta) in t.iter().zip(&passata.volta_coperta) {
+        if volta > 0.01 {
+            coperte += 1;
+            assert!(
+                v >= basso - 1e-6 && v <= alto + 1e-6,
+                "una cella coperta ha Trasmissività {v}, fuori da [{basso}, {alto}]"
+            );
+        }
+    }
+    assert!(coperte > 0, "nessuna cella coperta");
+}
+
+#[test]
+fn senza_chiome_la_trasmissivita_verso_il_cielo_vale_uno() {
+    let passata = motore::cielo(&Raster::zeros((9, 9)), 1.0, &[], false).unwrap();
+    assert!(trasmissivita_verso_il_cielo(&passata)
+        .iter()
+        .all(|&v| v == 1.0));
+}
+
+#[test]
+fn ombre_per_strato_ricompone_l_illuminata() {
+    // A tower and two canopies over the same cells, one of them inside the
+    // tower's shadow: `illuminata` is the building shadow times the beam
+    // Trasmissività, which `ombra_per_strato` alone has to be enough to give.
+    let lato = 25;
+    let c = lato / 2;
+    let strati = [
+        chioma_al_centro("chiome", TRASMISSIVITA_CON_FOGLIE, lato, 10.0),
+        chioma_al_centro("chiome spoglie", TRASMISSIVITA_SENZA_FOGLIE, lato, 10.0),
+    ];
+    let sole = sole_a(45.0, 180.0);
+    // The tower stands eight cells east of the canopies: its shadow and theirs
+    // fall in different columns, so both are in the product.
+    let mut con_torre = Raster::zeros((lato, lato));
+    con_torre[[c, c + 8]] = 10.0;
+    let esito = ombre_per_strato(&con_torre, 1.0, sole, &strati);
+    let senza_chiome = ombre(&con_torre, 1.0, sole, &[]);
+    let t = trasmissivita_lungo_il_raggio((lato, lato), &strati, &esito.ombra_per_strato);
+    assert_eq!(esito.ombra_per_strato.len(), 2);
+    assert_eq!(minimo(&senza_chiome), 0.0, "la torre non getta ombra");
+    assert!(minimo(&esito.illuminata) < 0.5, "le chiome non ombreggiano");
+    assert_eq!(esito.illuminata, &senza_chiome * &t);
+    assert!(
+        (c - 9..c - 5).any(|riga| esito.ombra_per_strato[0][[riga, c]] > 0.0),
+        "nessuna ombra di chioma fra 5 e 9 m a nord"
+    );
+    assert!(esito.ombra_per_strato[0]
+        .iter()
+        .all(|v| (0.0..=1.0).contains(v)));
+}
+
+#[test]
+fn sotto_l_altezza_minima_nessuno_strato_ombreggia() {
+    let lato = 11;
+    let strati = [chioma_al_centro(
+        "chiome",
+        TRASMISSIVITA_CON_FOGLIE,
+        lato,
+        10.0,
+    )];
+    let esito = ombre_per_strato(&torre(lato, 0.0), 1.0, sole_a(-10.0, 180.0), &strati);
+    assert!(esito.illuminata.iter().all(|&v| v == 0.0));
+    assert!(esito.ombra_per_strato[0].iter().all(|&v| v == 0.0));
+    let t = trasmissivita_lungo_il_raggio((lato, lato), &strati, &esito.ombra_per_strato);
+    assert!(t.iter().all(|&v| v == 1.0));
+}
+
+#[test]
+fn nel_caso_di_riferimento_la_ricostruzione_di_svfbuveg_coincide_con_le_chiome() {
+    // `svfbuveg = svf − (1 − svf_veg) · (1 − psi)` with the raster of
+    // `trasmissivita_verso_il_cielo` in the place of `psi`, in f32 as upstream
+    // (`svf_resolution.py:141`), against `con_le_chiome`.
+    let progetto = ombra::progetto::leggi("casi/bastia/progetto").unwrap();
+    let mut scarto = 0.0_f32;
+    for scenario in &progetto.scenari {
+        for periodo in &progetto.periodi {
+            let raster = ombra::derivazione::deriva(&progetto.griglia, scenario, periodo).unwrap();
+            let passata = motore::cielo(
+                &raster.modello_di_superficie,
+                progetto.griglia.passo_m,
+                &raster.strati_di_chioma,
+                false,
+            )
+            .unwrap();
+            let t = trasmissivita_verso_il_cielo(&passata);
+            for (((&svf, &volta), &t), &con) in passata
+                .sky_view_factor
+                .senza_chiome
+                .iter()
+                .zip(&passata.volta_coperta)
+                .zip(&t)
+                .zip(&passata.sky_view_factor.con_le_chiome)
+            {
+                let ricostruito = (svf - volta * (1.0 - t)).clamp(0.0, 1.0);
+                scarto = scarto.max((ricostruito - con).abs());
+            }
+        }
+    }
+    // Largest gap measured, aarch64-apple-darwin: 1.19e-7 (one ulp at 1), the tolerance rounded up.
+    assert!(scarto < 2e-7, "svfbuveg ricostruito si scosta di {scarto}");
 }
 
 /// A Muri record: the four layers of `muri-<caso>` (dsm, costruite, altezza,

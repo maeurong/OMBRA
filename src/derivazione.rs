@@ -15,6 +15,7 @@
 //! Row 0 of every raster is the northernmost, as everywhere else in the project.
 
 use crate::dominio::{Griglia, Periodo, Posizione, Rettangolo, Scenario, TipoSuperficie};
+use crate::motore::PassataDelCielo;
 use crate::specie;
 use ndarray::{Array2, Zip};
 use std::fmt;
@@ -224,6 +225,106 @@ impl ChiomeRiunite {
         }
         Some(riunite)
     }
+}
+
+/// What one canopy layer leaves of the beam: 1 where it casts no shade on the
+/// cell, its transmissivity where it does. `ombra` is 1 where the layer shades
+/// the cell and 0 where it does not.
+///
+/// The one place the attenuation of a layer is written: [`trasmissivita_lungo_il_raggio`]
+/// multiplies it over the layers and `motore::ombre_per_strato` takes the lit
+/// fraction from there.
+fn attenuazione(ombra: &Raster, trasmissivita: f32) -> Raster {
+    ombra.mapv(|ombra| 1.0 - ombra * (1.0 - trasmissivita))
+}
+
+/// The share of the direct beam that survives the canopies on its way to a
+/// cell, of shape `forma`: the product over `strati` of what each lets through
+/// where `ombra_per_strato[i]` says it shades. 1 with no layer, and 1
+/// everywhere when the sun is too low for any layer to shade.
+///
+/// `ombra_per_strato` is [`motore::OmbreDellOra::ombra_per_strato`], one raster
+/// per layer, in the order of `strati`.
+///
+/// `forma` is a parameter because with no layer nothing else says how big the
+/// raster is.
+///
+/// # Panics
+///
+/// If the rasters of `ombra_per_strato` do not have shape `forma`. The Motore
+/// builds them on the surface model, so no Progetto gets here.
+///
+/// [`motore::OmbreDellOra::ombra_per_strato`]: crate::motore::OmbreDellOra::ombra_per_strato
+pub fn trasmissivita_lungo_il_raggio(
+    forma: (usize, usize),
+    strati: &[StratoDiChioma],
+    ombra_per_strato: &[Raster],
+) -> Raster {
+    debug_assert_eq!(strati.len(), ombra_per_strato.len());
+    let mut lungo_il_raggio = Raster::ones(forma);
+    for (strato, ombra) in strati.iter().zip(ombra_per_strato) {
+        // `Zip` and not `*=`, which would stretch a raster of another shape.
+        Zip::from(&mut lungo_il_raggio)
+            .and(&attenuazione(ombra, strato.trasmissivita))
+            .for_each(|t, &a| *t *= a);
+    }
+    lungo_il_raggio
+}
+
+/// The share of the diffuse sky the canopies let through, cell by cell:
+/// `1 − detrazione / volta_coperta`, clamped to [0, 1], and 1 where
+/// `volta_coperta` is 0 (ADR 0006:34-36).
+///
+/// The deduction is the opaque part of the vault the canopies cover, so its
+/// ratio to the vault is the opacity; this is its complement. One evergreen
+/// layer gives its own transmissivity wherever it covers anything, two layers
+/// give a value between the two. Where the vault is a few ulp the ratio is
+/// noise, hence the clamp.
+///
+/// The step takes this raster in place of `psi`:
+/// `svfbuveg = svf − volta_coperta · (1 − trasmissivita_verso_il_cielo)`.
+/// Upstream writes that sum with one scalar `psi`:
+/// solweig@41840b7 pysrc/solweig/components/svf_resolution.py:141 (and
+/// `adjust_svfbuveg_with_psi`'s docstring); umep-solweig@ff5bc5c
+/// src/umep_solweig/functions/SOLWEIGpython/Solweig_run.py:383 writes it the
+/// same way. A raster instead of a scalar is OMBRA's: upstream has one layer.
+///
+/// Largest gap on the reference case between `svfbuveg` rebuilt that way, in
+/// f32 as upstream, and `con_le_chiome` of 0.3.0: 1.19e-7 (one ulp of f32 at 1), over every
+/// Scenario and Periodo (`nel_caso_di_riferimento_la_ricostruzione_di_svfbuveg_…`
+/// in `tests/motore.rs`, aarch64-apple-darwin).
+pub fn trasmissivita_verso_il_cielo(cielo: &PassataDelCielo) -> Raster {
+    let mut t = Raster::ones(cielo.detrazione.dim());
+    Zip::from(&mut t)
+        .and(&cielo.detrazione)
+        .and(&cielo.volta_coperta)
+        .for_each(|t, &tolta, &volta| {
+            if volta > 0.0 {
+                *t = (1.0 - tolta / volta).clamp(0.0, 1.0);
+            }
+        });
+    t
+}
+
+/// The angle of the sky the buildings leave open, from the two published
+/// fields, in f32 as upstream: `arcsin(sqrt(1 − clamp(svf + svf_veg − 1)))`.
+///
+/// solweig@41840b7 pysrc/solweig/components/svf_resolution.py:98-100, on f32
+/// arrays (`pysrc/solweig/models/precomputed.py:61-70`). umep-solweig@ff5bc5c
+/// src/umep_solweig/functions/SOLWEIGpython/Solweig_run.py:250-253 writes
+/// `arcsin(exp(log(1 − tmp) / 2))` and floors `tmp` at 0 only: the same value
+/// in exact arithmetic, one floor fewer.
+pub fn svfalfa(cielo: &PassataDelCielo) -> Raster {
+    let mut alfa = Raster::zeros(cielo.sky_view_factor.senza_chiome.dim());
+    Zip::from(&mut alfa)
+        .and(&cielo.sky_view_factor.senza_chiome)
+        .and(&cielo.direzionali.svf_veg)
+        .for_each(|alfa, &svf, &svf_veg| {
+            let tmp = (svf + svf_veg - 1.0).clamp(0.0, 1.0);
+            let sicuro = (1.0 - tmp).clamp(0.0, 1.0);
+            *alfa = sicuro.sqrt().asin();
+        });
+    alfa
 }
 
 /// The co-registered rasters, all of the shape of the Griglia.

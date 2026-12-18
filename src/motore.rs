@@ -7,7 +7,7 @@
 //! [`HumanScalars`], are upstream's types re-exported as they are, so a field
 //! added or removed upstream shows up at every caller.
 
-use crate::derivazione::{ChiomeRiunite, Raster, StratoDiChioma};
+use crate::derivazione::{trasmissivita_lungo_il_raggio, ChiomeRiunite, Raster, StratoDiChioma};
 use crate::sole::PosizioneSolare;
 use ndarray::{Array2, Array3, Zip};
 use serde::Deserialize;
@@ -73,8 +73,39 @@ pub fn ombre(
     sole: PosizioneSolare,
     strati: &[StratoDiChioma],
 ) -> Raster {
+    ombre_per_strato(modello_di_superficie, passo_m, sole, strati).illuminata
+}
+
+/// [`ombre`], with the shade of each canopy layer kept apart.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OmbreDellOra {
+    /// What [`ombre`] returns.
+    pub illuminata: Raster,
+    /// One raster per layer, in the order of the layers: 1 where the layer
+    /// shades the cell, 0 where it does not. Empty with no layer.
+    pub ombra_per_strato: Vec<Raster>,
+}
+
+/// [`ombre`] with the per-layer shade exposed: `illuminata` is the building
+/// shadow times [`trasmissivita_lungo_il_raggio`] of `ombra_per_strato`, so the
+/// attenuation of a layer is written once, in the Derivazione.
+///
+/// At or below [`ALTEZZA_MINIMA_GRADI`] no layer shades and every layer's raster
+/// is 0, which makes the beam Trasmissività 1 while the lit fraction stays 0.
+pub fn ombre_per_strato(
+    modello_di_superficie: &Raster,
+    passo_m: f64,
+    sole: PosizioneSolare,
+    strati: &[StratoDiChioma],
+) -> OmbreDellOra {
     if sole.altezza_gradi <= ALTEZZA_MINIMA_GRADI {
-        return Raster::zeros(modello_di_superficie.dim());
+        return OmbreDellOra {
+            illuminata: Raster::zeros(modello_di_superficie.dim()),
+            ombra_per_strato: strati
+                .iter()
+                .map(|_| Raster::zeros(modello_di_superficie.dim()))
+                .collect(),
+        };
     }
 
     let rilievo = rilievo(modello_di_superficie, strati);
@@ -128,15 +159,25 @@ pub fn ombre(
     };
 
     let Some((primo, resto)) = strati.split_first() else {
-        return marcia(None).bldg_sh;
+        return OmbreDellOra {
+            illuminata: marcia(None).bldg_sh,
+            ombra_per_strato: Vec::new(),
+        };
     };
+    // `veg_sh` is 1 where lit: the layer's shade is its complement.
+    let ombra = |veg_sh: &Raster| veg_sh.mapv(|illuminata| 1.0 - illuminata);
     let esito = marcia(Some(primo));
-    let mut illuminata = esito.bldg_sh;
-    illuminata *= &attenuazione(&esito.veg_sh, primo.trasmissivita);
+    let mut ombra_per_strato = vec![ombra(&esito.veg_sh)];
     for strato in resto {
-        illuminata *= &attenuazione(&marcia(Some(strato)).veg_sh, strato.trasmissivita);
+        ombra_per_strato.push(ombra(&marcia(Some(strato)).veg_sh));
     }
-    illuminata
+    let mut illuminata = esito.bldg_sh;
+    illuminata *=
+        &trasmissivita_lungo_il_raggio(modello_di_superficie.dim(), strati, &ombra_per_strato);
+    OmbreDellOra {
+        illuminata,
+        ombra_per_strato,
+    }
 }
 
 /// The `max_local_dsm_ht` every march of the kernel climbs: the relief, not the
@@ -609,17 +650,6 @@ fn dalla_passata(
 /// so the two deductions do not overlap.
 fn detrazione(svf_veg: &Raster, trasmissivita: f32) -> Raster {
     svf_veg.mapv(|visibile| (1.0 - visibile) * (1.0 - trasmissivita))
-}
-
-/// What one canopy layer leaves of the beam: 1 where it casts nothing, its
-/// transmissivity where it does.
-///
-/// `veg_sh` comes back from the kernel with 1 meaning lit, and already cleared
-/// of the building shadow — the kernel zeroes its canopy shadow wherever a
-/// building is already shading, so a cell in a building's shadow gets a factor
-/// of 1 here and stays at the zero the building put there.
-fn attenuazione(veg_sh: &Raster, trasmissivita: f32) -> Raster {
-    veg_sh.mapv(|illuminata| 1.0 - (1.0 - illuminata) * (1.0 - trasmissivita))
 }
 
 /// The walls of a Scenario as the step reads them: their height above the

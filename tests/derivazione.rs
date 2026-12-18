@@ -2,12 +2,15 @@
 //! inputs first: every coverage rule below is the one written in
 //! `src/derivazione.rs`, and each test fails if that rule is dropped.
 
+mod comune;
+
 use ombra::derivazione::{
-    deriva, ChiomeRiunite, Raster, RasterDiScenario, Stagione, StratoDiChioma, CLASSE_ACQUA,
-    CLASSE_ERBA, CLASSE_NESSUNA, CLASSE_PAVIMENTATO, CLASSE_TERRENO_NUDO, TRASMISSIVITA_CON_FOGLIE,
-    TRASMISSIVITA_SENZA_FOGLIE,
+    deriva, svfalfa, trasmissivita_lungo_il_raggio, ChiomeRiunite, Raster, RasterDiScenario,
+    Stagione, StratoDiChioma, CLASSE_ACQUA, CLASSE_ERBA, CLASSE_NESSUNA, CLASSE_PAVIMENTATO,
+    CLASSE_TERRENO_NUDO, TRASMISSIVITA_CON_FOGLIE, TRASMISSIVITA_SENZA_FOGLIE,
 };
 use ombra::dominio::*;
+use ombra::motore::{Direzionali, PassataDelCielo, SkyViewFactor};
 use std::path::PathBuf;
 
 fn griglia(nx: usize, ny: usize) -> Griglia {
@@ -740,4 +743,93 @@ fn senza_strati_non_ci_sono_chiome_riunite_e_con_uno_solo_sono_le_sue() {
         .expect("uno Strato di chioma ha delle Chiome riunite");
     assert_eq!(celle(&riunite.chiome), celle(&solo.chiome));
     assert_eq!(celle(&riunite.zona_tronco), celle(&solo.zona_tronco));
+}
+
+// --- Trasmissività e svfalfa ------------------------------------------------
+
+#[test]
+fn senza_chiome_la_trasmissivita_lungo_il_raggio_vale_uno() {
+    let t = trasmissivita_lungo_il_raggio((3, 4), &[], &[]);
+    assert_eq!(t.dim(), (3, 4));
+    assert!(t.iter().all(|&v| v == 1.0), "{t}");
+}
+
+#[test]
+fn il_raggio_attraverso_due_strati_e_il_prodotto() {
+    let strato = |trasmissivita| StratoDiChioma {
+        trasmissivita,
+        ..strato_a_mano(&[None, None, None])
+    };
+    let strati = [
+        strato(TRASMISSIVITA_CON_FOGLIE),
+        strato(TRASMISSIVITA_SENZA_FOGLIE),
+    ];
+    // Cell 0: shaded by both layers; cell 1: by the bare one only; cell 2: by none.
+    let ombre = [
+        Raster::from_shape_vec((1, 3), vec![1.0, 0.0, 0.0]).unwrap(),
+        Raster::from_shape_vec((1, 3), vec![1.0, 1.0, 0.0]).unwrap(),
+    ];
+    let t = trasmissivita_lungo_il_raggio((1, 3), &strati, &ombre);
+    let atteso = [
+        TRASMISSIVITA_CON_FOGLIE * TRASMISSIVITA_SENZA_FOGLIE,
+        TRASMISSIVITA_SENZA_FOGLIE,
+        1.0,
+    ];
+    for (cella, (&v, a)) in t.iter().zip(atteso).enumerate() {
+        assert!((v - a).abs() < 1e-7, "cella {cella}: {v}, atteso {a}");
+    }
+}
+
+/// A sky pass with only the two fields `svfalfa` reads: the rest is a copy of
+/// `svf_veg`, which no function under test looks at.
+fn passata_a_mano(svf: Raster, svf_veg: Raster) -> PassataDelCielo {
+    let zeri = Raster::zeros(svf.dim());
+    let v = svf_veg.clone();
+    PassataDelCielo {
+        sky_view_factor: SkyViewFactor {
+            senza_chiome: svf.clone(),
+            con_le_chiome: svf.clone(),
+        },
+        direzionali: Direzionali {
+            svf_n: svf.clone(),
+            svf_e: svf.clone(),
+            svf_s: svf.clone(),
+            svf_w: svf,
+            svf_veg,
+            svf_veg_n: v.clone(),
+            svf_veg_e: v.clone(),
+            svf_veg_s: v.clone(),
+            svf_veg_w: v.clone(),
+            svf_aveg: v.clone(),
+            svf_aveg_n: v.clone(),
+            svf_aveg_e: v.clone(),
+            svf_aveg_s: v.clone(),
+            svf_aveg_w: v,
+        },
+        matrici: None,
+        detrazione: zeri.clone(),
+        volta_coperta: zeri,
+    }
+}
+
+/// Distance in representable `f32` between two non-negative values.
+fn ulp(a: f32, b: f32) -> u32 {
+    a.to_bits().abs_diff(b.to_bits())
+}
+
+#[test]
+fn svfalfa_coincide_con_monte() {
+    let (_, campi) = comune::leggi_campo("svfalfa");
+    let strato = |i: usize| Raster::from_shape_fn((11, 11), |(r, c)| campi[[i, r, c]]);
+    let calcolato = svfalfa(&passata_a_mano(strato(0), strato(1)));
+    let atteso = strato(2);
+    let scarto = calcolato
+        .iter()
+        .zip(&atteso)
+        .map(|(&a, &b)| ulp(a, b))
+        .max()
+        .unwrap();
+    // Largest gap measured, aarch64-apple-darwin: 0 ulp over the 121 cells of the record; 2 ulp is the cap
+    // for a libm that rounds `asinf` differently.
+    assert!(scarto <= 2, "svfalfa si scosta da monte di {scarto} ulp");
 }
