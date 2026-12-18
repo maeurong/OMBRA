@@ -1,0 +1,2302 @@
+[intestazione]
+pin = "41840b74cd7c003f88dbde0c30fff736cb51bd5d"
+wheel = "solweig==0.1.0b101"
+numpy = "2.5.5"
+comando = "python -I strumenti/record/genera.py sole"
+monte = ["pysrc/solweig/physics/sun_position.py:8", "pysrc/solweig/models/location.py:225-231", "pysrc/solweig/models/weather.py:173-181", "pysrc/solweig/timeseries.py:89-124"]
+nota = "No half-step offset: the sun at `chiamata` as given. `altmax` is the day of `chiamata`, which is the next day when `ora_locale_h` is 24 (timeseries.py:92)."
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 0.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 0, min = 0, sec = 0, UTC = 1.0 }
+zenit = 113.4802263729218
+azimut = 357.1260312250518
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 0.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 0, min = 30, sec = 0, UTC = 1.0 }
+zenit = 113.39669956863898
+azimut = 4.622094561921585
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 1.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 1, min = 0, sec = 0, UTC = 1.0 }
+zenit = 112.60367683914602
+azimut = 12.044204363689062
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 1.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 1, min = 30, sec = 0, UTC = 1.0 }
+zenit = 111.12678194542067
+azimut = 19.282062733645716
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 2.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 2, min = 0, sec = 0, UTC = 1.0 }
+zenit = 109.01086463575459
+azimut = 26.24840276800944
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 2.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 2, min = 30, sec = 0, UTC = 1.0 }
+zenit = 106.31435804158706
+azimut = 32.8861726515961
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 3.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 3, min = 0, sec = 0, UTC = 1.0 }
+zenit = 103.1031384151186
+azimut = 39.16925846852436
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 3.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 3, min = 30, sec = 0, UTC = 1.0 }
+zenit = 99.44265993552776
+azimut = 45.09852851581783
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 4.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 4, min = 0, sec = 0, UTC = 1.0 }
+zenit = 95.30631979904068
+azimut = 50.695758001538735
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 4.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 4, min = 30, sec = 0, UTC = 1.0 }
+zenit = 90.27209091524844
+azimut = 55.99756722873083
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 5.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 5, min = 0, sec = 0, UTC = 1.0 }
+zenit = 86.03353308625866
+azimut = 61.05062805682776
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 5.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 5, min = 30, sec = 0, UTC = 1.0 }
+zenit = 81.22734915418845
+azimut = 65.9086291334909
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 6.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 6, min = 0, sec = 0, UTC = 1.0 }
+zenit = 76.17546397912726
+azimut = 70.63106369321416
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 6.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 6, min = 30, sec = 0, UTC = 1.0 }
+zenit = 70.95770034619301
+azimut = 75.28379139398828
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 7.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 7, min = 0, sec = 0, UTC = 1.0 }
+zenit = 65.61987036918433
+azimut = 79.94143406324709
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 7.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 7, min = 30, sec = 0, UTC = 1.0 }
+zenit = 60.20018745278037
+azimut = 84.69195074818421
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 8.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 8, min = 0, sec = 0, UTC = 1.0 }
+zenit = 54.7360200459329
+azimut = 89.64421263674578
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 8.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 8, min = 30, sec = 0, UTC = 1.0 }
+zenit = 49.26824116597346
+azimut = 94.94013877531637
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 9.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 9, min = 0, sec = 0, UTC = 1.0 }
+zenit = 43.846447905336966
+azimut = 100.7740864520773
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 9.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 9, min = 30, sec = 0, UTC = 1.0 }
+zenit = 38.53705673452328
+azimut = 107.42364403776672
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 10.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 10, min = 0, sec = 0, UTC = 1.0 }
+zenit = 33.437125379065854
+azimut = 115.29634447939696
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 10.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 10, min = 30, sec = 0, UTC = 1.0 }
+zenit = 28.698457426677088
+azimut = 124.98861043032679
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 11.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 11, min = 0, sec = 0, UTC = 1.0 }
+zenit = 24.566651939137813
+azimut = 137.30691029277148
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 11.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 11, min = 30, sec = 0, UTC = 1.0 }
+zenit = 21.42530192773046
+azimut = 153.0445436803915
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 12.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 12, min = 0, sec = 0, UTC = 1.0 }
+zenit = 19.772848995196597
+azimut = 172.111929455043
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 12.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 12, min = 30, sec = 0, UTC = 1.0 }
+zenit = 19.991364170060038
+azimut = 192.41917651463962
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 13.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 13, min = 0, sec = 0, UTC = 1.0 }
+zenit = 22.024170324927454
+azimut = 210.83634309851152
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 13.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 13, min = 30, sec = 0, UTC = 1.0 }
+zenit = 25.430900408727283
+azimut = 225.75554835618863
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 14.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 14, min = 0, sec = 0, UTC = 1.0 }
+zenit = 29.728112183982958
+azimut = 237.4019662067339
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 14.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 14, min = 30, sec = 0, UTC = 1.0 }
+zenit = 34.5659046019412
+azimut = 246.6188199695522
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 15.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 15, min = 0, sec = 0, UTC = 1.0 }
+zenit = 39.724059497200244
+azimut = 254.1702810494229
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 15.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 15, min = 30, sec = 0, UTC = 1.0 }
+zenit = 45.06600268036796
+azimut = 260.6051883918754
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 16.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 16, min = 0, sec = 0, UTC = 1.0 }
+zenit = 50.5032624726637
+azimut = 266.2967083292001
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 16.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 16, min = 30, sec = 0, UTC = 1.0 }
+zenit = 55.97417386749127
+azimut = 271.5001344680057
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 17.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 17, min = 0, sec = 0, UTC = 1.0 }
+zenit = 61.4316837713336
+azimut = 276.3957517175269
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 17.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 17, min = 30, sec = 0, UTC = 1.0 }
+zenit = 66.83610734942943
+azimut = 281.1166203805182
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 18.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 18, min = 0, sec = 0, UTC = 1.0 }
+zenit = 72.15027649181997
+azimut = 285.76601520271146
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 18.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 18, min = 30, sec = 0, UTC = 1.0 }
+zenit = 77.33506334754826
+azimut = 290.4283410172734
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 19.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 19, min = 0, sec = 0, UTC = 1.0 }
+zenit = 82.340916142988
+azimut = 295.17592451694736
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 19.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 19, min = 30, sec = 0, UTC = 1.0 }
+zenit = 87.0670326627563
+azimut = 300.0730448583565
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 20.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 20, min = 0, sec = 0, UTC = 1.0 }
+zenit = 91.17866347979957
+azimut = 305.17789711472574
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 20.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 20, min = 30, sec = 0, UTC = 1.0 }
+zenit = 96.3096673620145
+azimut = 310.5427546564818
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 21.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 21, min = 0, sec = 0, UTC = 1.0 }
+zenit = 100.30776675689867
+azimut = 316.21234890376155
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 21.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 21, min = 30, sec = 0, UTC = 1.0 }
+zenit = 103.87169101769601
+azimut = 322.2204211661981
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 22.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 22, min = 0, sec = 0, UTC = 1.0 }
+zenit = 106.97245771332484
+azimut = 328.5845768545578
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 22.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 22, min = 30, sec = 0, UTC = 1.0 }
+zenit = 109.54327337823297
+azimut = 335.30007788165085
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 23.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 23, min = 0, sec = 0, UTC = 1.0 }
+zenit = 111.51940901538167
+azimut = 342.3340315790172
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 23.5
+chiamata = { year = 2026, month = 6, day = 21, hour = 23, min = 30, sec = 0, UTC = 1.0 }
+zenit = 112.84496265707482
+azimut = 349.6222730546408
+altmax = 70.36056384092323
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 24.0
+chiamata = { year = 2026, month = 6, day = 22, hour = 0, min = 0, sec = 0, UTC = 1.0 }
+zenit = 113.47898415005639
+azimut = 357.07145225189356
+altmax = 70.35782861791974
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 0.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 0, min = 0, sec = 0, UTC = 1.0 }
+zenit = 160.30851193052428
+azimut = 354.8268969027954
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 0.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 0, min = 30, sec = 0, UTC = 1.0 }
+zenit = 159.83325605883968
+azimut = 15.045185971284127
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 1.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 1, min = 0, sec = 0, UTC = 1.0 }
+zenit = 157.58831178368808
+azimut = 33.03323719263838
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 1.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 1, min = 30, sec = 0, UTC = 1.0 }
+zenit = 154.03860157405907
+azimut = 47.47450804334923
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 2.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 2, min = 0, sec = 0, UTC = 1.0 }
+zenit = 149.6540459704846
+azimut = 58.745034500375766
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 2.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 2, min = 30, sec = 0, UTC = 1.0 }
+zenit = 144.76482477357706
+azimut = 67.69985658032277
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 3.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 3, min = 0, sec = 0, UTC = 1.0 }
+zenit = 139.57729891542613
+azimut = 75.07502224900708
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 3.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 3, min = 30, sec = 0, UTC = 1.0 }
+zenit = 134.2198923754737
+azimut = 81.39225223074853
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 4.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 4, min = 0, sec = 0, UTC = 1.0 }
+zenit = 128.77650210142127
+azimut = 87.00578678539823
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 4.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 4, min = 30, sec = 0, UTC = 1.0 }
+zenit = 123.30625844615216
+azimut = 92.15876488506136
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 5.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 5, min = 0, sec = 0, UTC = 1.0 }
+zenit = 117.85484354941758
+azimut = 97.02381655972654
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 5.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 5, min = 30, sec = 0, UTC = 1.0 }
+zenit = 112.4612399830541
+azimut = 101.72917981492571
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 6.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 6, min = 0, sec = 0, UTC = 1.0 }
+zenit = 107.16215247265035
+azimut = 106.37507585075795
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 6.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 6, min = 30, sec = 0, UTC = 1.0 }
+zenit = 101.99470526128735
+azimut = 111.04396050280008
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 7.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 7, min = 0, sec = 0, UTC = 1.0 }
+zenit = 96.97480033047302
+azimut = 115.8068863903241
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 7.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 7, min = 30, sec = 0, UTC = 1.0 }
+zenit = 91.33766967739388
+azimut = 120.72722998756444
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 8.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 8, min = 0, sec = 0, UTC = 1.0 }
+zenit = 87.24630303581922
+azimut = 125.86240892890353
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 8.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 8, min = 30, sec = 0, UTC = 1.0 }
+zenit = 83.08964372845846
+azimut = 131.26381334472762
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 9.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 9, min = 0, sec = 0, UTC = 1.0 }
+zenit = 79.19960045391397
+azimut = 136.97494975161996
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 9.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 9, min = 30, sec = 0, UTC = 1.0 }
+zenit = 75.69874450290081
+azimut = 143.02775977933794
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 10.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 10, min = 0, sec = 0, UTC = 1.0 }
+zenit = 72.6650927455949
+azimut = 149.43728998683622
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 10.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 10, min = 30, sec = 0, UTC = 1.0 }
+zenit = 70.1689852328714
+azimut = 156.195439406234
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 11.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 11, min = 0, sec = 0, UTC = 1.0 }
+zenit = 68.27494125563317
+azimut = 163.2653600410518
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 11.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 11, min = 30, sec = 0, UTC = 1.0 }
+zenit = 67.03741075738175
+azimut = 170.57888469045895
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 12.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 12, min = 0, sec = 0, UTC = 1.0 }
+zenit = 66.49501923412745
+azimut = 178.03943083639868
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 12.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 12, min = 30, sec = 0, UTC = 1.0 }
+zenit = 66.66553743389922
+azimut = 185.531513680832
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 13.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 13, min = 0, sec = 0, UTC = 1.0 }
+zenit = 67.54332085576486
+azimut = 192.93541747549736
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 13.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 13, min = 30, sec = 0, UTC = 1.0 }
+zenit = 69.1001395976886
+azimut = 200.14309793720344
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 14.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 14, min = 0, sec = 0, UTC = 1.0 }
+zenit = 71.2890965533076
+azimut = 207.07075421667875
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 14.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 14, min = 30, sec = 0, UTC = 1.0 }
+zenit = 74.05025098986748
+azimut = 213.66519142753322
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 15.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 15, min = 0, sec = 0, UTC = 1.0 }
+zenit = 77.31597794688545
+azimut = 219.9038509475913
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 15.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 15, min = 30, sec = 0, UTC = 1.0 }
+zenit = 81.01328119131863
+azimut = 225.7904655426245
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 16.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 16, min = 0, sec = 0, UTC = 1.0 }
+zenit = 85.0533512335619
+azimut = 231.34889400508337
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 16.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 16, min = 30, sec = 0, UTC = 1.0 }
+zenit = 89.21458709620111
+azimut = 236.6171687193555
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 17.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 17, min = 0, sec = 0, UTC = 1.0 }
+zenit = 94.24552734352334
+azimut = 241.6429038181114
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 17.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 17, min = 30, sec = 0, UTC = 1.0 }
+zenit = 99.35651254370107
+azimut = 246.48048371001335
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 18.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 18, min = 0, sec = 0, UTC = 1.0 }
+zenit = 104.44248581268576
+azimut = 251.19006693001722
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 18.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 18, min = 30, sec = 0, UTC = 1.0 }
+zenit = 109.67743629325165
+azimut = 255.83835974775812
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 19.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 19, min = 0, sec = 0, UTC = 1.0 }
+zenit = 115.02624576947414
+azimut = 260.50124468075705
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 19.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 19, min = 30, sec = 0, UTC = 1.0 }
+zenit = 120.45212525583045
+azimut = 265.2686543901106
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 20.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 20, min = 0, sec = 0, UTC = 1.0 }
+zenit = 125.91774695757113
+azimut = 270.2525824987599
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 20.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 20, min = 30, sec = 0, UTC = 1.0 }
+zenit = 131.3815950630788
+azimut = 275.59990252742847
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 21.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 21, min = 0, sec = 0, UTC = 1.0 }
+zenit = 136.7926335907507
+azimut = 281.51284799046516
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 21.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 21, min = 30, sec = 0, UTC = 1.0 }
+zenit = 142.08174358715877
+azimut = 288.2814543283007
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 22.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 22, min = 0, sec = 0, UTC = 1.0 }
+zenit = 147.14697972081703
+azimut = 296.3322263900361
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 22.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 22, min = 30, sec = 0, UTC = 1.0 }
+zenit = 151.82791306622596
+azimut = 306.28684088340486
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 23.0
+chiamata = { year = 2026, month = 12, day = 21, hour = 23, min = 0, sec = 0, UTC = 1.0 }
+zenit = 155.8648925285636
+azimut = 318.96989437805246
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 23.5
+chiamata = { year = 2026, month = 12, day = 21, hour = 23, min = 30, sec = 0, UTC = 1.0 }
+zenit = 158.85713852934526
+azimut = 335.1313234441777
+altmax = 23.509038866896816
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 12
+giorno = 21
+ora_locale_h = 24.0
+chiamata = { year = 2026, month = 12, day = 22, hour = 0, min = 0, sec = 0, UTC = 1.0 }
+zenit = 160.3032907030206
+azimut = 354.4901562971762
+altmax = 23.51255020594509
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 0.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 0, min = 0, sec = 0, UTC = 1.0 }
+zenit = 137.03035217692997
+azimut = 353.6158095239866
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 0.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 0, min = 30, sec = 0, UTC = 1.0 }
+zenit = 137.10588709988963
+azimut = 4.634056428056056
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 1.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 1, min = 0, sec = 0, UTC = 1.0 }
+zenit = 136.140139049148
+azimut = 15.471039826668175
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 1.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 1, min = 30, sec = 0, UTC = 1.0 }
+zenit = 134.20147508995342
+azimut = 25.755147635344173
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 2.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 2, min = 0, sec = 0, UTC = 1.0 }
+zenit = 131.411426046928
+azimut = 35.25072763560226
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 2.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 2, min = 30, sec = 0, UTC = 1.0 }
+zenit = 127.91433966741396
+azimut = 43.87446161643712
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 3.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 3, min = 0, sec = 0, UTC = 1.0 }
+zenit = 123.85230780380226
+azimut = 51.65919910086902
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 3.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 3, min = 30, sec = 0, UTC = 1.0 }
+zenit = 119.35137826284114
+azimut = 58.70382663779486
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 4.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 4, min = 0, sec = 0, UTC = 1.0 }
+zenit = 114.51742101196561
+azimut = 65.13373762723614
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 4.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 4, min = 30, sec = 0, UTC = 1.0 }
+zenit = 109.43769302905163
+azimut = 71.07758823699686
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 5.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 5, min = 0, sec = 0, UTC = 1.0 }
+zenit = 104.18493684346798
+azimut = 76.65679900411348
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 5.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 5, min = 30, sec = 0, UTC = 1.0 }
+zenit = 98.81650539259036
+azimut = 81.98274301172819
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 6.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 6, min = 0, sec = 0, UTC = 1.0 }
+zenit = 92.85758093523066
+azimut = 87.15789148741347
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 6.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 6, min = 30, sec = 0, UTC = 1.0 }
+zenit = 87.52151727632797
+azimut = 92.27875775790115
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 7.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 7, min = 0, sec = 0, UTC = 1.0 }
+zenit = 82.21223464599201
+azimut = 97.43954696429857
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 7.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 7, min = 30, sec = 0, UTC = 1.0 }
+zenit = 76.85680078028169
+azimut = 102.73598418534698
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 8.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 8, min = 0, sec = 0, UTC = 1.0 }
+zenit = 71.59178494933539
+azimut = 108.26898084309633
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 8.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 8, min = 30, sec = 0, UTC = 1.0 }
+zenit = 66.48934807012245
+azimut = 114.14766086953105
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 9.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 9, min = 0, sec = 0, UTC = 1.0 }
+zenit = 61.62212990791467
+azimut = 120.49077278037097
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 9.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 9, min = 30, sec = 0, UTC = 1.0 }
+zenit = 57.07503581813266
+azimut = 127.42455166324049
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 10.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 10, min = 0, sec = 0, UTC = 1.0 }
+zenit = 52.950568535592744
+azimut = 135.07363644984972
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 10.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 10, min = 30, sec = 0, UTC = 1.0 }
+zenit = 49.37098693517212
+azimut = 143.54027713107843
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 11.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 11, min = 0, sec = 0, UTC = 1.0 }
+zenit = 46.475219444486335
+azimut = 152.86798474739328
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 11.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 11, min = 30, sec = 0, UTC = 1.0 }
+zenit = 44.40683517725774
+azimut = 162.9934044769883
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 12.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 12, min = 0, sec = 0, UTC = 1.0 }
+zenit = 43.29094539011371
+azimut = 173.70731013467702
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 12.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 12, min = 30, sec = 0, UTC = 1.0 }
+zenit = 43.20458123288725
+azimut = 184.6612367437302
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 13.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 13, min = 0, sec = 0, UTC = 1.0 }
+zenit = 44.15389101640764
+azimut = 195.44185459140655
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 13.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 13, min = 30, sec = 0, UTC = 1.0 }
+zenit = 46.07215124272673
+azimut = 205.68332790492937
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 14.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 14, min = 0, sec = 0, UTC = 1.0 }
+zenit = 48.8399369908911
+azimut = 215.15149881952476
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 14.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 14, min = 30, sec = 0, UTC = 1.0 }
+zenit = 52.31472258158436
+azimut = 223.76113262674843
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 15.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 15, min = 0, sec = 0, UTC = 1.0 }
+zenit = 56.355601854411695
+azimut = 231.54172891533966
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 15.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 15, min = 30, sec = 0, UTC = 1.0 }
+zenit = 60.83708533633485
+azimut = 238.5889045201057
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 16.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 16, min = 0, sec = 0, UTC = 1.0 }
+zenit = 65.6533801027429
+azimut = 245.0255149721541
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 16.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 16, min = 30, sec = 0, UTC = 1.0 }
+zenit = 70.7168746782576
+azimut = 250.97848816957367
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 17.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 17, min = 0, sec = 0, UTC = 1.0 }
+zenit = 75.95333029517683
+azimut = 256.568173283742
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 17.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 17, min = 30, sec = 0, UTC = 1.0 }
+zenit = 81.29205638374681
+azimut = 261.9053389890528
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 18.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 18, min = 0, sec = 0, UTC = 1.0 }
+zenit = 86.62183264130199
+azimut = 267.0921627255624
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 18.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 18, min = 30, sec = 0, UTC = 1.0 }
+zenit = 91.60432752170703
+azimut = 272.22506333714296
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 19.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 19, min = 0, sec = 0, UTC = 1.0 }
+zenit = 97.85081799350294
+azimut = 277.3982750660028
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 19.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 19, min = 30, sec = 0, UTC = 1.0 }
+zenit = 103.22279789590802
+azimut = 282.70762135296786
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 20.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 20, min = 0, sec = 0, UTC = 1.0 }
+zenit = 108.47941781950104
+azimut = 288.2541335652739
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 20.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 20, min = 30, sec = 0, UTC = 1.0 }
+zenit = 113.57056818402184
+azimut = 294.1470201877934
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 21.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 21, min = 0, sec = 0, UTC = 1.0 }
+zenit = 118.42500035710941
+azimut = 300.5049937226013
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 21.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 21, min = 30, sec = 0, UTC = 1.0 }
+zenit = 122.95772220354223
+azimut = 307.4539982454804
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 22.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 22, min = 0, sec = 0, UTC = 1.0 }
+zenit = 127.06594317268556
+azimut = 315.1179307029477
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 22.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 22, min = 30, sec = 0, UTC = 1.0 }
+zenit = 130.6271828445497
+azimut = 323.59762200000637
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 23.0
+chiamata = { year = 2026, month = 3, day = 20, hour = 23, min = 0, sec = 0, UTC = 1.0 }
+zenit = 133.50254910972333
+azimut = 332.934371836556
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 23.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 23, min = 30, sec = 0, UTC = 1.0 }
+zenit = 135.54895857794054
+azimut = 343.06210859117857
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 20
+ora_locale_h = 24.0
+chiamata = { year = 2026, month = 3, day = 21, hour = 0, min = 0, sec = 0, UTC = 1.0 }
+zenit = 136.6423258781125
+azimut = 353.769335357292
+altmax = 47.27892505017273
+
+[[caso]]
+luogo = "bastia-1830"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 1830.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 12.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 12, min = 0, sec = 0, UTC = 1.0 }
+zenit = 19.772849212817533
+azimut = 172.11192945876616
+altmax = 70.36056362456169
+
+[[caso]]
+luogo = "bastia-0"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 0.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 12.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 12, min = 0, sec = 0, UTC = 1.0 }
+zenit = 19.772848966530418
+azimut = 172.11192945455252
+altmax = 70.36056386942354
+
+[[caso]]
+luogo = "bastia"
+latitudine = 43.07
+longitudine = 12.55
+quota_m = 213.0
+fuso_ore = 1.0
+anno = 2026
+mese = 3
+giorno = 19
+ora_locale_h = 24.5
+chiamata = { year = 2026, month = 3, day = 20, hour = 0, min = 30, sec = 0, UTC = 1.0 }
+zenit = 137.10588709988963
+azimut = 4.634056428056056
+altmax = 46.88312020290636
+
+[[caso]]
+luogo = "tromso"
+latitudine = 69.65
+longitudine = 18.96
+quota_m = 0.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 0.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 0, min = 0, sec = 0, UTC = 1.0 }
+zenit = 86.65824438516832
+azimut = 3.248850623550055
+altmax = 43.804141877291926
+
+[[caso]]
+luogo = "tromso"
+latitudine = 69.65
+longitudine = 18.96
+quota_m = 0.0
+fuso_ore = 1.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 24.0
+chiamata = { year = 2026, month = 6, day = 22, hour = 0, min = 0, sec = 0, UTC = 1.0 }
+zenit = 86.66000655876962
+azimut = 3.19871921841505
+altmax = 43.79988173782226
+
+[[caso]]
+luogo = "sydney"
+latitudine = -33.87
+longitudine = 151.21
+quota_m = 0.0
+fuso_ore = 10.0
+anno = 2026
+mese = 6
+giorno = 21
+ora_locale_h = 12.0
+chiamata = { year = 2026, month = 6, day = 21, hour = 12, min = 0, sec = 0, UTC = 10.0 }
+zenit = 57.28699527418129
+azimut = 359.15048646693197
+altmax = 32.71300472581871

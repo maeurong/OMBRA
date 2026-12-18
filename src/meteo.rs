@@ -51,6 +51,11 @@ pub struct ValoriOrari {
     pub vento_ms: Option<f64>,
     /// Wind direction, degrees from north clockwise.
     pub direzione_vento_gradi: Option<f64>,
+    /// Station pressure, hPa. The file writes Pa, and upstream divides by 100
+    /// (`solweig@41840b7 pysrc/solweig/models/weather.py:491-493`). The clearness
+    /// index needs it: a `None` here will stop the Corsa, as the other values
+    /// the step needs will (plan C, task 3, not written yet).
+    pub pressione_hpa: Option<f64>,
 }
 
 impl ValoriOrari {
@@ -348,6 +353,7 @@ const ASSENTE_PERCENTO: f64 = 999.0;
 const ASSENTE_RADIAZIONE: f64 = 9999.0;
 const ASSENTE_VENTO: f64 = 999.0;
 const ASSENTE_DIREZIONE: f64 = 999.0;
+const ASSENTE_PRESSIONE: f64 = 999_999.0;
 
 fn numero(
     testo: &str,
@@ -577,6 +583,8 @@ impl Epw {
                     leggi(21, "la direzione del vento")?,
                     ASSENTE_DIREZIONE,
                 ),
+                pressione_hpa: misurato(leggi(10, "la pressione atmosferica")?, ASSENTE_PRESSIONE)
+                    .map(|pa| pa / 100.0),
             });
         }
         if ore.is_empty() {
@@ -677,6 +685,29 @@ impl Epw {
     pub fn si_avvolge(&self, inizio: Data, ore: u32) -> bool {
         self.primo_del(inizio)
             .is_some_and(|primo| primo + ore as usize > self.ore.len())
+    }
+
+    /// The records before the first hour of `inizio`, the latest first. Empty
+    /// when the file has no such day.
+    ///
+    /// **The circle closes only on a whole year**, from 1 January hour 1 to 31
+    /// December hour 24: then the records at the end of the file come after the
+    /// ones at its start, as the hour before 1 January is 31 December. In a
+    /// file cut anywhere else, the hour before its first is not in it.
+    pub(crate) fn ore_prima_di(&self, inizio: Data) -> impl Iterator<Item = &ValoriOrari> + '_ {
+        let anno_intero = matches!(
+            (self.ore.first(), self.ore.last()),
+            (Some(a), Some(z)) if (a.mese, a.giorno, a.ora) == (1, 1, 1)
+                && (z.mese, z.giorno, z.ora) == (12, 31, 24)
+        );
+        let (prima, dopo): (&[ValoriOrari], &[ValoriOrari]) = match self.primo_del(inizio) {
+            Some(primo) => (
+                &self.ore[..primo],
+                if anno_intero { &self.ore[primo..] } else { &[] },
+            ),
+            None => (&[], &[]),
+        };
+        prima.iter().rev().chain(dopo.iter().rev())
     }
 
     /// The record a Periodo that starts on `inizio` begins at: the first hour

@@ -18,7 +18,7 @@ use crate::giornale::{
 use crate::meteo::{Epw, MeteoError};
 use crate::motore::{self, SkyViewFactor};
 use crate::progetto::{self, ProgettoError};
-use crate::sole::{self, PosizioneSolare};
+use crate::sole::{self, Luogo, PosizioneSolare};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -240,6 +240,9 @@ struct SoleCitato<'a> {
     /// zone derived from the longitude are not the same claim, and a Giornale
     /// that showed only the number would not let anyone tell them apart.
     fuso_da: &'static str,
+    /// Height of the sun's observer above sea level: the station's, or 0
+    /// without a weather file.
+    quota_m: f64,
     /// Which instant of an Ora the sun is computed at. One value today, and
     /// written all the same: a Giornale of version 0.1.0 has the sun half an
     /// hour earlier, and nothing else in the file would tell a reader why two
@@ -296,12 +299,23 @@ struct Parametri<'a> {
 
 // ---------------------------------------------------------------------------
 
+/// The [`Luogo`] of a Corsa, and what only the Giornale wants to know about it:
+/// where the time zone came from and the minutes the weather file carries.
+struct LuogoDellaCorsa {
+    luogo: Luogo,
+    fonte_del_fuso: &'static str,
+    minuti_del_file_meteo: Option<Vec<u32>>,
+}
+
 /// Latitude, longitude and clock offset of a Griglia.
 ///
 /// The offset comes from the weather file. Without a file that reads it falls
 /// back to the nearest whole hour of longitude, and the Giornale says which of
 /// the two it was; a file that reads and is not hourly is an error.
-fn coordinate(griglia: &Griglia, meteo: Result<&Epw, &MeteoError>) -> Result<Luogo, CorsaError> {
+fn coordinate(
+    griglia: &Griglia,
+    meteo: Result<&Epw, &MeteoError>,
+) -> Result<LuogoDellaCorsa, CorsaError> {
     let (longitudine, latitudine) = griglia.origine;
     if !griglia.crs.eq_ignore_ascii_case("EPSG:4326")
         || !(-90.0..=90.0).contains(&latitudine)
@@ -317,29 +331,31 @@ fn coordinate(griglia: &Griglia, meteo: Result<&Epw, &MeteoError>) -> Result<Luo
     // guess with a whole hour of granularity — fifteen degrees of hour angle,
     // enough to move every shadow — and it cannot represent the half-hour and
     // quarter-hour zones at all.
-    let (fuso_ore, fonte_del_fuso, minuti_del_file_meteo) = match meteo {
-        Ok(epw) => (epw.fuso_ore, FONTE_FILE_METEO, Some(epw.minuti.clone())),
+    // The altitude of the sun's observer is the station's, as upstream's
+    // `Location.from_epw` (solweig@41840b7 pysrc/solweig/models/location.py:221),
+    // and 0 without a file, as its default (:65).
+    let (fuso_ore, quota_m, fonte_del_fuso, minuti_del_file_meteo) = match meteo {
+        Ok(epw) => (
+            epw.fuso_ore,
+            epw.quota_m,
+            FONTE_FILE_METEO,
+            Some(epw.minuti.clone()),
+        ),
         // Read, and not hourly: no fallback. The longitude can stand in for a
         // time zone, nothing can stand in for the hours.
         Err(e) if e.non_orario() => return Err(CorsaError::MeteoNonOrario(e.to_string())),
-        Err(_) => ((longitudine / 15.0).round(), FONTE_LONGITUDINE, None),
+        Err(_) => ((longitudine / 15.0).round(), 0.0, FONTE_LONGITUDINE, None),
     };
-    Ok(Luogo {
-        latitudine,
-        longitudine,
-        fuso_ore,
+    Ok(LuogoDellaCorsa {
+        luogo: Luogo {
+            latitudine,
+            longitudine,
+            fuso_ore,
+            quota_m,
+        },
         fonte_del_fuso,
         minuti_del_file_meteo,
     })
-}
-
-/// Where the sun of a Corsa is computed, and where its time zone came from.
-struct Luogo {
-    latitudine: f64,
-    longitudine: f64,
-    fuso_ore: f64,
-    fonte_del_fuso: &'static str,
-    minuti_del_file_meteo: Option<Vec<u32>>,
 }
 
 /// The sun of an Ora is computed at its centre: Ora `k` of a Periodo, counted
@@ -355,10 +371,12 @@ const CENTRO_DELL_ORA_H: f64 = 0.5;
 /// What `[sole]` says in every Giornale, and what it adds when the weather
 /// file was read. Two texts and not one: a Giornale whose time zone was
 /// guessed from the longitude must not go on about what the file declares.
-const NOTA_DEL_SOLE: &str = "posizione solare calcolata da OMBRA e non chiesta al Motore. \
+const NOTA_DEL_SOLE: &str = "posizione solare dallo SPA di solweig (NREL/TP-560-34302), \
+    portato in OMBRA e non chiesto al Motore. La verifica dell'ombra controlla il verso delle \
+    righe, l'orientamento e la convenzione dell'azimut, non il sole. \
     L'Ora k di un Periodo, contata da zero, va da k a k + 1 ore dopo la mezzanotte del primo \
-    giorno, nell'ora del fuso scritto in fuso_ore, e ha il sole al suo centro, a k + 0:30: \
-    un solo sole per le ombre, le ore di sole, \
+    giorno, nel fuso scritto in fuso_ore. \
+    Il sole dell'Ora sta al suo centro, a k + 0:30, ed è uno solo per le ombre, le ore di sole, \
     le serie dei Punti di osservazione e la verifica dell'ombra";
 const NOTA_DEL_FILE_METEO: &str = ". Le ore di un file EPW sono in ora solare tutto l'anno, \
     senza spostamento estivo, e il fuso che le colloca nel giorno è quello dichiarato dal \
@@ -387,9 +405,10 @@ fn centroide(raster: &Raster, dentro: impl Fn(usize, usize, f32) -> bool) -> Opt
 /// The angle, in degrees, between the direction the shadow of the buildings runs
 /// in and the direction opposite the sun.
 ///
-/// The sun position comes from `crate::sole`, computed here and never asked of
-/// the Motore: a check that shares its source with what it checks verifies
-/// nothing.
+/// The sun position comes from `crate::sole`, and the Motore receives the same
+/// angles: the check verifies that the shadow falls opposite them, which is the
+/// orientation, the direction of the rows and the azimuth convention, and not
+/// whether the sun itself is right.
 fn scarto_dell_ombra(
     illuminata: &Raster,
     costruite: &Raster,
@@ -417,9 +436,9 @@ struct Marcia {
 /// The hours of the Periodo, one call to the Motore each, with the sun at the
 /// centre of each: `ora + CENTRO_DELL_ORA_H`.
 ///
-/// `ora_locale_h` runs past 24 on purpose: `sole::posizione` advances the day
-/// through the same argument, and twenty-four hours are three hundred and sixty
-/// degrees of hour angle, so 30:30 of the first day *is* 06:30 of the second.
+/// `ora_locale_h` runs past 24 on purpose: `sole::posizione` carries the hours
+/// past 24 into the calendar date, so 30:30 of the first day *is* 06:30 of the
+/// second.
 fn marcia(
     modello_di_superficie: &Raster,
     costruite: &Raster,
@@ -472,6 +491,7 @@ fn marcia(
             luogo.fuso_ore,
             luogo.latitudine,
             luogo.longitudine,
+            luogo.quota_m,
         )
         .ok_or_else(|| CorsaError::DataImpossibile {
             periodo: periodo.nome.clone(),
@@ -766,10 +786,11 @@ pub fn esegui(
             giornale.annota(
                 "sole",
                 &SoleCitato {
-                    latitudine_gradi: luogo.latitudine,
-                    longitudine_gradi: luogo.longitudine,
-                    fuso_ore: luogo.fuso_ore,
+                    latitudine_gradi: luogo.luogo.latitudine,
+                    longitudine_gradi: luogo.luogo.longitudine,
+                    fuso_ore: luogo.luogo.fuso_ore,
                     fuso_da: luogo.fonte_del_fuso,
+                    quota_m: luogo.luogo.quota_m,
                     istante: "centro dell'Ora",
                     minuti_del_file_meteo: luogo.minuti_del_file_meteo.as_deref(),
                     nota: match luogo.minuti_del_file_meteo {
@@ -785,7 +806,7 @@ pub fn esegui(
                 &progetto.griglia,
                 periodo,
                 &progetto.punti,
-                &luogo,
+                &luogo.luogo,
             )
         }
     };

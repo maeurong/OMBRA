@@ -7,7 +7,7 @@
 //! [`HumanScalars`], are upstream's types re-exported as they are, so a field
 //! added or removed upstream shows up at every caller.
 
-use crate::derivazione::{ChiomeRiunite, Raster, StratoDiChioma};
+use crate::derivazione::{trasmissivita_lungo_il_raggio, ChiomeRiunite, Raster, StratoDiChioma};
 use crate::sole::PosizioneSolare;
 use ndarray::{Array2, Array3, Zip};
 use serde::Deserialize;
@@ -16,6 +16,7 @@ use solweig_vendorato::api::{
     PropertyViews, SurfaceViews, SvfIntermediate, SvfViews, ThermalStateViews, TimestepInputs,
     OUT_ALL,
 };
+use solweig_vendorato::wall_aspect::compute_wall_aspect_pure;
 use std::sync::OnceLock;
 
 pub use solweig_vendorato::api::{HumanScalars, WeatherScalars};
@@ -72,8 +73,42 @@ pub fn ombre(
     sole: PosizioneSolare,
     strati: &[StratoDiChioma],
 ) -> Raster {
+    ombre_per_strato(modello_di_superficie, passo_m, sole, strati).illuminata
+}
+
+/// [`ombre`], with the shade of each canopy layer kept apart.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OmbreDellOra {
+    /// What [`ombre`] returns.
+    pub illuminata: Raster,
+    /// One raster per layer, in the order of the layers: 1 where the layer
+    /// shades the cell, 0 where it does not. Empty with no layer. Under a
+    /// building's shadow it is 0 even beneath a canopy: the vendored kernel
+    /// clears the canopy shade wherever a building already shades
+    /// (solweig@41840b7 rust/src/shadowing.rs:543-549).
+    pub ombra_per_strato: Vec<Raster>,
+}
+
+/// [`ombre`] with the per-layer shade exposed: `illuminata` is the building
+/// shadow times [`trasmissivita_lungo_il_raggio`] of `ombra_per_strato`, so the
+/// attenuation of a layer is written once, in the Derivazione.
+///
+/// At or below [`ALTEZZA_MINIMA_GRADI`] no layer shades and every layer's raster
+/// is 0, which makes the beam Trasmissività 1 while the lit fraction stays 0.
+pub fn ombre_per_strato(
+    modello_di_superficie: &Raster,
+    passo_m: f64,
+    sole: PosizioneSolare,
+    strati: &[StratoDiChioma],
+) -> OmbreDellOra {
     if sole.altezza_gradi <= ALTEZZA_MINIMA_GRADI {
-        return Raster::zeros(modello_di_superficie.dim());
+        return OmbreDellOra {
+            illuminata: Raster::zeros(modello_di_superficie.dim()),
+            ombra_per_strato: strati
+                .iter()
+                .map(|_| Raster::zeros(modello_di_superficie.dim()))
+                .collect(),
+        };
     }
 
     let rilievo = rilievo(modello_di_superficie, strati);
@@ -127,15 +162,25 @@ pub fn ombre(
     };
 
     let Some((primo, resto)) = strati.split_first() else {
-        return marcia(None).bldg_sh;
+        return OmbreDellOra {
+            illuminata: marcia(None).bldg_sh,
+            ombra_per_strato: Vec::new(),
+        };
     };
+    // `veg_sh` is 1 where lit: the layer's shade is its complement.
+    let ombra = |veg_sh: &Raster| veg_sh.mapv(|illuminata| 1.0 - illuminata);
     let esito = marcia(Some(primo));
-    let mut illuminata = esito.bldg_sh;
-    illuminata *= &attenuazione(&esito.veg_sh, primo.trasmissivita);
+    let mut ombra_per_strato = vec![ombra(&esito.veg_sh)];
     for strato in resto {
-        illuminata *= &attenuazione(&marcia(Some(strato)).veg_sh, strato.trasmissivita);
+        ombra_per_strato.push(ombra(&marcia(Some(strato)).veg_sh));
     }
-    illuminata
+    let mut illuminata = esito.bldg_sh;
+    illuminata *=
+        &trasmissivita_lungo_il_raggio(modello_di_superficie.dim(), strati, &ombra_per_strato);
+    OmbreDellOra {
+        illuminata,
+        ombra_per_strato,
+    }
 }
 
 /// The `max_local_dsm_ht` every march of the kernel climbs: the relief, not the
@@ -185,7 +230,7 @@ pub struct SkyViewFactor {
 ///
 /// A finer division (option 3 or 4) costs a march per patch and buys a
 /// resolution the rest of the chain does not use.
-const PATCH_DEL_CIELO: u8 = 2;
+pub const PATCH_DEL_CIELO: u8 = 2;
 
 /// The sky view factor of every cell of the surface model: [`cielo`] without
 /// the shadow matrices, and with only the two published fields kept.
@@ -203,6 +248,146 @@ pub fn sky_view_factor(
     strati: &[StratoDiChioma],
 ) -> Result<SkyViewFactor, String> {
     cielo(modello_di_superficie, passo_m, strati, false).map(|c| c.sky_view_factor)
+}
+
+/// The step, in metres, from which a cell is a wall.
+///
+/// A step equal to it is a wall: only `walls < walllimit` is cleared.
+// solweig@41840b7 pysrc/solweig/models/surface.py:1163 (`findwalls(dsm_f32, 1.0)`);
+// solweig@41840b7 pysrc/solweig/physics/wallalgorithms.py:50
+pub const SOGLIA_DEL_MURO_M: f64 = 1.0;
+
+/// What [`muri`] counts, for the Giornale: the Corsa will write it there from
+/// plan C on, not yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConteggioDeiMuri {
+    /// Side of the aspect filter, in cells.
+    pub lato_del_filtro_celle: usize,
+    pub celle_muro: usize,
+    pub altezza_massima_m: f64,
+    /// Wall cells with no Edificio among their four neighbours: a terrain step.
+    /// A wall sits on the low cell, outside the footprint, so counting wall cells
+    /// outside an Edificio would count them all.
+    pub celle_muro_senza_edificio: usize,
+    /// Edifici (4-connected `costruite > 0`) touching the first or last row or column.
+    pub edifici_sul_bordo: usize,
+}
+
+/// The Muri of a Scenario, derived from its surface model: upstream's
+/// `findwalls` for the height, then the Goodwin filter for the aspect.
+///
+/// A step of at least `soglia_m` between a cell and its tallest cardinal
+/// neighbour is a wall, and it sits on the LOW cell. The outermost ring of the
+/// Griglia is never a wall. The aspect comes from the vendored
+/// `compute_wall_aspect_pure`; within half a filter of the edge it falls back to
+/// the DSM gradient. `costruite` only feeds the [`ConteggioDeiMuri`].
+///
+/// # Errors
+///
+/// With the message of the kernel if the aspect computation stops, which it
+/// does only when cancelled, and nothing here cancels it.
+pub fn muri(
+    modello_di_superficie: &Raster,
+    costruite: &Raster,
+    passo_m: f64,
+    soglia_m: f64,
+) -> Result<(Muri, ConteggioDeiMuri), String> {
+    let dsm = modello_di_superficie;
+    let (righe, colonne) = dsm.dim();
+    // solweig@41840b7 pysrc/solweig/physics/wallalgorithms.py:36-56
+    // (umep-solweig@ff5bc5c src/umep_solweig/functions/wallalgorithms.py:14-50:
+    // same rule, it pads the edge instead of leaving the ring to zero).
+    let soglia = soglia_m as f32;
+    let mut altezza = Raster::zeros((righe, colonne));
+    for r in 1..righe.saturating_sub(1) {
+        for c in 1..colonne.saturating_sub(1) {
+            let piu_alto = dsm[[r - 1, c]]
+                .max(dsm[[r + 1, c]])
+                .max(dsm[[r, c - 1]].max(dsm[[r, c + 1]]));
+            let muro = piu_alto - dsm[[r, c]];
+            altezza[[r, c]] = if muro < soglia { 0.0 } else { muro };
+        }
+    }
+    // solweig@41840b7 pysrc/solweig/models/surface.py:1164-1165: scale = 1 / pixel_size, as f32.
+    let scala = (1.0 / passo_m) as f32;
+    let orientamento_gradi =
+        compute_wall_aspect_pure(altezza.view(), scala, dsm.view(), None, None)
+            .map_err(str::to_owned)?;
+
+    // The filter side is not returned by the kernel, so the rule is repeated.
+    // solweig@41840b7 rust/src/wall_aspect.rs:159-165 (vendored: vendor/solweig/src/wall_aspect.rs:157-163)
+    // (umep-solweig@ff5bc5c src/umep_solweig/functions/wallalgorithms.py:109-114: same rule,
+    // `filtersize` as a float and the 1e-10 written out).
+    let mut lato = ((scala + 1e-10) * 9.0).floor() as usize;
+    if lato <= 2 {
+        lato = 3;
+    } else if lato != 9 && lato.is_multiple_of(2) {
+        lato += 1;
+    }
+
+    let e_edificio = |r: usize, c: usize| costruite[[r, c]] > 0.0;
+    let mut celle_muro = 0;
+    let mut senza_edificio = 0;
+    for ((r, c), &h) in altezza.indexed_iter() {
+        if h > 0.0 {
+            celle_muro += 1;
+            let vicini = [
+                (r.wrapping_sub(1), c),
+                (r + 1, c),
+                (r, c.wrapping_sub(1)),
+                (r, c + 1),
+            ];
+            if !vicini
+                .iter()
+                .any(|&(a, b)| a < righe && b < colonne && e_edificio(a, b))
+            {
+                senza_edificio += 1;
+            }
+        }
+    }
+
+    let mut visto = Array2::<bool>::default((righe, colonne));
+    let mut sul_bordo = 0;
+    for r in 0..righe {
+        for c in 0..colonne {
+            if visto[[r, c]] || !e_edificio(r, c) {
+                continue;
+            }
+            let mut tocca = false;
+            let mut da_visitare = vec![(r, c)];
+            visto[[r, c]] = true;
+            while let Some((a, b)) = da_visitare.pop() {
+                tocca |= a == 0 || b == 0 || a + 1 == righe || b + 1 == colonne;
+                for (x, y) in [
+                    (a.wrapping_sub(1), b),
+                    (a + 1, b),
+                    (a, b.wrapping_sub(1)),
+                    (a, b + 1),
+                ] {
+                    if x < righe && y < colonne && !visto[[x, y]] && e_edificio(x, y) {
+                        visto[[x, y]] = true;
+                        da_visitare.push((x, y));
+                    }
+                }
+            }
+            sul_bordo += usize::from(tocca);
+        }
+    }
+
+    let altezza_massima_m = altezza.iter().copied().fold(0.0_f32, f32::max).into();
+    Ok((
+        Muri {
+            altezza,
+            orientamento_gradi,
+        },
+        ConteggioDeiMuri {
+            lato_del_filtro_celle: lato,
+            celle_muro,
+            altezza_massima_m,
+            celle_muro_senza_edificio: senza_edificio,
+            edifici_sul_bordo: sul_bordo,
+        },
+    ))
 }
 
 /// What the sky pass yields beyond the two published Sky view factor fields.
@@ -469,17 +654,6 @@ fn dalla_passata(
 /// so the two deductions do not overlap.
 fn detrazione(svf_veg: &Raster, trasmissivita: f32) -> Raster {
     svf_veg.mapv(|visibile| (1.0 - visibile) * (1.0 - trasmissivita))
-}
-
-/// What one canopy layer leaves of the beam: 1 where it casts nothing, its
-/// transmissivity where it does.
-///
-/// `veg_sh` comes back from the kernel with 1 meaning lit, and already cleared
-/// of the building shadow — the kernel zeroes its canopy shadow wherever a
-/// building is already shading, so a cell in a building's shadow gets a factor
-/// of 1 here and stays at the zero the building put there.
-fn attenuazione(veg_sh: &Raster, trasmissivita: f32) -> Raster {
-    veg_sh.mapv(|illuminata| 1.0 - (1.0 - illuminata) * (1.0 - trasmissivita))
 }
 
 /// The walls of a Scenario as the step reads them: their height above the

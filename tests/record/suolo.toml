@@ -1,0 +1,55 @@
+[intestazione]
+pin = "41840b74cd7c003f88dbde0c30fff736cb51bd5d"
+wheel = "solweig==0.1.0b101"
+numpy = "2.5.5"
+comando = "python -I strumenti/record/genera.py suolo"
+monte = ["pysrc/solweig/models/surface.py:1913-1986"]
+nota = "The f32 grid values, widened to f64 exactly."
+
+[[caso]]
+classe = 0
+albedo = 0.20000000298023224
+emissivita = 0.949999988079071
+tgk = 0.3700000047683716
+tstart = -3.4100000858306885
+tmaxlst = 15.0
+
+[[caso]]
+classe = 1
+albedo = 0.18000000715255737
+emissivita = 0.949999988079071
+tgk = 0.5799999833106995
+tstart = -9.779999732971191
+tmaxlst = 15.0
+
+[[caso]]
+classe = 2
+albedo = 0.18000000715255737
+emissivita = 0.949999988079071
+tgk = 0.5799999833106995
+tstart = -9.779999732971191
+tmaxlst = 15.0
+
+[[caso]]
+classe = 5
+albedo = 0.1599999964237213
+emissivita = 0.9399999976158142
+tgk = 0.20999999344348907
+tstart = -3.380000114440918
+tmaxlst = 14.0
+
+[[caso]]
+classe = 6
+albedo = 0.25
+emissivita = 0.9399999976158142
+tgk = 0.33000001311302185
+tstart = -3.009999990463257
+tmaxlst = 14.0
+
+[[caso]]
+classe = 7
+albedo = 0.05000000074505806
+emissivita = 0.9800000190734863
+tgk = 0.0
+tstart = 0.0
+tmaxlst = 12.0

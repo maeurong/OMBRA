@@ -11,5 +11,8 @@ pub mod lingua;
 pub mod meteo;
 pub mod motore;
 pub mod progetto;
+pub mod scalari;
 pub mod sole;
 pub mod specie;
+pub mod stato_termico;
+pub mod suolo;

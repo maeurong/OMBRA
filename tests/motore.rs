@@ -5,15 +5,17 @@
 //! Row 0 of every raster is the northernmost, and the azimuth is degrees from
 //! north clockwise, as everywhere else in the project.
 
+mod comune;
+
 use ombra::derivazione::{
-    ChiomeRiunite, Raster, Stagione, StratoDiChioma, TRASMISSIVITA_CON_FOGLIE,
-    TRASMISSIVITA_SENZA_FOGLIE,
+    trasmissivita_lungo_il_raggio, trasmissivita_verso_il_cielo, ChiomeRiunite, Raster, Stagione,
+    StratoDiChioma, TRASMISSIVITA_CON_FOGLIE, TRASMISSIVITA_SENZA_FOGLIE,
 };
 use ombra::dominio::Data;
 use ombra::motore::{
-    self, ombre, sky_view_factor, versione, HumanScalars, IngressiDelloScenario, Muri,
-    PassataDelCielo, PassoDelloScenario, ProprietaDelSuolo, SkyViewFactor, StatoTermico,
-    WeatherScalars, ALTEZZA_MINIMA_GRADI,
+    self, muri, ombre, ombre_per_strato, sky_view_factor, versione, HumanScalars,
+    IngressiDelloScenario, Muri, PassataDelCielo, PassoDelloScenario, ProprietaDelSuolo,
+    SkyViewFactor, StatoTermico, WeatherScalars, ALTEZZA_MINIMA_GRADI, SOGLIA_DEL_MURO_M,
 };
 use ombra::sole::{posizione, PosizioneSolare};
 
@@ -27,6 +29,8 @@ const LONGITUDINE: f64 = 12.56;
 /// July hour here is one hour behind the wall clock an Italian would read, and
 /// that is the correct reading of the measurement.
 const FUSO: f64 = 1.0;
+/// The weather station's, as a Corsa takes it from the EPW.
+const QUOTA: f64 = 213.0;
 
 fn luglio() -> Data {
     Data {
@@ -50,7 +54,7 @@ fn culminazione(data: Data) -> (f64, PosizioneSolare) {
             let ora = minuto as f64 / 60.0;
             (
                 ora,
-                posizione(data, ora, FUSO, LATITUDINE, LONGITUDINE).unwrap(),
+                posizione(data, ora, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap(),
             )
         })
         .fold(
@@ -86,18 +90,20 @@ fn a_un_ora_dell_orologio_fissa_il_sole_sta_dove_deve() {
     // The one assertion in this file tied to the clock rather than to the shape
     // of the day. Everything that scans for a culmination is blind to a time
     // error by construction: shift the clock and the culmination moves with it.
-    // 170.17 degrees is where the sun is over Bastia Umbra at 12:00 of the local
-    // solar clock on 15 July. Drop the equation of time and it reads 173.80,
-    // drop the longitude and it reads 142.19, get the offset wrong by an hour
-    // and it reads 137.72: half a degree of tolerance refuses all three.
-    let mezzogiorno = posizione(luglio(), 12.0, FUSO, LATITUDINE, LONGITUDINE).unwrap();
+    // 170.10 degrees is where the sun is over Bastia Umbra at 12:00 of the local
+    // solar clock on 15 July, at 68.17 of elevation (upstream's SPA). Move the
+    // clock by the six minutes of the equation of time and it reads 173.84,
+    // drop the longitude and it reads 142.29, get the offset wrong by an hour
+    // and it reads 137.83: half a degree of tolerance refuses all three. All
+    // five numbers measured on the port.
+    let mezzogiorno = posizione(luglio(), 12.0, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap();
     assert!(
-        (mezzogiorno.azimut_gradi - 170.17).abs() < 0.5,
+        (mezzogiorno.azimut_gradi - 170.10).abs() < 0.5,
         "azimut alle 12:00: {}",
         mezzogiorno.azimut_gradi
     );
     assert!(
-        (mezzogiorno.altezza_gradi - 68.35).abs() < 0.5,
+        (mezzogiorno.altezza_gradi - 68.17).abs() < 0.5,
         "altezza alle 12:00: {}",
         mezzogiorno.altezza_gradi
     );
@@ -105,13 +111,15 @@ fn a_un_ora_dell_orologio_fissa_il_sole_sta_dove_deve() {
 
 #[test]
 fn l_alba_e_il_tramonto_cadono_all_ora_giusta_dell_orologio() {
-    // Sunrise at 04:48 and sunset at 19:42 of the local solar clock, twelve
-    // minutes either side of each crossing. The sun climbs about ten degrees an
+    // Sunrise at 04:45:33 and sunset at 19:45:30 of the local solar clock,
+    // refraction included (upstream's SPA, measured on the port). The probes
+    // sit 3.6 and 8.4 minutes either side of sunrise, 9.5 and 2.5 of sunset,
+    // between -0.46 and 1.30 degrees. The sun climbs about ten degrees an
     // hour here, so the box below is two degrees tall: any time error worth the
     // name — a quarter of an hour of equation of time, fifty minutes of
     // longitude, a whole hour of offset — pushes the sun out of it.
     for (ora, atteso) in [(4.7, -2.0..0.0), (4.9, 0.0..2.0)] {
-        let sole = posizione(luglio(), ora, FUSO, LATITUDINE, LONGITUDINE).unwrap();
+        let sole = posizione(luglio(), ora, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap();
         assert!(
             atteso.contains(&sole.altezza_gradi),
             "all'alba, alle {ora}, altezza {} fuori da {atteso:?}",
@@ -119,7 +127,7 @@ fn l_alba_e_il_tramonto_cadono_all_ora_giusta_dell_orologio() {
         );
     }
     for (ora, atteso) in [(19.6, 0.0..2.0), (19.8, -2.0..0.0)] {
-        let sole = posizione(luglio(), ora, FUSO, LATITUDINE, LONGITUDINE).unwrap();
+        let sole = posizione(luglio(), ora, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap();
         assert!(
             atteso.contains(&sole.altezza_gradi),
             "al tramonto, alle {ora}, altezza {} fuori da {atteso:?}",
@@ -137,6 +145,7 @@ fn il_sole_gira_da_est_a_ovest_passando_per_il_sud() {
         FUSO,
         LATITUDINE,
         LONGITUDINE,
+        QUOTA,
     )
     .unwrap();
     let sera = posizione(
@@ -145,6 +154,7 @@ fn il_sole_gira_da_est_a_ovest_passando_per_il_sud() {
         FUSO,
         LATITUDINE,
         LONGITUDINE,
+        QUOTA,
     )
     .unwrap();
     assert!(
@@ -167,8 +177,8 @@ fn un_ora_oltre_la_ventiquattresima_e_la_stessa_ora_del_giorno_dopo() {
         giorno: 16,
         ..luglio()
     };
-    let oltre = posizione(luglio(), 30.5, FUSO, LATITUDINE, LONGITUDINE).unwrap();
-    let dopo = posizione(domani, 6.5, FUSO, LATITUDINE, LONGITUDINE).unwrap();
+    let oltre = posizione(luglio(), 30.5, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap();
+    let dopo = posizione(domani, 6.5, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap();
     assert!(
         (oltre.altezza_gradi - dopo.altezza_gradi).abs() < 1e-9
             && (oltre.azimut_gradi - dopo.azimut_gradi).abs() < 1e-9,
@@ -183,7 +193,7 @@ fn una_data_che_non_e_una_data_non_ha_posizione_solare() {
         mese: 2,
         giorno: 30,
     };
-    assert!(posizione(inesistente, 12.0, FUSO, LATITUDINE, LONGITUDINE).is_none());
+    assert!(posizione(inesistente, 12.0, FUSO, LATITUDINE, LONGITUDINE, QUOTA).is_none());
 }
 
 /// A flat domain at `quota`, with a 10 m tower at the centre.
@@ -1454,4 +1464,352 @@ fn con_due_strati_la_detrazione_non_somma_quelle_per_strato() {
         sotto_la_somma > 0.01,
         "nessuna cella condivisa toglie meno della somma per Strato: al più {sotto_la_somma}"
     );
+}
+
+#[test]
+fn con_uno_strato_il_cielo_e_la_sua_trasmissivita() {
+    let lato = 21;
+    let strato = bosco("chiome", TRASMISSIVITA_CON_FOGLIE, lato, 2, 10.0);
+    let passata = motore::cielo(&Raster::zeros((lato, lato)), 1.0, &[strato], false)
+        .expect("la passata del cielo");
+    let t = trasmissivita_verso_il_cielo(&passata);
+    let mut scarto = 0.0_f32;
+    let mut coperte = 0;
+    for (&v, &volta) in t.iter().zip(&passata.volta_coperta) {
+        if volta > 0.0 {
+            coperte += 1;
+            scarto = scarto.max((v - TRASMISSIVITA_CON_FOGLIE).abs());
+        }
+    }
+    assert!(coperte > 0, "nessuna cella coperta");
+    // Largest gap measured, aarch64-apple-darwin: 8.8e-8, a few ulp of 1 — the tolerance is the measure rounded up.
+    assert!(
+        scarto < 2e-7,
+        "la Trasmissività verso il cielo si scosta di {scarto}"
+    );
+}
+
+#[test]
+fn il_cielo_con_due_strati_sta_fra_le_due_trasmissivita() {
+    let piatto = Raster::zeros((41, 41));
+    let sempreverde = blocco("chiome", TRASMISSIVITA_CON_FOGLIE, 16..=20, 10.0, 3.0);
+    let spoglio = blocco(
+        "chiome spoglie",
+        TRASMISSIVITA_SENZA_FOGLIE,
+        18..=22,
+        14.0,
+        8.0,
+    );
+    let passata =
+        motore::cielo(&piatto, 1.0, &[sempreverde, spoglio], false).expect("la passata del cielo");
+    let t = trasmissivita_verso_il_cielo(&passata);
+    let (basso, alto) = (
+        TRASMISSIVITA_CON_FOGLIE * TRASMISSIVITA_SENZA_FOGLIE,
+        TRASMISSIVITA_SENZA_FOGLIE,
+    );
+    let mut coperte = 0;
+    for (&v, &volta) in t.iter().zip(&passata.volta_coperta) {
+        // Every covered cell, however thin the vault: the ratio is f32 noise at
+        // a few ulp, and the clamp keeps it in [0, 1]. Largest excursion past
+        // the two bounds measured here, aarch64-apple-darwin: 7.4e-8, so the
+        // margin is 1e-7 (a few ulp of 1) and not a looser one.
+        if volta > 0.0 {
+            coperte += 1;
+            assert!(
+                v >= basso - 1e-7 && v <= alto + 1e-7,
+                "una cella coperta ha Trasmissività {v}, fuori da [{basso}, {alto}]"
+            );
+        }
+    }
+    assert!(coperte > 0, "nessuna cella coperta");
+}
+
+#[test]
+fn senza_chiome_la_trasmissivita_verso_il_cielo_vale_uno() {
+    let passata = motore::cielo(&Raster::zeros((9, 9)), 1.0, &[], false).unwrap();
+    assert!(trasmissivita_verso_il_cielo(&passata)
+        .iter()
+        .all(|&v| v == 1.0));
+}
+
+#[test]
+fn ombre_per_strato_ricompone_l_illuminata() {
+    // A tower and two canopies of different heights: `illuminata` is the
+    // building shadow times the beam Trasmissività, which `ombra_per_strato`
+    // alone has to be enough to give, and each layer's shade is its own.
+    let lato = 25;
+    let c = lato / 2;
+    let strati = [
+        chioma_al_centro("chiome", TRASMISSIVITA_CON_FOGLIE, lato, 10.0),
+        chioma_al_centro("chiome spoglie", TRASMISSIVITA_SENZA_FOGLIE, lato, 6.0),
+    ];
+    let sole = sole_a(45.0, 180.0);
+    // The tower stands eight cells east of the canopies: its shadow and theirs
+    // fall in different columns, so both are in the product.
+    let mut con_torre = Raster::zeros((lato, lato));
+    con_torre[[c, c + 8]] = 10.0;
+    let esito = ombre_per_strato(&con_torre, 1.0, sole, &strati);
+    let senza_chiome = ombre(&con_torre, 1.0, sole, &[]);
+    let t = trasmissivita_lungo_il_raggio((lato, lato), &strati, &esito.ombra_per_strato);
+    assert_eq!(esito.ombra_per_strato.len(), 2);
+    assert_eq!(minimo(&senza_chiome), 0.0, "la torre non getta ombra");
+    assert!(minimo(&esito.illuminata) < 0.5, "le chiome non ombreggiano");
+    assert_eq!(esito.illuminata, &senza_chiome * &t);
+    assert_ne!(
+        esito.ombra_per_strato[0], esito.ombra_per_strato[1],
+        "le due chiome hanno la stessa ombra: il caso non distingue gli Strati"
+    );
+    for (i, strato) in strati.iter().enumerate() {
+        let da_solo = ombre_per_strato(&con_torre, 1.0, sole, std::slice::from_ref(strato));
+        assert_eq!(
+            esito.ombra_per_strato[i], da_solo.ombra_per_strato[0],
+            "l'ombra dello Strato {i} non è la sua"
+        );
+        assert!(esito.ombra_per_strato[i]
+            .iter()
+            .all(|v| (0.0..=1.0).contains(v)));
+    }
+}
+
+#[test]
+fn sotto_l_altezza_minima_nessuno_strato_ombreggia() {
+    let lato = 11;
+    let strati = [chioma_al_centro(
+        "chiome",
+        TRASMISSIVITA_CON_FOGLIE,
+        lato,
+        10.0,
+    )];
+    let esito = ombre_per_strato(&torre(lato, 0.0), 1.0, sole_a(-10.0, 180.0), &strati);
+    assert!(esito.illuminata.iter().all(|&v| v == 0.0));
+    assert!(esito.ombra_per_strato[0].iter().all(|&v| v == 0.0));
+    let t = trasmissivita_lungo_il_raggio((lato, lato), &strati, &esito.ombra_per_strato);
+    assert!(t.iter().all(|&v| v == 1.0));
+}
+
+#[test]
+fn nel_caso_di_riferimento_la_ricostruzione_di_svfbuveg_coincide_con_le_chiome() {
+    // `svfbuveg = svf − (1 − svf_veg) · (1 − psi)` with the raster of
+    // `trasmissivita_verso_il_cielo` in the place of `psi`, in f32 as upstream
+    // (`svf_resolution.py:141`), against `con_le_chiome`.
+    let progetto = ombra::progetto::leggi("casi/bastia/progetto").unwrap();
+    let mut scarto = 0.0_f32;
+    for scenario in &progetto.scenari {
+        for periodo in &progetto.periodi {
+            let raster = ombra::derivazione::deriva(&progetto.griglia, scenario, periodo).unwrap();
+            let passata = motore::cielo(
+                &raster.modello_di_superficie,
+                progetto.griglia.passo_m,
+                &raster.strati_di_chioma,
+                false,
+            )
+            .unwrap();
+            let t = trasmissivita_verso_il_cielo(&passata);
+            for (((&svf, &volta), &t), &con) in passata
+                .sky_view_factor
+                .senza_chiome
+                .iter()
+                .zip(&passata.volta_coperta)
+                .zip(&t)
+                .zip(&passata.sky_view_factor.con_le_chiome)
+            {
+                let ricostruito = (svf - volta * (1.0 - t)).clamp(0.0, 1.0);
+                scarto = scarto.max((ricostruito - con).abs());
+            }
+        }
+    }
+    // Largest gap measured, aarch64-apple-darwin: 1.19e-7 (one ulp at 1), the tolerance rounded up.
+    assert!(scarto < 2e-7, "svfbuveg ricostruito si scosta di {scarto}");
+}
+
+/// A Muri record: the four layers of `muri-<caso>` (dsm, costruite, altezza,
+/// orientamento) and the pitch and threshold it was generated with.
+struct CasoMuri {
+    dsm: Raster,
+    costruite: Raster,
+    altezza: Raster,
+    orientamento: Raster,
+    passo_m: f64,
+    soglia_m: f64,
+}
+
+const CASI_MURI: [&str; 7] = [
+    "gradino",
+    "soglia",
+    "edificio-una-cella",
+    "edificio-sul-bordo",
+    "gradino-del-terreno",
+    "fascia-di-bordo",
+    "senza-edifici",
+];
+
+fn caso_muri(nome: &str) -> CasoMuri {
+    let (testa, campo) = comune::leggi_campo(&format!("muri-{nome}"));
+    let strato = |i: usize| {
+        campo
+            .index_axis(ndarray::Axis(0), i)
+            .to_owned()
+            .into_dimensionality::<ndarray::Ix2>()
+            .unwrap()
+    };
+    let numero = |chiave: &str| testa[chiave].as_float().unwrap();
+    CasoMuri {
+        dsm: strato(0),
+        costruite: strato(1),
+        altezza: strato(2),
+        orientamento: strato(3),
+        passo_m: numero("passo_m"),
+        soglia_m: numero("soglia_m"),
+    }
+}
+
+fn muri_del_caso(c: &CasoMuri) -> (Muri, motore::ConteggioDeiMuri) {
+    muri(&c.dsm, &c.costruite, c.passo_m, c.soglia_m).unwrap()
+}
+
+#[test]
+fn il_muro_cade_dal_lato_del_record() {
+    let c = caso_muri("gradino");
+    let (m, _) = muri_del_caso(&c);
+    let (righe, colonne) = c.dsm.dim();
+    let mut celle = 0;
+    for ((r, k), &h) in m.altezza.indexed_iter() {
+        assert_eq!(h, c.altezza[[r, k]], "altezza in ({r}, {k})");
+        if h > 0.0 {
+            celle += 1;
+            // The wall sits on the LOW cell: some cardinal neighbour is higher.
+            let vicini = [
+                (r.wrapping_sub(1), k),
+                (r + 1, k),
+                (r, k.wrapping_sub(1)),
+                (r, k + 1),
+            ];
+            let piu_alto = vicini
+                .iter()
+                .filter(|&&(a, b)| a < righe && b < colonne)
+                .any(|&(a, b)| c.dsm[[a, b]] > c.dsm[[r, k]]);
+            assert!(piu_alto, "({r}, {k}) ha un Muro ma non e' la cella bassa");
+        }
+    }
+    assert!(celle > 0, "il gradino non ha Muri");
+}
+
+#[test]
+fn i_muri_coincidono_con_monte() {
+    for nome in CASI_MURI {
+        let c = caso_muri(nome);
+        let (m, _) = muri_del_caso(&c);
+        assert_eq!(m.altezza, c.altezza, "{nome}: altezza");
+        assert_eq!(m.orientamento_gradi, c.orientamento, "{nome}: orientamento");
+    }
+}
+
+#[test]
+fn un_gradino_alto_quanto_la_soglia_e_un_muro() {
+    let (_, n) = muri_del_caso(&caso_muri("soglia"));
+    assert!(n.celle_muro > 0);
+}
+
+#[test]
+fn senza_edifici_i_muri_sono_zero() {
+    let (m, n) = muri_del_caso(&caso_muri("senza-edifici"));
+    assert_eq!(n.celle_muro, 0);
+    assert!(m.altezza.iter().all(|&h| h == 0.0));
+}
+
+#[test]
+fn il_filtro_ha_un_lato_dispari_di_almeno_tre() {
+    let piatto = Raster::zeros((20, 20));
+    let lato = |passo_m: f64| {
+        muri(&piatto, &piatto, passo_m, SOGLIA_DEL_MURO_M)
+            .unwrap()
+            .1
+            .lato_del_filtro_celle
+    };
+    assert_eq!([lato(1.0), lato(2.0), lato(4.0), lato(10.0)], [9, 5, 3, 3]);
+}
+
+#[test]
+fn una_soglia_piu_alta_dell_edificio_non_fa_muri() {
+    let c = caso_muri("gradino");
+    let (m, n) = muri(&c.dsm, &c.costruite, c.passo_m, 50.0).unwrap();
+    assert_eq!(n.celle_muro, 0);
+    assert!(m.altezza.iter().all(|&h| h == 0.0));
+}
+
+#[test]
+fn il_gradino_del_terreno_si_conta() {
+    let (_, n) = muri_del_caso(&caso_muri("gradino-del-terreno"));
+    assert!(n.celle_muro > 0);
+    assert_eq!(n.celle_muro_senza_edificio, n.celle_muro);
+    let (_, n) = muri_del_caso(&caso_muri("edificio-una-cella"));
+    assert_eq!(n.celle_muro_senza_edificio, 0);
+}
+
+#[test]
+fn l_edificio_sul_bordo_si_conta() {
+    for nome in CASI_MURI {
+        let (_, n) = muri_del_caso(&caso_muri(nome));
+        let atteso = usize::from(nome == "edificio-sul-bordo");
+        assert_eq!(n.edifici_sul_bordo, atteso, "{nome}");
+    }
+}
+
+#[test]
+fn i_record_usano_la_soglia_costante() {
+    for nome in CASI_MURI {
+        assert_eq!(caso_muri(nome).soglia_m, SOGLIA_DEL_MURO_M, "{nome}");
+    }
+}
+
+#[test]
+fn l_altezza_massima_e_quella_del_record() {
+    for (nome, atteso) in [
+        ("gradino", 3.0),
+        ("edificio-una-cella", 6.0),
+        ("senza-edifici", 0.0),
+    ] {
+        let c = caso_muri(nome);
+        let del_record = c.altezza.iter().copied().fold(0.0_f32, f32::max);
+        assert_eq!(f64::from(del_record), atteso, "{nome}: record");
+        assert_eq!(muri_del_caso(&c).1.altezza_massima_m, atteso, "{nome}");
+    }
+}
+
+#[test]
+fn una_griglia_non_quadrata_non_scambia_righe_e_colonne() {
+    // 12 rows x 20 columns, flat at 0 with four one-cell Edifici: three on the
+    // left, bottom and right edges, one inside.
+    let mut dsm = Raster::zeros((12, 20));
+    for ((r, c), quota) in [
+        ((5, 0), 5.0),
+        ((11, 8), 4.0),
+        ((3, 19), 3.0),
+        ((6, 10), 6.0),
+    ] {
+        dsm[[r, c]] = quota;
+    }
+    let costruite = dsm.mapv(|q| if q > 0.0 { 1.0 } else { 0.0 });
+    let (m, n) = muri(&dsm, &costruite, 1.0, SOGLIA_DEL_MURO_M).unwrap();
+
+    // By hand, findwalls: the wall sits on the low cell next to a taller one,
+    // and the outer ring is zero, so the edge Edifici give a wall only on their
+    // inner neighbour.
+    let mut atteso = Raster::zeros((12, 20));
+    for ((r, c), h) in [
+        ((5, 1), 5.0),
+        ((10, 8), 4.0),
+        ((3, 18), 3.0),
+        ((5, 10), 6.0),
+        ((7, 10), 6.0),
+        ((6, 9), 6.0),
+        ((6, 11), 6.0),
+    ] {
+        atteso[[r, c]] = h;
+    }
+    assert_eq!(m.altezza.dim(), (12, 20));
+    assert_eq!(m.orientamento_gradi.dim(), (12, 20));
+    assert_eq!(m.altezza, atteso);
+    assert_eq!(n.edifici_sul_bordo, 3);
+    assert_eq!(n.celle_muro, 7);
 }

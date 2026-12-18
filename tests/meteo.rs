@@ -1008,3 +1008,18 @@ fn il_file_di_perugia_si_legge_intero() {
         );
     }
 }
+
+#[test]
+fn la_pressione_si_legge_dall_epw() {
+    // The file writes Pa, the Motore wants hPa: upstream divides by 100
+    // (solweig@41840b7 pysrc/solweig/models/weather.py:491-493). 999999 is the
+    // value the format declares for a pressure nobody measured.
+    let f = leggi(&epw(vec![riga_piena(7, 15, 1)])).unwrap();
+    assert_eq!(
+        f.ore_dal(data(7, 15), 1).unwrap()[0].pressione_hpa,
+        Some(98792.0 / 100.0)
+    );
+    let senza = epw(vec![riga_piena(7, 15, 1)]).replace(",98792,", ",999999,");
+    let f = leggi(&senza).unwrap();
+    assert_eq!(f.ore_dal(data(7, 15), 1).unwrap()[0].pressione_hpa, None);
+}
