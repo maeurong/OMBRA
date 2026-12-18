@@ -287,7 +287,8 @@ pub fn trasmissivita_lungo_il_raggio(
 /// noise, hence the clamp.
 ///
 /// The step takes this raster in place of `psi`:
-/// `svfbuveg = svf − volta_coperta · (1 − trasmissivita_verso_il_cielo)`.
+/// `svfbuveg = svf − volta_coperta · (1 − trasmissivita_verso_il_cielo)`,
+/// clipped to [0, 1] (solweig@41840b7 pysrc/solweig/components/svf_resolution.py:142).
 /// Upstream writes that sum with one scalar `psi`:
 /// solweig@41840b7 pysrc/solweig/components/svf_resolution.py:141 (and
 /// `adjust_svfbuveg_with_psi`'s docstring). umep-solweig@ff5bc5c

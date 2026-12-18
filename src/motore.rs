@@ -82,7 +82,10 @@ pub struct OmbreDellOra {
     /// What [`ombre`] returns.
     pub illuminata: Raster,
     /// One raster per layer, in the order of the layers: 1 where the layer
-    /// shades the cell, 0 where it does not. Empty with no layer.
+    /// shades the cell, 0 where it does not. Empty with no layer. Under a
+    /// building's shadow it is 0 even beneath a canopy: the vendored kernel
+    /// clears the canopy shade wherever a building already shades
+    /// (solweig@41840b7 rust/src/shadowing.rs:543-549).
     pub ombra_per_strato: Vec<Raster>,
 }
 
@@ -254,7 +257,8 @@ pub fn sky_view_factor(
 // solweig@41840b7 pysrc/solweig/physics/wallalgorithms.py:50
 pub const SOGLIA_DEL_MURO_M: f64 = 1.0;
 
-/// What [`muri`] counts, for the Giornale.
+/// What [`muri`] counts, for the Giornale: the Corsa will write it there from
+/// plan C on, not yet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConteggioDeiMuri {
     /// Side of the aspect filter, in cells.

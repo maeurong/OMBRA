@@ -372,11 +372,11 @@ const CENTRO_DELL_ORA_H: f64 = 0.5;
 /// file was read. Two texts and not one: a Giornale whose time zone was
 /// guessed from the longitude must not go on about what the file declares.
 const NOTA_DEL_SOLE: &str = "posizione solare dallo SPA di solweig (NREL/TP-560-34302), \
-    portato in OMBRA e non chiesto al Motore: la verifica dell'ombra controlla l'orientamento \
-    e la convenzione dell'azimut, non il sole. \
+    portato in OMBRA e non chiesto al Motore. La verifica dell'ombra controlla il verso delle \
+    righe, l'orientamento e la convenzione dell'azimut, non il sole. \
     L'Ora k di un Periodo, contata da zero, va da k a k + 1 ore dopo la mezzanotte del primo \
-    giorno, nell'ora del fuso scritto in fuso_ore, e ha il sole al suo centro, a k + 0:30: \
-    un solo sole per le ombre, le ore di sole, \
+    giorno, nel fuso scritto in fuso_ore. \
+    Il sole dell'Ora sta al suo centro, a k + 0:30, ed è uno solo per le ombre, le ore di sole, \
     le serie dei Punti di osservazione e la verifica dell'ombra";
 const NOTA_DEL_FILE_METEO: &str = ". Le ore di un file EPW sono in ora solare tutto l'anno, \
     senza spostamento estivo, e il fuso che le colloca nel giorno è quello dichiarato dal \
