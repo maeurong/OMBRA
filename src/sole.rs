@@ -30,6 +30,28 @@ use std::f64::consts::PI;
 
 use crate::dominio::Data;
 
+/// Where the sun of a Corsa is computed, and where its time zone came from.
+#[derive(Debug, Clone)]
+pub struct Luogo {
+    pub latitudine: f64,
+    pub longitudine: f64,
+    pub fuso_ore: f64,
+    pub quota_m: f64,
+    pub fonte_del_fuso: &'static str,
+    pub minuti_del_file_meteo: Option<Vec<u32>>,
+}
+
+/// The date `giorni` days after `data`, or `None` when `data` is not a date.
+pub fn giorni_dopo(data: Data, giorni: u32) -> Option<Data> {
+    data.giorno_dell_anno()?;
+    let (anno, mese, giorno) = data_del_giorno(giorni_dal_1970(data) + i64::from(giorni));
+    Some(Data {
+        anno: anno.try_into().ok()?,
+        mese: mese.try_into().ok()?,
+        giorno: giorno.try_into().ok()?,
+    })
+}
+
 /// The two angles the Motore needs, and the only two anyone here asks for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PosizioneSolare {

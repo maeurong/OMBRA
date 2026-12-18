@@ -185,7 +185,7 @@ pub struct SkyViewFactor {
 ///
 /// A finer division (option 3 or 4) costs a march per patch and buys a
 /// resolution the rest of the chain does not use.
-const PATCH_DEL_CIELO: u8 = 2;
+pub const PATCH_DEL_CIELO: u8 = 2;
 
 /// The sky view factor of every cell of the surface model: [`cielo`] without
 /// the shadow matrices, and with only the two published fields kept.

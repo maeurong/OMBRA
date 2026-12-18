@@ -18,7 +18,7 @@ use crate::giornale::{
 use crate::meteo::{Epw, MeteoError};
 use crate::motore::{self, SkyViewFactor};
 use crate::progetto::{self, ProgettoError};
-use crate::sole::{self, PosizioneSolare};
+use crate::sole::{self, Luogo, PosizioneSolare};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -343,16 +343,6 @@ fn coordinate(griglia: &Griglia, meteo: Result<&Epw, &MeteoError>) -> Result<Luo
         fonte_del_fuso,
         minuti_del_file_meteo,
     })
-}
-
-/// Where the sun of a Corsa is computed, and where its time zone came from.
-struct Luogo {
-    latitudine: f64,
-    longitudine: f64,
-    fuso_ore: f64,
-    quota_m: f64,
-    fonte_del_fuso: &'static str,
-    minuti_del_file_meteo: Option<Vec<u32>>,
 }
 
 /// The sun of an Ora is computed at its centre: Ora `k` of a Periodo, counted
