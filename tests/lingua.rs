@@ -6,6 +6,7 @@
 
 use ombra::comfort::CategoriaDiStress as C;
 use ombra::lingua::{Lingua, INGLESE, ITALIANO};
+use ombra::motore::{MotoreError, RasterDelPasso};
 
 #[test]
 fn una_lingua_si_riconosce_dal_prefisso_del_codice() {
@@ -194,4 +195,46 @@ fn ogni_categoria_ha_il_suo_nome() {
     for (categoria, nome) in en {
         assert_eq!(INGLESE.categorie_di_stress[categoria as usize], nome);
     }
+}
+
+#[test]
+fn ogni_errore_del_motore_ha_un_messaggio_in_entrambe_le_lingue() {
+    let errori = [
+        MotoreError::TroppiStratiDiChioma { strati: 3 },
+        MotoreError::FormaDiversa {
+            raster: RasterDelPasso::Svfalfa,
+            trovata: (4, 5),
+            attesa: (5, 5),
+        },
+        MotoreError::FormaDiversa {
+            raster: RasterDelPasso::ChiomeDelloStrato("sempreverdi"),
+            trovata: (4, 5),
+            attesa: (5, 5),
+        },
+        MotoreError::FormaDiversa {
+            raster: RasterDelPasso::ZonaTroncoDelloStrato("sempreverdi"),
+            trovata: (4, 5),
+            attesa: (5, 5),
+        },
+        MotoreError::AnisotropoSenzaMatrici,
+        MotoreError::CampoMancante,
+        MotoreError::Cielo("x".to_owned()),
+        MotoreError::Muri("x".to_owned()),
+        MotoreError::Passo("x".to_owned()),
+    ];
+    for errore in errori {
+        let it = errore.messaggio(&ITALIANO);
+        let en = errore.messaggio(&INGLESE);
+        assert!(!it.is_empty() && !en.is_empty(), "{errore:?}");
+        assert_ne!(it, en, "{errore:?}");
+        assert_eq!(errore.to_string(), it, "il Display è in italiano");
+    }
+}
+
+#[test]
+fn la_pressione_atmosferica_ha_la_sua_etichetta_in_entrambe_le_lingue() {
+    assert_ne!(
+        ITALIANO.pressione_atmosferica,
+        INGLESE.pressione_atmosferica
+    );
 }

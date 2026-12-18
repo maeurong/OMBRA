@@ -18,7 +18,7 @@ use crate::giornale::{
     arrotonda, conta_provenienza, inviluppo, Giornale, GiornaleError, Impronta, Ingresso, Inviluppo,
 };
 use crate::meteo::{Epw, MeteoError};
-use crate::motore::{self, SkyViewFactor};
+use crate::motore::{self, MotoreError, SkyViewFactor};
 use crate::progetto::{self, ProgettoError};
 use crate::sole::{self, Luogo, PosizioneSolare};
 use serde::Serialize;
@@ -70,11 +70,9 @@ pub enum CorsaError {
     Derivazione(DerivazioneError),
     Progetto(ProgettoError),
     Giornale(GiornaleError),
-    /// The Motore refused the geometry it was handed. Today the only way in is
-    /// a sky patch division it does not have, which is a constant of this
-    /// program and so should never reach a user — the variant exists so that a
-    /// future one does not have to panic to be reported.
-    Motore(String),
+    /// The Motore refused what it was handed, with its own error and so with
+    /// everything that error says.
+    Motore(MotoreError),
 }
 
 impl fmt::Display for CorsaError {

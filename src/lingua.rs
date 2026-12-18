@@ -17,6 +17,11 @@
 
 use std::fmt;
 
+use crate::motore::RasterDelPasso;
+
+/// Rows and columns of a raster.
+type Forma = (usize, usize);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lingua {
     Italiano,
@@ -115,7 +120,75 @@ pub struct Messaggi {
     /// "gen".."dic" / "Jan".."Dec".
     pub mesi_brevi: [&'static str; 12],
 
+    /// The pressure column of the weather file, as `MeteoError` names it.
+    pub pressione_atmosferica: &'static str,
+
+    /// The Motore's refusals, one message for each `MotoreError`.
+    pub motore_troppi_strati: fn(usize) -> String,
+    /// The name of the raster, its shape, the shape of the surface model.
+    pub motore_forma_diversa: fn(&str, Forma, Forma) -> String,
+    pub motore_anisotropo_senza_matrici: &'static str,
+    pub motore_campo_mancante: &'static str,
+    /// What the kernel said, for each of the three places it can refuse.
+    pub motore_cielo_rifiutato: fn(&str) -> String,
+    pub motore_muri_rifiutati: fn(&str) -> String,
+    pub motore_passo_rifiutato: fn(&str) -> String,
+    /// The two rasters of a canopy layer, which the layer's name tells apart.
+    pub motore_chiome_dello_strato: fn(&str) -> String,
+    pub motore_zona_tronco_dello_strato: fn(&str) -> String,
+
     pub errore: &'static str,
+}
+
+impl Messaggi {
+    /// How a message of the Motore names a raster of the step.
+    ///
+    /// The identifiers are the names of the fields the step reads, the same in
+    /// both languages; the two rasters of a canopy layer are told apart by the
+    /// layer's name.
+    pub fn raster(&self, raster: RasterDelPasso) -> String {
+        use RasterDelPasso as R;
+        let nome = match raster {
+            R::ChiomeDelloStrato(strato) => return (self.motore_chiome_dello_strato)(strato),
+            R::ZonaTroncoDelloStrato(strato) => {
+                return (self.motore_zona_tronco_dello_strato)(strato)
+            }
+            R::Costruite => "costruite",
+            R::MuriAltezza => "muri.altezza",
+            R::MuriOrientamentoGradi => "muri.orientamento_gradi",
+            R::Svfalfa => "svfalfa",
+            R::SuoloAlbedo => "suolo.albedo",
+            R::SuoloEmissivita => "suolo.emissivita",
+            R::SuoloTgk => "suolo.tgk",
+            R::SuoloTstart => "suolo.tstart",
+            R::SuoloTmaxlst => "suolo.tmaxlst",
+            R::TrasmissivitaVersoIlCielo => "trasmissivita_verso_il_cielo",
+            R::SvfSenzaChiome => "sky_view_factor.senza_chiome",
+            R::SvfConLeChiome => "sky_view_factor.con_le_chiome",
+            R::SvfN => "svf_n",
+            R::SvfE => "svf_e",
+            R::SvfS => "svf_s",
+            R::SvfW => "svf_w",
+            R::SvfVeg => "svf_veg",
+            R::SvfVegN => "svf_veg_n",
+            R::SvfVegE => "svf_veg_e",
+            R::SvfVegS => "svf_veg_s",
+            R::SvfVegW => "svf_veg_w",
+            R::SvfAveg => "svf_aveg",
+            R::SvfAvegN => "svf_aveg_n",
+            R::SvfAvegE => "svf_aveg_e",
+            R::SvfAvegS => "svf_aveg_s",
+            R::SvfAvegW => "svf_aveg_w",
+            R::TrasmissivitaLungoIlRaggio => "trasmissivita_lungo_il_raggio",
+            R::StatoTgmap1 => "stato.tgmap1",
+            R::StatoTgmap1E => "stato.tgmap1_e",
+            R::StatoTgmap1S => "stato.tgmap1_s",
+            R::StatoTgmap1W => "stato.tgmap1_w",
+            R::StatoTgmap1N => "stato.tgmap1_n",
+            R::StatoTgout1 => "stato.tgout1",
+        };
+        nome.to_owned()
+    }
 }
 
 pub const ITALIANO: Messaggi = Messaggi {
@@ -180,6 +253,31 @@ pub const ITALIANO: Messaggi = Messaggi {
     mesi_brevi: [
         "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic",
     ],
+
+    pressione_atmosferica: "la pressione atmosferica",
+
+    motore_troppi_strati: |n| {
+        format!(
+            "sono arrivati {n} Strati di chioma, e lo sky view factor con le chiome ne regge al \
+             più due: quanta volta copre ciascuno si ricava per differenza fra tre campi, e \
+             con un terzo Strato non bastano"
+        )
+    },
+    motore_forma_diversa: |nome, trovata, attesa| {
+        format!(
+            "{nome} è di {} × {} celle e il modello di superficie di {} × {}: ogni raster del \
+             passo ha la forma del modello di superficie",
+            trovata.0, trovata.1, attesa.0, attesa.1
+        )
+    },
+    motore_anisotropo_senza_matrici: "il cielo anisotropo legge le matrici d'ombra, e la \
+         passata del cielo non le ha conservate: va chiesta con conserva_matrici",
+    motore_campo_mancante: "il passo non ha restituito uno dei campi che OUT_ALL chiede",
+    motore_cielo_rifiutato: |e| format!("la passata del cielo si è fermata: {e}"),
+    motore_muri_rifiutati: |e| format!("l'orientamento dei Muri si è fermato: {e}"),
+    motore_passo_rifiutato: |e| format!("il passo dell'Ora si è fermato: {e}"),
+    motore_chiome_dello_strato: |strato| format!("le chiome dello Strato «{strato}»"),
+    motore_zona_tronco_dello_strato: |strato| format!("la zona-tronco dello Strato «{strato}»"),
 
     errore: "errore:",
 };
@@ -246,6 +344,31 @@ pub const INGLESE: Messaggi = Messaggi {
     mesi_brevi: [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ],
+
+    pressione_atmosferica: "atmospheric pressure",
+
+    motore_troppi_strati: |n| {
+        format!(
+            "{n} canopy layers arrived, and the sky view factor with the canopies holds two at \
+             most: how much sky each one covers comes from the difference between three \
+             fields, and a third layer does not fit"
+        )
+    },
+    motore_forma_diversa: |nome, trovata, attesa| {
+        format!(
+            "{nome} is {} × {} cells and the surface model {} × {}: every raster of the step \
+             has the shape of the surface model",
+            trovata.0, trovata.1, attesa.0, attesa.1
+        )
+    },
+    motore_anisotropo_senza_matrici: "the anisotropic sky reads the shadow matrices, and the \
+         sky pass did not keep them: ask for them with conserva_matrici",
+    motore_campo_mancante: "the step did not return one of the fields OUT_ALL asks for",
+    motore_cielo_rifiutato: |e| format!("the sky pass stopped: {e}"),
+    motore_muri_rifiutati: |e| format!("the aspect of the Muri stopped: {e}"),
+    motore_passo_rifiutato: |e| format!("the step of the Ora stopped: {e}"),
+    motore_chiome_dello_strato: |strato| format!("the canopies of the Strato \"{strato}\""),
+    motore_zona_tronco_dello_strato: |strato| format!("the trunk zone of the Strato \"{strato}\""),
 
     errore: "error:",
 };

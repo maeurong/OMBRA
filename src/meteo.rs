@@ -17,6 +17,7 @@
 //! cannot be summed, averaged or plotted as if it had been measured.
 
 use crate::dominio::Data;
+use crate::lingua::ITALIANO;
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -583,8 +584,11 @@ impl Epw {
                     leggi(21, "la direzione del vento")?,
                     ASSENTE_DIREZIONE,
                 ),
-                pressione_hpa: misurato(leggi(10, "la pressione atmosferica")?, ASSENTE_PRESSIONE)
-                    .map(|pa| pa / 100.0),
+                pressione_hpa: misurato(
+                    leggi(10, ITALIANO.pressione_atmosferica)?,
+                    ASSENTE_PRESSIONE,
+                )
+                .map(|pa| pa / 100.0),
             });
         }
         if ore.is_empty() {

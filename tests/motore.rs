@@ -12,10 +12,12 @@ use ombra::derivazione::{
     StratoDiChioma, TRASMISSIVITA_CON_FOGLIE, TRASMISSIVITA_SENZA_FOGLIE,
 };
 use ombra::dominio::{Data, Postura};
+use ombra::lingua::{INGLESE, ITALIANO};
 use ombra::motore::{
     self, muri, ombre, ombre_per_strato, sky_view_factor, versione, HumanScalars,
-    IngressiDelloScenario, Muri, PassataDelCielo, PassoDelloScenario, ProprietaDelSuolo,
-    SkyViewFactor, StatoTermico, WeatherScalars, ALTEZZA_MINIMA_GRADI, SOGLIA_DEL_MURO_M,
+    IngressiDelloScenario, MotoreError, Muri, PassataDelCielo, PassoDelloScenario,
+    ProprietaDelSuolo, RasterDelPasso, SkyViewFactor, StatoTermico, WeatherScalars,
+    ALTEZZA_MINIMA_GRADI, SOGLIA_DEL_MURO_M,
 };
 use ombra::sole::{posizione, PosizioneSolare};
 
@@ -1015,8 +1017,9 @@ fn tre_strati_sono_un_errore_e_non_un_approssimazione() {
     ];
     let errore = sky_view_factor(&Raster::zeros((11, 11)), 1.0, &strati)
         .expect_err("tre Strati di chioma hanno dato uno sky view factor");
+    assert_eq!(errore, MotoreError::TroppiStratiDiChioma { strati: 3 });
     assert!(
-        errore.contains('3'),
+        errore.to_string().contains('3'),
         "l'errore non dice quanti Strati sono arrivati: {errore}"
     );
 }
@@ -1209,13 +1212,49 @@ fn stato_iniziale(forma: (usize, usize)) -> StatoTermico {
 fn il_passo_rifiuta_un_raster_di_forma_diversa() {
     let mut piano = piano_aperto(5);
     piano.svfalfa = Raster::zeros((4, 5));
-    let Err(messaggio) = PassoDelloScenario::nuovo(piano.ingressi(false)) else {
+    let Err(errore) = PassoDelloScenario::nuovo(piano.ingressi(false)) else {
         panic!("un svfalfa 4 x 5 su un modello di superficie 5 x 5 è stato accettato");
     };
-    assert!(
-        messaggio.contains("svfalfa"),
-        "il messaggio non nomina il raster sbagliato: {messaggio}"
+    assert_eq!(
+        errore,
+        MotoreError::FormaDiversa {
+            raster: RasterDelPasso::Svfalfa,
+            trovata: (4, 5),
+            attesa: (5, 5),
+        }
     );
+    assert!(
+        errore.to_string().contains("svfalfa"),
+        "il messaggio non nomina il raster sbagliato: {errore}"
+    );
+}
+
+#[test]
+fn la_forma_sbagliata_nomina_lo_strato() {
+    let piano = piano_aperto(5);
+    let mut strato = chioma_al_centro("chiome spoglie", TRASMISSIVITA_SENZA_FOGLIE, 5, 8.0);
+    strato.chiome = Raster::from_elem((4, 5), f32::NAN);
+    let strati = [strato];
+    let mut ingressi = piano.ingressi(false);
+    ingressi.strati = &strati;
+    let Err(errore) = PassoDelloScenario::nuovo(ingressi) else {
+        panic!("le chiome di forma sbagliata di uno Strato sono state accettate");
+    };
+    assert_eq!(
+        errore,
+        MotoreError::FormaDiversa {
+            raster: RasterDelPasso::ChiomeDelloStrato("chiome spoglie"),
+            trovata: (4, 5),
+            attesa: (5, 5),
+        }
+    );
+    for lingua in [&ITALIANO, &INGLESE] {
+        let testo = errore.messaggio(lingua);
+        assert!(
+            testo.contains("chiome spoglie"),
+            "manca il nome dello Strato: {testo}"
+        );
+    }
 }
 
 #[test]
@@ -1241,8 +1280,9 @@ fn l_ora_rifiuta_un_raggio_di_forma_diversa() {
 fn anisotropo_senza_matrici_si_ferma() {
     let piano = piano_aperto(5);
     assert!(piano.cielo.matrici.is_none());
-    assert!(
-        PassoDelloScenario::nuovo(piano.ingressi(true)).is_err(),
+    assert_eq!(
+        PassoDelloScenario::nuovo(piano.ingressi(true)).err(),
+        Some(MotoreError::AnisotropoSenzaMatrici),
         "il cielo anisotropo è partito senza le matrici d'ombra"
     );
 }
