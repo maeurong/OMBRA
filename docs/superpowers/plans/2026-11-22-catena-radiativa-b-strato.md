@@ -12,7 +12,7 @@
 
 **Dipende dal piano A.** Solo i task 1 e 2 partono prima che A sia unito: il task 3 consuma `motore::{WeatherScalars, ProprietaDelSuolo}` (A, task 4) e l'assenza di `psi` (A, task 3); il task 4 `compute_wall_aspect_pure` (A, task 2) e `motore::Muri`; il task 5 `motore::PassataDelCielo`; il task 6 `motore::StatoTermico`.
 
-**Fonti da aprire:** `docs/ricerca/04-strato-python-monte.md` (ticket [#54](https://github.com/maeurong/OMBRA/issues/54), la tabella «parte per parte»), `docs/ricerca/02-sole-meta-passo.md:27`, `docs/ricerca/04-stato-termico.md:47`, `:102`, `:257`, `docs/ricerca/01-passo-fuso.md:155`, `docs/ricerca/03-chiome-riunite.md:104`. Lato monte, al pin: `pysrc/solweig/physics/sun_position.py:8`, `clearnessindex_2013b.py:11`, `diffusefraction.py:6`, `wallalgorithms.py:10`, `models/weather.py:165-251` e `:491-495`, `computation.py:337-385` e `:705-727`, `components/svf_resolution.py:96-100`, `models/precomputed.py:61-70`, `models/surface.py:1163` e `:1959-1966`, `models/location.py:65` e `:221`, `io_epw.py:370-378`, `timeseries.py:138-143` e `:463-469`.
+**Fonti da aprire:** `docs/ricerca/06-strato-python-monte.md` (ticket [#54](https://github.com/maeurong/OMBRA/issues/54), la tabella «parte per parte»), `docs/ricerca/02-sole-meta-passo.md:27`, `docs/ricerca/04-stato-termico.md:47`, `:102`, `:257`, `docs/ricerca/01-passo-fuso.md:155`, `docs/ricerca/03-chiome-riunite.md:104`. Lato monte, al pin: `pysrc/solweig/physics/sun_position.py:8`, `clearnessindex_2013b.py:11`, `diffusefraction.py:6`, `wallalgorithms.py:10`, `models/weather.py:165-251` e `:491-495`, `computation.py:337-385` e `:705-727`, `components/svf_resolution.py:96-100`, `models/precomputed.py:61-70`, `models/surface.py:1163` e `:1959-1966`, `models/location.py:65` e `:221`, `io_epw.py:370-378`, `timeseries.py:138-143` e `:463-469`.
 
 **Assunzioni dichiarate dal piano**, senza scelta di prodotto in gioco:
 - l'anno del sole è quello di `Periodo.inizio`, come la scrittura delle Ore (#63); il generatore passa alla wheel lo stesso anno, così la parità regge;
@@ -321,7 +321,7 @@ Lo stato iniziale di monte per un Periodo orario. Lo stato dopo il passo non ha 
 
 - [ ] **Step 2: Scrivi i test che falliscono**
 
-- `lo_stato_iniziale_coincide_con_monte`: tutti i campi uguali al record (`docs/ricerca/04-strato-python-monte.md`: `solweig` dà `timestep_dec` 1/24, `umep-solweig` 0; si porta `solweig`);
+- `lo_stato_iniziale_coincide_con_monte`: tutti i campi uguali al record (`docs/ricerca/06-strato-python-monte.md`: `solweig` dà `timestep_dec` 1/24, `umep-solweig` 0; si porta `solweig`);
 - `di_notte_firstdaytime_torna_a_uno`: `dopo_il_passo(s, -5.0)` → `firstdaytime == 1`, `timeadd == 0.0`, i raster invariati;
 - `di_giorno_firstdaytime_va_a_zero`: `dopo_il_passo(s, 30.0)` → `firstdaytime == 0`, `timeadd` e i raster invariati;
 - `sole_di_mezzanotte_non_azzera_mai`: 24 Ore con il sole sempre sopra zero → `firstdaytime` resta 0 dopo la prima Ora (`docs/ricerca/04-stato-termico.md` §7).

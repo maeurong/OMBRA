@@ -1,4 +1,4 @@
-# 04 — Dove vive lo strato Python da citare: `UMEP-dev/solweig` contro `UMEP-dev/umep-solweig`
+# 06 — Dove vive lo strato Python da citare: `UMEP-dev/solweig` contro `UMEP-dev/umep-solweig`
 
 Ticket: maeurong/OMBRA#54 (parte di #29, blocca #34). Dossier d'ingresso:
 `research/catena-radiativa.md:204-230` (§5, tabella dello strato Python da portare).

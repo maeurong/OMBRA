@@ -4,7 +4,7 @@
 
 Compagno di [`2026-11-22-catena-radiativa-b-strato.md`](2026-11-22-catena-radiativa-b-strato.md). Il piano dice **cosa** si costruisce; questo documento dice **chi** lo costruisce, **in che ordine**, **con quali skill**, **chi rivede**, e alla sezione 5 **dove il piano è sbagliato**. Non modifica il piano: dove la sezione 5 corregge uno step, la correzione vale sul testo del piano e il brief di dispatch la copia.
 
-Provenienza: scritto da `/Users/mario/GitHub/OMBRA`, branch `main`, HEAD `d89b78f`. Letti in sessione: il piano B, l'indice dei piani, il task 2-4 del piano A, la spec (righe 180-290, 436-500), `src/sole.rs`, `src/corsa.rs:295-560`, `src/motore.rs:19-41`, `:55-340`, `src/derivazione.rs:20-40`, `:110-135`, `src/meteo.rs:25-116`, `:437-464`, `:615-640`, `src/dominio.rs:182-194`, `Cargo.toml`, `.github/workflows/ci.yml:32-43`, `docs/ricerca/index.md`, le ricerche 01-04 nelle righe citate, e `docs/ricerca/04-strato-python-monte.md` dal branch non unito `origin/research/strato-python-monte` (`git show`). Monte letto in un clone al pin `41840b74cd7c003f88dbde0c30fff736cb51bd5d` (tag `v0.1.0b101`, verificato con `git log -1` e `git tag --points-at HEAD`). Nel testo, `S:` precede un percorso di quel clone.
+Provenienza: scritto da `/Users/mario/GitHub/OMBRA`, branch `main`, HEAD `d89b78f`. Letti in sessione: il piano B, l'indice dei piani, il task 2-4 del piano A, la spec (righe 180-290, 436-500), `src/sole.rs`, `src/corsa.rs:295-560`, `src/motore.rs:19-41`, `:55-340`, `src/derivazione.rs:20-40`, `:110-135`, `src/meteo.rs:25-116`, `:437-464`, `:615-640`, `src/dominio.rs:182-194`, `Cargo.toml`, `.github/workflows/ci.yml:32-43`, `docs/ricerca/index.md`, le ricerche 01-04 nelle righe citate, e `docs/ricerca/06-strato-python-monte.md`, che allora portava il prefisso `04-` e stava sul branch non unito `origin/research/strato-python-monte` (`git show`). La rinumerazione non ha spostato le righe. Monte letto in un clone al pin `41840b74cd7c003f88dbde0c30fff736cb51bd5d` (tag `v0.1.0b101`, verificato con `git log -1` e `git tag --points-at HEAD`). Nel testo, `S:` precede un percorso di quel clone.
 
 ---
 
@@ -92,7 +92,7 @@ Nessuno step è banale: skill-gate true ovunque. `norme-reviewer` non entra: nes
 
 ### B1a — Il generatore (`coder`)
 
-- **Riferimento**: `docs/ricerca/04-stato-termico.md:298` (la wheel `solweig==0.1.0b101` con cui sono state fatte le misure). La ricerca sullo strato, `04-strato-python-monte.md:444` (§5: eseguire monte da un agente è stato negato, e da qui viene l'HITL), sta sul branch non unito: vedi la decisione 5 della sezione 7.
+- **Riferimento**: `docs/ricerca/04-stato-termico.md:298` (la wheel `solweig==0.1.0b101` con cui sono state fatte le misure). La ricerca sullo strato, `docs/ricerca/06-strato-python-monte.md:444` (§5: eseguire monte da un agente è stato negato, e da qui viene l'HITL).
 - **Correzioni che il brief copia**: D14, D15, D16, D17, D21. Tutte e sei le parti in questo dispatch, con i casi elencati nei task 2-6 del piano e quelli aggiunti dalla sezione 5 (ora 24, quota diversa da zero, alba con DNI e DHI misurate, indice infinito, Muro sui due lati della fascia di bordo).
 - **Come il generatore chiama monte**, una funzione di monte per parte, mai una riscrittura delle sue righe dove la funzione esiste:
   - `sole`: `physics.sun_position.sun_position` sul dizionario di `Location.to_sun_position_dict()` (`S:pysrc/solweig/models/location.py:225-231`); `altmax` dal ciclo di `S:pysrc/solweig/timeseries.py:89-124`.
@@ -120,13 +120,13 @@ Nessuno step è banale: skill-gate true ovunque. `norme-reviewer` non entra: nes
 
 ### B3 — Scalari dell'Ora e suolo (`rust-engineer`)
 
-- **Riferimento**: `docs/ricerca/01-passo-fuso.md:155` (`direct_rad` è la normale, e da EPW passa così com'è), `docs/ricerca/04-stato-termico.md:120` (le memorie fra un'Ora e la successiva: l'indice di serenità portato), `docs/ricerca/04-stato-termico.md:322` (le tre strade per l'indice della prima notte; la spec, `:281-284`, ha scelto la prima). Dopo l'unione del branch di #54: `docs/ricerca/04-strato-python-monte.md:209` (§3.2, clearness index) e `:290` (§3.5, proprietà del suolo).
+- **Riferimento**: `docs/ricerca/01-passo-fuso.md:155` (`direct_rad` è la normale, e da EPW passa così com'è), `docs/ricerca/04-stato-termico.md:120` (le memorie fra un'Ora e la successiva: l'indice di serenità portato), `docs/ricerca/04-stato-termico.md:322` (le tre strade per l'indice della prima notte; la spec, `:281-284`, ha scelto la prima). `docs/ricerca/06-strato-python-monte.md:209` (§3.2, clearness index) e `:290` (§3.5, proprietà del suolo).
 - **Correzioni**: D3, D4, D5, D6, D7, D16, D17, D23. D3 e D4 aspettano la decisione di Mario (sezione 7, voci 1 e 2): il dispatch parte dopo.
 - **Completamento**: ogni campo di `WeatherScalars` tranne `psi` confrontato col record, compresi `sun_zenith`, `altmax` e `patch_option`; un caso per l'ora 24, uno per il 31/12 ora 24, uno per l'indice infinito.
 
 ### B4 — I Muri (`rust-engineer`)
 
-- **Riferimento**: dopo l'unione del branch di #54, `docs/ricerca/04-strato-python-monte.md:334` (§3.6, `findwalls`: soglia di 1 m e tipo `f32`). Finché il branch non è unito: `- nessun riferimento pertinente`.
+- **Riferimento**: `docs/ricerca/06-strato-python-monte.md:334` (§3.6, `findwalls`: soglia di 1 m e tipo `f32`).
 - **Correzioni**: D18, D19, D24.
 - **Completamento**: `il_muro_cade_dal_lato_del_record` è il primo test e passa; `lato_del_filtro_celle` vale 9, 5, 3, 3 a 1, 2, 4, 10 m, con la riga `S:rust/src/wall_aspect.rs:159-165` citata.
 
@@ -226,5 +226,5 @@ Chi rivede i tre piani insieme controlla questi contratti, perché B li usa senz
 2. **La pressione** (D4): leggerla dall'EPW; se manca, 1013,25 hPa come riempie monte (`weather.py:491-493`) e dichiarato nel Giornale, oppure fermare la Corsa come per le tre radiazioni?
 3. **L'anno del sole**: OMBRA usa l'anno del Periodo, monte l'anno scritto in ogni record EPW (`S:pysrc/solweig/io_epw.py:370`), che in un file tipo varia di mese in mese. Tenere l'anno del Periodo e dichiararlo?
 4. **Un valore di riferimento indipendente da monte per il sole** (D25): un test contro l'esempio pubblicato del rapporto NREL/TP-560-34302, con una tolleranza di 0,01° perché monte fissa ΔT = 0 e la rifrazione a 1010 hPa e 283 K (`sun_position.py:227`, `:1005-1006`). Il valore da prendere dal rapporto, non da questa pagina. Raccomando di sì.
-5. **Unire `research/strato-python-monte`** prima del dispatch, come chiede l'indice (`:21`): i brief di B3 e B4 citano righe di un file che oggi non c'è su `main`, e i subagenti non lo trovano nel loro albero.
+5. **Unire `research/strato-python-monte`** prima del dispatch, come chiede l'indice (`:21`): i brief di B3 e B4 citano righe di un file che oggi non c'è su `main`, e i subagenti non lo trovano nel loro albero. Fatto: è su `main` come `docs/ricerca/06-strato-python-monte.md`.
 6. **La tolleranza di `svfalfa` nella spec** (D13, spec `:446`): da 1e-9 su `f64` a ulp su `f32`, con la misura scritta accanto.
