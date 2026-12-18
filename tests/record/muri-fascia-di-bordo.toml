@@ -1,0 +1,10 @@
+pin = "41840b74cd7c003f88dbde0c30fff736cb51bd5d"
+wheel = "solweig==0.1.0b101"
+numpy = "2.5.5"
+comando = "python -I strumenti/record/genera.py muri"
+monte = ["pysrc/solweig/models/surface.py:1162-1165", "pysrc/solweig/physics/wallalgorithms.py:10", "pysrc/solweig/physics/wallalgorithms.py:61"]
+passo_m = 1.0
+soglia_m = 1.0
+strati = ["dsm", "costruite", "altezza", "orientamento"]
+forma = [4, 32, 32]
+sha256 = "9b051299193db7ade28f14cdf0afd3c009c53732efb0a0202991cead6a926abb"

@@ -1,0 +1,10 @@
+pin = "41840b74cd7c003f88dbde0c30fff736cb51bd5d"
+wheel = "solweig==0.1.0b101"
+numpy = "2.5.5"
+comando = "python -I strumenti/record/genera.py svfalfa"
+monte = ["pysrc/solweig/components/svf_resolution.py:22", "pysrc/solweig/components/svf_resolution.py:96-100", "pysrc/solweig/models/precomputed.py:29"]
+nota = "Directional svf fields equal svf, svf_veg* fields equal svf_veg."
+tipo_di_monte = "float32"
+strati = ["svf", "svf_veg", "svfalfa"]
+forma = [3, 11, 11]
+sha256 = "955c093563d2d39e6cbe6930c35dab92e3a96456ebac6c9557aa0372f2f9aa2d"
