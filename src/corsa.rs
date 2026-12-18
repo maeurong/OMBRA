@@ -11,7 +11,9 @@
 use crate::derivazione::{
     self, DerivazioneError, Raster, RasterDiScenario, Stagione, StratoDiChioma,
 };
-use crate::dominio::{FonteAltezza, Griglia, Periodo, Progetto, PuntoDiOsservazione, Scenario};
+use crate::dominio::{
+    FonteAltezza, Griglia, Periodo, Progetto, PuntoDiOsservazione, ScelteDiProgetto, Scenario,
+};
 use crate::giornale::{
     arrotonda, conta_provenienza, inviluppo, Giornale, GiornaleError, Impronta, Ingresso, Inviluppo,
 };
@@ -295,6 +297,7 @@ struct Parametri<'a> {
     griglia: &'a Griglia,
     scenario: &'a Scenario,
     periodo: &'a Periodo,
+    scelte: &'a ScelteDiProgetto,
 }
 
 // ---------------------------------------------------------------------------
@@ -661,6 +664,7 @@ pub fn esegui(
         griglia: &progetto.griglia,
         scenario,
         periodo,
+        scelte: &progetto.scelte,
     })
     .expect("Griglia, Scenario e Periodo si serializzano già in un Progetto");
     let impronta = Impronta::calcola(ingressi, versione_binario, &motore, &parametri);

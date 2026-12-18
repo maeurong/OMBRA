@@ -8,6 +8,7 @@
 //! added or removed upstream shows up at every caller.
 
 use crate::derivazione::{trasmissivita_lungo_il_raggio, ChiomeRiunite, Raster, StratoDiChioma};
+use crate::dominio::Postura;
 use crate::sole::PosizioneSolare;
 use ndarray::{Array2, Array3, Zip};
 use serde::Deserialize;
@@ -20,6 +21,29 @@ use solweig_vendorato::wall_aspect::compute_wall_aspect_pure;
 use std::sync::OnceLock;
 
 pub use solweig_vendorato::api::{HumanScalars, WeatherScalars};
+
+/// The person the Tmrt is computed for.
+///
+/// `height` is the centre of gravity of the Postura, not the stature
+/// (`pipeline_scalars.rs:103-105`). 1.1 m standing is UMEP's; the 0.75 m seated
+/// is the upstream constant `POSTURE_HEIGHT_SITTING`
+/// (`pysrc/solweig/constants.py:57`) and upstream cites no source for it.
+///
+/// `abs_k` 0.70 and `abs_l` 0.97 are the upstream defaults
+/// (`pysrc/solweig/models/config.py:289-290`). `abs_l` departs from UMEP-QGIS,
+/// whose parameter file carries 0.95 (`tests/tests_data/solweig_parameters.json:311`
+/// in umep-solweig@ff5bc5c): about 0.4 K of Tmrt at 40 °C.
+pub fn persona(postura: Postura) -> HumanScalars {
+    HumanScalars {
+        height: match postura {
+            Postura::InPiedi => 1.1,
+            Postura::Seduta => 0.75,
+        },
+        abs_k: 0.70,
+        abs_l: 0.97,
+        is_standing: postura == Postura::InPiedi,
+    }
+}
 
 /// Which copy of the kernel produced a result. The Giornale cites it.
 ///

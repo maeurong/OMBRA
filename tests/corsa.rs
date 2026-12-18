@@ -498,8 +498,8 @@ fn un_giornale_che_e_un_collegamento_e_rifiutato() {
 
 use ombra::corsa;
 use ombra::dominio::{
-    Albero, Data, Edificio, FonteAltezza, Griglia, Periodo, Progetto, Provenienza,
-    PuntoDiOsservazione, Rettangolo, Scenario,
+    Albero, Data, Edificio, FonteAltezza, Griglia, ModelloDiCielo, Periodo, Postura, Progetto,
+    Provenienza, PuntoDiOsservazione, Rettangolo, ScelteDiProgetto, Scenario,
 };
 
 /// A Progetto with one flat Scenario and a tower in the middle of it.
@@ -541,6 +541,7 @@ fn progetto_di_prova(lato: usize, periodi: Vec<Periodo>) -> Progetto {
             superfici: vec![],
         }],
         periodi,
+        scelte: ScelteDiProgetto::default(),
     }
 }
 
@@ -1408,4 +1409,71 @@ fn ogni_punto_di_osservazione_porta_il_suo_sky_view_factor() {
         "un sky view factor fuori da [0, 1]: {}",
         serie.sky_view_factor
     );
+}
+
+/// Same objects, same files, one choice apart: a different Corsa. Run through
+/// `esegui` with the same `ingressi` and not `esegui_progetto`, because the
+/// latter reads the manifesto as an input and would pass with no code at all.
+#[test]
+fn ogni_scelta_cambia_l_impronta() {
+    let base = progetto_di_prova(8, vec![periodo("estate", 7, 15, 2)]);
+    let varianti = [
+        (
+            "modello di cielo",
+            ScelteDiProgetto {
+                modello_di_cielo: ModelloDiCielo::Isotropo,
+                ..ScelteDiProgetto::default()
+            },
+        ),
+        (
+            "postura",
+            ScelteDiProgetto {
+                postura: Postura::Seduta,
+                ..ScelteDiProgetto::default()
+            },
+        ),
+        (
+            "soglia del muro",
+            ScelteDiProgetto {
+                soglia_del_muro_m: 2.5,
+                ..ScelteDiProgetto::default()
+            },
+        ),
+    ];
+    let senza_file = ombra::meteo::MeteoError::NonLeggibile {
+        percorso: "assente.epw".into(),
+        causa: "prova".into(),
+    };
+    let impronta_con = |nome: &str, scelte: ScelteDiProgetto| {
+        let progetto = Progetto {
+            scelte,
+            ..base.clone()
+        };
+        let raster = ombra::derivazione::deriva(
+            &progetto.griglia,
+            &progetto.scenari[0],
+            &progetto.periodi[0],
+        )
+        .unwrap();
+        corsa::esegui(
+            &tempdir_di_prova(nome),
+            &progetto,
+            &progetto.scenari[0],
+            &progetto.periodi[0],
+            &raster,
+            Err(&senza_file),
+            &[],
+            "prova",
+        )
+        .unwrap()
+        .impronta
+    };
+    let predefinita = impronta_con("scelte-base", ScelteDiProgetto::default());
+    for (nome, scelte) in varianti {
+        assert_ne!(
+            predefinita,
+            impronta_con("scelte-variante", scelte),
+            "la scelta «{nome}» non entra nell'Impronta"
+        );
+    }
 }

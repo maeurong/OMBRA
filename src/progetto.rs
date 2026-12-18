@@ -49,6 +49,8 @@ pub enum ProgettoError {
     /// Corsa would divide the hours in the sun by it, fill every raster with
     /// NaN, and conclude «riuscita» over a field with nothing in it.
     OreZero(String),
+    /// A wall threshold under half a metre, or one that is not a number.
+    SogliaDelMuro(f64),
 }
 
 impl fmt::Display for ProgettoError {
@@ -89,6 +91,12 @@ impl fmt::Display for ProgettoError {
                 "il periodo «{nome}» dura zero ore: porta «ore» a un numero maggiore di zero \
                  in periodi/{nome}.toml"
             ),
+            Self::SogliaDelMuro(soglia) => write!(
+                f,
+                "la soglia del muro di {soglia} m non è valida: dev'essere un numero di almeno \
+                 0,5 m. Sotto 0,5 m l'orientamento del muro resta a nord \
+                 (solweig@41840b7 rust/src/wall_aspect.rs:156)"
+            ),
         }
     }
 }
@@ -103,6 +111,9 @@ struct Manifesto {
     periodi: Vec<String>,
     griglia: Griglia,
     punti: Vec<PuntoDiOsservazione>,
+    /// Absent from a manifest written before the choices existed.
+    #[serde(default)]
+    scelte: ScelteDiProgetto,
 }
 
 /// Device names Windows resolves whatever the extension, so `CON.toml` is not a
@@ -167,6 +178,12 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
             "il passo di {} m non è una lunghezza: dev'essere finito e maggiore di zero",
             p.griglia.passo_m
         )));
+    }
+    // The Motore binarizes walls at 0.5 (`wall_aspect.rs:156`): under it the
+    // orientation stays north. `nan` and `inf` parse from TOML, so the test is
+    // on the number and not only on its sign.
+    if !(p.scelte.soglia_del_muro_m.is_finite() && p.scelte.soglia_del_muro_m >= 0.5) {
+        return Err(ProgettoError::SogliaDelMuro(p.scelte.soglia_del_muro_m));
     }
     let celle = p.griglia.celle().ok_or_else(|| {
         ProgettoError::Griglia(format!(
@@ -314,6 +331,7 @@ pub fn scrivi(dir: impl AsRef<Path>, p: &Progetto) -> Result<(), ProgettoError> 
         periodi: p.periodi.iter().map(|x| x.nome.clone()).collect(),
         griglia: p.griglia.clone(),
         punti: p.punti.clone(),
+        scelte: p.scelte,
     };
     scrivi_toml(&dir.join("progetto.toml"), &manifesto)
 }
@@ -337,6 +355,7 @@ pub fn leggi(dir: impl AsRef<Path>) -> Result<Progetto, ProgettoError> {
         punti: manifesto.punti,
         scenari,
         periodi,
+        scelte: manifesto.scelte,
     };
     valida(&p)?;
     Ok(p)

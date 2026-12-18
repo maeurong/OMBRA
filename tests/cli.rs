@@ -151,6 +151,7 @@ fn scrivi_progetto(dir: &Path) {
                 giorno: 15,
             },
         }],
+        scelte: ScelteDiProgetto::default(),
     };
     ombra::progetto::scrivi(dir, &progetto).unwrap();
 }

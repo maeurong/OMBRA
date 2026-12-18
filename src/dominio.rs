@@ -234,6 +234,48 @@ pub struct Periodo {
     pub inizio: Data,
 }
 
+/// How the sky radiates onto the person and the surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ModelloDiCielo {
+    #[default]
+    Anisotropo,
+    Isotropo,
+}
+
+/// The Postura of the person the Tmrt is computed for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Postura {
+    #[default]
+    #[serde(rename = "in piedi")]
+    InPiedi,
+    #[serde(rename = "seduta")]
+    Seduta,
+}
+
+/// The three modelling choices a Progetto takes, each with a default, each part
+/// of the Impronta of a Corsa.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScelteDiProgetto {
+    pub modello_di_cielo: ModelloDiCielo,
+    pub postura: Postura,
+    /// The smallest step between two adjacent cells that forms a Muro.
+    pub soglia_del_muro_m: f64,
+}
+
+// By hand: a derived Default would give a threshold of 0.0, which `valida`
+// refuses, and every Progetto written without these choices would stop reading.
+impl Default for ScelteDiProgetto {
+    fn default() -> Self {
+        Self {
+            modello_di_cielo: ModelloDiCielo::default(),
+            postura: Postura::default(),
+            soglia_del_muro_m: 1.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Progetto {
     pub nome: String,
@@ -241,4 +283,5 @@ pub struct Progetto {
     pub punti: Vec<PuntoDiOsservazione>,
     pub scenari: Vec<Scenario>,
     pub periodi: Vec<Periodo>,
+    pub scelte: ScelteDiProgetto,
 }

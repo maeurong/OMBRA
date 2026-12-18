@@ -11,7 +11,7 @@ use ombra::derivazione::{
     trasmissivita_lungo_il_raggio, trasmissivita_verso_il_cielo, ChiomeRiunite, Raster, Stagione,
     StratoDiChioma, TRASMISSIVITA_CON_FOGLIE, TRASMISSIVITA_SENZA_FOGLIE,
 };
-use ombra::dominio::Data;
+use ombra::dominio::{Data, Postura};
 use ombra::motore::{
     self, muri, ombre, ombre_per_strato, sky_view_factor, versione, HumanScalars,
     IngressiDelloScenario, Muri, PassataDelCielo, PassoDelloScenario, ProprietaDelSuolo,
@@ -1812,4 +1812,18 @@ fn una_griglia_non_quadrata_non_scambia_righe_e_colonne() {
     assert_eq!(m.altezza, atteso);
     assert_eq!(n.edifici_sul_bordo, 3);
     assert_eq!(n.celle_muro, 7);
+}
+
+#[test]
+fn la_persona_in_piedi_e_seduta() {
+    let in_piedi = motore::persona(Postura::InPiedi);
+    let seduta = motore::persona(Postura::Seduta);
+    assert_eq!(in_piedi.height, 1.1);
+    assert_eq!(seduta.height, 0.75);
+    assert!(in_piedi.is_standing);
+    assert!(!seduta.is_standing);
+    for p in [&in_piedi, &seduta] {
+        assert_eq!(p.abs_k, 0.70);
+        assert_eq!(p.abs_l, 0.97);
+    }
 }

@@ -74,6 +74,7 @@ fn progetto_di_prova() -> Progetto {
             ore: 48,
             direzione_vento_gradi: Some(45.0),
         }],
+        scelte: ScelteDiProgetto::default(),
     }
 }
 
@@ -624,4 +625,97 @@ fn a_period_of_zero_hours_is_rejected_and_names_the_file_to_correct() {
         !dir.join("progetto.toml").exists(),
         "un Periodo rifiutato non lascia un manifesto su disco"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Le tre scelte del Progetto
+// ---------------------------------------------------------------------------
+
+/// Riscrive `progetto.toml` dopo che `f` ha messo mano alla tabella: il modo di
+/// produrre un manifesto scritto da un'altra versione, o a mano.
+fn ritocca_il_manifesto(dir: &std::path::Path, f: impl FnOnce(&mut toml::Table)) {
+    let file = dir.join("progetto.toml");
+    let mut tabella: toml::Table = std::fs::read_to_string(&file).unwrap().parse().unwrap();
+    f(&mut tabella);
+    std::fs::write(&file, toml::to_string(&tabella).unwrap()).unwrap();
+}
+
+#[test]
+fn un_manifesto_senza_scelte_prende_i_predefiniti() {
+    let dir = tempdir_di_prova("senza-scelte");
+    progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+    // Un manifesto della 0.3.0 non conosce la chiave.
+    ritocca_il_manifesto(&dir, |t| {
+        t.remove("scelte").expect("scrivi scrive la sezione scelte");
+    });
+    let letto = progetto::leggi(&dir).expect("rilettura");
+    assert_eq!(letto.scelte.modello_di_cielo, ModelloDiCielo::Anisotropo);
+    assert_eq!(letto.scelte.postura, Postura::InPiedi);
+    assert_eq!(letto.scelte.soglia_del_muro_m, 1.0);
+}
+
+#[test]
+fn le_scelte_fanno_andata_e_ritorno() {
+    let dir = tempdir_di_prova("scelte-andata-ritorno");
+    let atteso = Progetto {
+        scelte: ScelteDiProgetto {
+            modello_di_cielo: ModelloDiCielo::Isotropo,
+            postura: Postura::Seduta,
+            soglia_del_muro_m: 2.5,
+        },
+        ..progetto_di_prova()
+    };
+    progetto::scrivi(&dir, &atteso).unwrap();
+    let testo = std::fs::read_to_string(dir.join("progetto.toml")).unwrap();
+    assert!(testo.contains("postura = \"seduta\""), "{testo}");
+    assert_eq!(progetto::leggi(&dir).unwrap(), atteso);
+}
+
+#[test]
+fn una_soglia_sotto_mezzo_metro_si_rifiuta() {
+    for soglia in [0.49, -1.0, f64::NAN, f64::INFINITY] {
+        let dir = tempdir_di_prova("soglia-rifiutata");
+        let cattivo = Progetto {
+            scelte: ScelteDiProgetto {
+                soglia_del_muro_m: soglia,
+                ..ScelteDiProgetto::default()
+            },
+            ..progetto_di_prova()
+        };
+        let err = progetto::scrivi(&dir, &cattivo).unwrap_err();
+        assert!(
+            matches!(err, progetto::ProgettoError::SogliaDelMuro(_)),
+            "scrivi, {soglia}: {err:?}"
+        );
+
+        // Lo stesso valore in un manifesto scritto a mano.
+        progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+        ritocca_il_manifesto(&dir, |t| {
+            t["scelte"]["soglia_del_muro_m"] = toml::Value::Float(soglia);
+        });
+        let err = progetto::leggi(&dir).unwrap_err();
+        assert!(
+            matches!(err, progetto::ProgettoError::SogliaDelMuro(_)),
+            "leggi, {soglia}: {err:?}"
+        );
+    }
+    let dir = tempdir_di_prova("soglia-al-limite");
+    let al_limite = Progetto {
+        scelte: ScelteDiProgetto {
+            soglia_del_muro_m: 0.5,
+            ..ScelteDiProgetto::default()
+        },
+        ..progetto_di_prova()
+    };
+    progetto::scrivi(&dir, &al_limite).expect("0.5 passa");
+}
+
+#[test]
+fn il_messaggio_della_soglia_cita_monte_e_dice_cosa_succede_sotto_mezzo_metro() {
+    let messaggio = progetto::ProgettoError::SogliaDelMuro(0.3).to_string();
+    assert!(
+        messaggio.contains("solweig@41840b7 rust/src/wall_aspect.rs:156"),
+        "{messaggio}"
+    );
+    assert!(messaggio.contains("nord"), "{messaggio}");
 }
