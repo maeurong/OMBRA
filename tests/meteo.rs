@@ -1010,6 +1010,44 @@ fn il_file_di_perugia_si_legge_intero() {
 }
 
 #[test]
+#[ignore = "attende i file di genera.py meteo-48-ore (HITL)"]
+fn i_meteo_sintetici_si_leggono() {
+    for (nome, inizio) in [("estate", data(7, 15)), ("inverno", data(1, 15))] {
+        let percorso = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("casi")
+            .join("bastia")
+            .join(format!("meteo-48-ore-{nome}.epw"));
+        let f = Epw::leggi(&percorso).unwrap();
+        assert_eq!(f.ore_totali(), 48, "{nome}");
+        assert_eq!(
+            (f.fuso_ore, f.stazione.as_str()),
+            (1.0, "Perugia"),
+            "{nome}"
+        );
+        let ore = f.ore_dal(inizio, 48).unwrap();
+        assert_eq!(ore.len(), 48, "{nome}");
+        for (k, v) in ore.iter().enumerate() {
+            assert_eq!(v.ora as usize, k % 24 + 1, "{nome}, record {k}");
+            assert!(
+                [
+                    v.temperatura_c,
+                    v.umidita_relativa,
+                    v.globale_orizzontale_wm2,
+                    v.diretta_normale_wm2,
+                    v.diffusa_orizzontale_wm2,
+                    v.vento_ms,
+                    v.direzione_vento_gradi,
+                    v.pressione_hpa,
+                ]
+                .iter()
+                .all(Option::is_some),
+                "{nome}, record {k}: un valore manca"
+            );
+        }
+    }
+}
+
+#[test]
 fn la_pressione_si_legge_dall_epw() {
     // The file writes Pa, the Motore wants hPa: upstream divides by 100
     // (solweig@41840b7 pysrc/solweig/models/weather.py:491-493). 999999 is the

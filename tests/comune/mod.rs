@@ -13,12 +13,29 @@
 use std::path::PathBuf;
 
 use ndarray::{ArrayD, IxDyn};
+use ombra::dominio::Progetto;
 
 /// Folder holding the records.
 pub fn cartella() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("record")
+}
+
+/// The reference case read from `casi/bastia/progetto` (`ombra::progetto::leggi`,
+/// src/progetto.rs:339), with the `meteo` of its two Periodi swapped for the
+/// synthetic files of `strumenti/record/genera.py meteo-48-ore`: the real file
+/// is not in the repository, so a Corsa in CI runs on these.
+pub fn caso_con_meteo_sintetico() -> Progetto {
+    let radice = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("casi")
+        .join("bastia");
+    let mut progetto = ombra::progetto::leggi(radice.join("progetto"))
+        .unwrap_or_else(|e| panic!("il caso di Bastia non si legge: {e}"));
+    for periodo in &mut progetto.periodi {
+        periodo.meteo = radice.join(format!("meteo-48-ore-{}.epw", periodo.nome));
+    }
+    progetto
 }
 
 fn leggi_toml(nome: &str) -> toml::Table {

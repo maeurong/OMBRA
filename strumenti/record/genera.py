@@ -554,7 +554,108 @@ def stato():
     )
 
 
-PARTI = {"sole": sole, "scalari": scalari, "suolo": suolo, "muri": muri, "svfalfa": svfalfa, "stato": stato}
+# --- meteo-48-ore ----------------------------------------------------------
+
+# The two synthetic weather files of the reference case, written to casi/bastia/
+# and not to tests/record/: the Corsa tests (plan C, tasks 3-6, 7d) run on them
+# in CI, where the real file (materiale università/, not redistributable) is
+# missing. Each is 48 EPW hours from hour 1 of the first day, as its Periodo asks
+# (casi/bastia/progetto/periodi/estate.toml and inverno.toml).
+#
+# estate, 15 and 16 July 2021 (hours 1-24 of each day):
+#   - the 15th is clear all day except the evening, SERENO with COPERTO_LA_SERA
+#     over hours 16-20: global well under what the clear sky gives, mostly
+#     diffuse, so the clearness index of those hours is under 0.95;
+#   - hours 21-24 of the 15th and 1-4 of the 16th carry global 0: the clearness
+#     index of the covered evening has to be carried across midnight by the
+#     Corsa (docs/ricerca/04-stato-termico.md:151), and nothing in the file
+#     tells it otherwise;
+#   - hour 5 (the dawn) has the sun below the horizon at its centre, 4:30 local
+#     standard time, with global above zero: SERENO[5] = (12, 30, 10). Hour 20 is
+#     the last with global above zero. `scalari` checks both against the wheel
+#     (see the comment at SERENO), and the sun below the horizon at the centre
+#     of hour 5 is the case ADR 0005 is about;
+#   - the 16th is clear all day, the day a Corsa B starts from.
+# inverno, 15 and 16 January 2021: the 15th clear, the 16th overcast (global
+# mostly diffuse, direct normal 0 from hour 11 on, clearness under 0.95).
+# Daylight is hours 9-17: sunrise at Bastia is about 7:40 local standard time,
+# so the centre of hour 8 (7:30) is dark and global is 0 there, and the centre
+# of hour 17 (16:30) is a little above the horizon. `meteo_48_ore` checks that
+# against the wheel and stops if hours with global above zero are not daylit.
+#
+# Every value is a hand estimate of a clear or overcast day, not a measurement
+# and not the Perugia file: the header is the station's
+# (casi/bastia/valori-di-riferimento.toml:25), the hours are ours. Wind is a
+# constant 2.0 m/s, so no hour of the file lacks a value.
+SERENO_INVERNO = {
+    9: (100, 450, 35), 10: (220, 650, 50), 11: (320, 740, 55), 12: (390, 780, 58),
+    13: (400, 790, 58), 14: (350, 760, 55), 15: (265, 700, 50), 16: (150, 560, 40),
+    17: (25, 200, 15),
+}
+COPERTO_INVERNO = {
+    9: (20, 0, 20), 10: (40, 0, 40), 11: (60, 0, 60), 12: (75, 0, 75), 13: (80, 0, 80),
+    14: (70, 0, 70), 15: (50, 0, 50), 16: (30, 0, 30), 17: (5, 0, 5),
+}
+INTESTAZIONE_EPW = [
+    "LOCATION,Perugia,-,ITA,IGDG,161810,43.08,12.50,1.0,213.0",
+    "DESIGN CONDITIONS,0",
+    "TYPICAL/EXTREME PERIODS,0",
+    "GROUND TEMPERATURES,0",
+    "HOLIDAYS/DAYLIGHT SAVINGS,No,0,0,0",
+    "COMMENTS 1,Sintetico: generato da strumenti/record/genera.py meteo-48-ore. Non e' il file di Perugia.",
+    "COMMENTS 2,Intestazione della stazione di valori-di-riferimento.toml; le ore sono stime a mano.",
+    "DATA PERIODS,1,1,Data,Sunday, 1/1,12/31",
+]
+
+
+def ore_inverno():
+    """48 hours from the Periodo inverno (casi/bastia/progetto/periodi/inverno.toml): the 15th clear, the 16th overcast."""
+    ore = []
+    for giorno, tabella, media, umidita in ((15, SERENO_INVERNO, 5.0, 75), (16, COPERTO_INVERNO, 4.0, 90)):
+        for ora in range(1, 25):
+            ghi, dni, dhi = tabella.get(ora, (0, 0, 0))
+            fase = math.cos(2 * math.pi * (ora - 15) / 24)
+            ore.append(ora_epw(2021, 1, giorno, ora, round(media + 4 * fase, 1), min(100, round(umidita - 15 * fase)), ghi, dni, dhi, 98600))
+    return ore
+
+
+def riga_epw(r, vento_ms, direzione_gradi):
+    """One EPW data line: the columns `meteo::Epw` reads (src/meteo.rs:568-591) where the format puts them, the rest declared missing."""
+    return (
+        f"{r['anno']},{r['mese']},{r['giorno']},{r['ora']},0,?9?9,{r['temperatura_c']},99.9,"
+        f"{r['umidita_relativa']:g},{r['pressione_pa']:g},9999,9999,9999,"
+        f"{r['globale_orizzontale_wm2']:g},{r['diretta_normale_wm2']:g},{r['diffusa_orizzontale_wm2']:g},"
+        f"999900,999900,999900,9999,{direzione_gradi:g},{vento_ms:g},"
+        "99,99,9999,99999,9,999999999,999,0.999,999,99,999,99,99"
+    )
+
+
+def meteo_48_ore():
+    from solweig.models.location import Location
+    from solweig.physics import sun_position as sp
+
+    # the representative point of sole(), :127-129; the sun of EPW hour h is taken at its centre, h - 0:30
+    luogo = Location(43.07, 12.55, 213.0, 1.0)
+    for ora in range(1, 25):
+        t = {"year": 2021, "month": 1, "day": 15, "hour": ora - 1, "min": 30, "sec": 0, "UTC": luogo.utc_offset}
+        altezza = 90.0 - scalare(sp.sun_position(t, luogo.to_sun_position_dict())["zenith"])
+        for nome, tabella in (("SERENO_INVERNO", SERENO_INVERNO), ("COPERTO_INVERNO", COPERTO_INVERNO)):
+            verifica(
+                (ora in tabella) == (altezza > 0),
+                f"{nome}: hour {ora} has the sun at {altezza:.2f} degrees at its centre, the table disagrees on global above zero",
+            )
+
+    destinazione = RADICE / "casi" / "bastia"
+    for nome, ore, direzione in (("estate", ore_estate(), 45.0), ("inverno", ore_inverno(), 180.0)):
+        verifica(len(ore) == 48, f"{nome}: {len(ore)} hours, 48 expected")
+        testo = "\n".join([*INTESTAZIONE_EPW, *(riga_epw(r, 2.0, direzione) for r in ore)]) + "\n"
+        (destinazione / f"meteo-48-ore-{nome}.epw").write_text(testo, encoding="utf-8", newline="\n")
+
+
+PARTI = {
+    "sole": sole, "scalari": scalari, "suolo": suolo, "muri": muri, "svfalfa": svfalfa, "stato": stato,
+    "meteo-48-ore": meteo_48_ore,
+}
 
 
 def main():
