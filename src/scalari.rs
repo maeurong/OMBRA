@@ -82,7 +82,7 @@ fn sun_distance(jday: u32) -> f64 {
 
 /// Sunrise, in decimal hours.
 // solweig@41840b7 pysrc/solweig/physics/daylen.py:6-35. U:src/umep_solweig/functions/
-// SOLWEIGpython/daylen.py:4-23 is the same expressions.
+// SOLWEIGpython/daylen.py:4-22 is the same expressions.
 fn daylen_snup(doy: u32, latitudine: f64) -> f64 {
     let rad = PI / 180.0;
     let dec = -23.45 * (2.0 * PI * (f64::from(doy) + 10.0) / 365.0).cos();
@@ -256,7 +256,7 @@ fn e_giorno(altitudine: f64, globale: f64) -> bool {
 /// night with no memory of the evening before, and the Corsa that comes after
 /// it would not agree with one that covers both. The search runs back through
 /// the file, and round the circle only if the file is a whole year
-/// ([`Epw::ore_prima_di`]). Without such a record the value is 1.0 and `da` is
+/// (`Epw::ore_prima_di`). Without such a record the value is 1.0 and `da` is
 /// `None`; the Giornale will say so (plan C, not written yet).
 ///
 /// A record the file leaves without a value the index needs (air temperature,
@@ -421,9 +421,9 @@ pub fn valori_in_f64(
 /// carry it.
 ///
 /// `dectime` takes the minute as 0, because the Ora is labelled on the hour.
-/// Upstream adds `minute / 60` (`computation.py:341`): a file whose minute field
-/// is 60 would give another `dectime` there, since the reader takes the hour from
-/// the hour field and ignores the minute.
+/// Upstream adds `minute / 60` (`computation.py:341`); its reader raises on
+/// minute 60 and skips the record (`io_epw.py:374-380`, `:408`), while ours
+/// accepts 0 and 60 and takes the hour from the hour field.
 ///
 /// `None` when `inizio` is not a date or `record` is not the record of `ora`.
 pub fn scalari_dell_ora(
