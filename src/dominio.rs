@@ -243,7 +243,7 @@ pub enum ModelloDiCielo {
     Isotropo,
 }
 
-/// The Postura of the person the Tmrt is computed for.
+/// The Postura of the person the Tmrt will be computed for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Postura {
     #[default]
@@ -254,13 +254,18 @@ pub enum Postura {
 }
 
 /// The three modelling choices a Progetto takes, each with a default, each part
-/// of the Impronta of a Corsa.
+/// of the Impronta of a Corsa. The Corsa will read them (plan C, task 5a); until
+/// then they are stored and hashed, not yet applied.
+///
+/// A misspelled key is an error and not a silent default: the Corsa would run
+/// with the default and the Impronta would record it as the choice.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ScelteDiProgetto {
     pub modello_di_cielo: ModelloDiCielo,
     pub postura: Postura,
-    /// The smallest step between two adjacent cells that forms a Muro.
+    /// The smallest step between two adjacent cells that will form a Muro.
+    /// `motore::muri` still uses its own constant; the Corsa will pass this one.
     pub soglia_del_muro_m: f64,
 }
 

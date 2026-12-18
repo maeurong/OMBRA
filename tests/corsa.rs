@@ -1440,10 +1440,10 @@ fn ogni_scelta_cambia_l_impronta() {
             },
         ),
     ];
-    let senza_file = ombra::meteo::MeteoError::NonLeggibile {
-        percorso: "assente.epw".into(),
-        causa: "prova".into(),
-    };
+    // A real weather file: the Corsa must succeed, so the Impronta is compared
+    // between Corse that ran and not between Corse that stopped.
+    let dir_meteo = tempdir_di_prova("scelte-meteo");
+    let epw = ombra::meteo::Epw::leggi(&scrivi_epw(&dir_meteo, 1.0)).unwrap();
     let impronta_con = |nome: &str, scelte: ScelteDiProgetto| {
         let progetto = Progetto {
             scelte,
@@ -1455,18 +1455,19 @@ fn ogni_scelta_cambia_l_impronta() {
             &progetto.periodi[0],
         )
         .unwrap();
-        corsa::esegui(
+        let esito = corsa::esegui(
             &tempdir_di_prova(nome),
             &progetto,
             &progetto.scenari[0],
             &progetto.periodi[0],
             &raster,
-            Err(&senza_file),
+            Ok(&epw),
             &[],
             "prova",
         )
-        .unwrap()
-        .impronta
+        .unwrap();
+        assert_eq!(esito.errore, None, "la Corsa di prova deve riuscire");
+        esito.impronta
     };
     let predefinita = impronta_con("scelte-base", ScelteDiProgetto::default());
     for (nome, scelte) in varianti {

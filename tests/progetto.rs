@@ -719,3 +719,19 @@ fn il_messaggio_della_soglia_cita_monte_e_dice_cosa_succede_sotto_mezzo_metro() 
     );
     assert!(messaggio.contains("nord"), "{messaggio}");
 }
+
+#[test]
+fn una_chiave_sbagliata_nelle_scelte_si_rifiuta_invece_di_prendere_il_predefinito() {
+    let dir = tempdir_di_prova("scelte-chiave-sbagliata");
+    progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+    ritocca_il_manifesto(&dir, |t| {
+        let scelte = t["scelte"].as_table_mut().unwrap();
+        scelte.remove("modello_di_cielo");
+        scelte.insert("modelo_di_cielo".into(), "isotropo".into());
+    });
+    let err = progetto::leggi(&dir).unwrap_err();
+    assert!(
+        matches!(err, progetto::ProgettoError::Sintassi { .. }),
+        "{err:?}"
+    );
+}
