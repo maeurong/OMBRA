@@ -36,8 +36,8 @@ pub fn leggi_casi(nome: &str) -> toml::Table {
     leggi_toml(nome)
 }
 
-/// A raster record: `<nome>.toml` with `forma`, and `<nome>.f32` beside it,
-/// little-endian `f32` in row order.
+/// A raster record: `<nome>.toml` with `forma` and `sha256`, and `<nome>.f32` beside it,
+/// little-endian `f32` in row order; the bytes are checked against `sha256`.
 pub fn leggi_campo(nome: &str) -> (toml::Table, ArrayD<f32>) {
     let intestazione = leggi_toml(nome);
     let forma: Vec<usize> = intestazione
@@ -57,6 +57,15 @@ pub fn leggi_campo(nome: &str) -> (toml::Table, ArrayD<f32>) {
     let percorso = cartella().join(format!("{nome}.f32"));
     let byte = std::fs::read(&percorso)
         .unwrap_or_else(|e| panic!("record {} illeggibile: {e}", percorso.display()));
+    let dichiarato = intestazione
+        .get("sha256")
+        .and_then(toml::Value::as_str)
+        .unwrap_or_else(|| panic!("record {nome}: manca `sha256`"));
+    assert_eq!(
+        ombra::giornale::somma_di_controllo(&byte),
+        dichiarato,
+        "record {nome}: il .f32 non e' quello generato"
+    );
     let celle: usize = forma.iter().product();
     assert_eq!(
         byte.len(),
