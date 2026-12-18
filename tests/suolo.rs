@@ -8,7 +8,9 @@ use ndarray::{arr2, Array2};
 use ombra::derivazione::{
     CLASSE_ACQUA, CLASSE_ERBA, CLASSE_NESSUNA, CLASSE_PAVIMENTATO, CLASSE_TERRENO_NUDO,
 };
-use ombra::suolo::{classe_di_monte, proprieta_del_suolo, ClasseDiMonte, SOTTO_EDIFICIO};
+use ombra::suolo::{
+    classe_di_monte, proprieta_del_suolo, ClasseDiMonte, RIEMPIMENTO, SOTTO_EDIFICIO,
+};
 
 fn numero(caso: &toml::Table, chiave: &str) -> f64 {
     match caso.get(chiave) {
@@ -65,7 +67,10 @@ fn i_valori_del_suolo_coincidono_con_monte() {
             numero(c, "tmaxlst"),
             "tmaxlst {codice}"
         );
-        assert!(n.riga.starts_with("pysrc/solweig/models/surface.py:"));
+        // The line cited is the line of the class, as the table of upstream
+        // numbers its rows: class 0 at 1959, class 7 at 1966.
+        let riga = format!("pysrc/solweig/models/surface.py:{}", 1959 + codice);
+        assert_eq!(n.riga, riga, "riga di monte della classe {codice}");
     }
 }
 
@@ -85,19 +90,35 @@ fn un_valore_fuori_dalla_tabella_prende_i_valori_di_riempimento_di_monte() {
 }
 
 #[test]
+fn le_celle_senza_classe_si_contano_sotto_riempimento() {
+    let classi = arr2(&[[CLASSE_ERBA, 9, 255]]);
+    let (suolo, conteggio) = proprieta_del_suolo(&classi, &Array2::zeros((1, 3)));
+    assert_eq!(conteggio.per_classe.get(RIEMPIMENTO), Some(&2));
+    assert_eq!(conteggio.per_classe.get("5"), Some(&1));
+    assert_eq!(conteggio.per_classe.len(), 2);
+    assert_eq!(suolo.albedo[[0, 1]], 0.15);
+    assert_eq!(suolo.albedo[[0, 2]], 0.15);
+}
+
+#[test]
 fn sotto_un_edificio_vale_la_classe_due() {
-    let classi = arr2(&[[CLASSE_ERBA, CLASSE_ERBA], [CLASSE_ACQUA, CLASSE_NESSUNA]]);
-    let costruite = arr2(&[[12.0f32, 0.0], [0.0, 0.0]]);
+    // Two rows, three columns, and the built cell off the diagonal: a transposed
+    // read would take the wrong cell, or fall off the grid.
+    let classi = arr2(&[
+        [CLASSE_ACQUA, CLASSE_ERBA, CLASSE_NESSUNA],
+        [CLASSE_ACQUA, CLASSE_ERBA, CLASSE_TERRENO_NUDO],
+    ]);
+    let costruite = arr2(&[[0.0f32, 0.0, 0.0], [0.0, 0.1, 0.0]]);
     let (suolo, conteggio) = proprieta_del_suolo(&classi, &costruite);
-    assert_eq!(suolo.albedo[[0, 0]], SOTTO_EDIFICIO.albedo);
-    assert_eq!(suolo.emissivita[[0, 0]], SOTTO_EDIFICIO.emissivita);
-    assert_eq!(suolo.tgk[[0, 0]], SOTTO_EDIFICIO.tgk);
-    assert_eq!(suolo.tstart[[0, 0]], SOTTO_EDIFICIO.tstart);
-    assert_eq!(suolo.tmaxlst[[0, 0]], SOTTO_EDIFICIO.tmaxlst);
-    // The same class one cell over, not built: grass, class 5.
+    assert_eq!(suolo.albedo[[1, 1]], SOTTO_EDIFICIO.albedo);
+    assert_eq!(suolo.emissivita[[1, 1]], SOTTO_EDIFICIO.emissivita);
+    assert_eq!(suolo.tgk[[1, 1]], SOTTO_EDIFICIO.tgk);
+    assert_eq!(suolo.tstart[[1, 1]], SOTTO_EDIFICIO.tstart);
+    assert_eq!(suolo.tmaxlst[[1, 1]], SOTTO_EDIFICIO.tmaxlst);
+    // The same class one row up, not built: grass, class 5.
     assert_eq!(suolo.albedo[[0, 1]], classe_di_monte(CLASSE_ERBA).albedo);
-    assert_eq!(suolo.tmaxlst[[1, 0]], 12.0);
-    let attesa: Vec<(&str, usize)> = vec![("0", 1), ("2", 1), ("5", 1), ("7", 1)];
+    assert_eq!(suolo.tmaxlst[[0, 0]], 12.0);
+    let attesa: Vec<(&str, usize)> = vec![("0", 1), ("2", 1), ("5", 1), ("6", 1), ("7", 2)];
     let trovata: Vec<(&str, usize)> = conteggio
         .per_classe
         .iter()

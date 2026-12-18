@@ -30,15 +30,14 @@ use std::f64::consts::PI;
 
 use crate::dominio::Data;
 
-/// Where the sun of a Corsa is computed, and where its time zone came from.
-#[derive(Debug, Clone)]
+/// Where the sun of a Corsa is computed: what `posizione` and the weather
+/// scalars take from the place.
+#[derive(Debug, Clone, Copy)]
 pub struct Luogo {
     pub latitudine: f64,
     pub longitudine: f64,
     pub fuso_ore: f64,
     pub quota_m: f64,
-    pub fonte_del_fuso: &'static str,
-    pub minuti_del_file_meteo: Option<Vec<u32>>,
 }
 
 /// The date `giorni` days after `data`, or `None` when `data` is not a date.

@@ -14,11 +14,20 @@
 //! the files in it that this module ports diverge from upstream's, and each
 //! divergence is noted where the code takes the upstream side.
 //!
-//! **A value the file declares missing does not get here.** The Corsa stops
-//! first (plan C, task 3). Were one to arrive, it becomes NaN and not a default
-//! (upstream fills 20 degrees, 50 per cent, 0 W/m2 and 1013.25 hPa,
-//! `weather.py:488-493`), so it shows in the result instead of passing for a
-//! measurement.
+//! **A value the file declares missing should not get here.** The Corsa will
+//! stop first (plan C, task 3, not written yet). If one arrives anyway it
+//! becomes NaN and not a default (upstream fills 20 degrees, 50 per cent,
+//! 0 W/m2 and 1013.25 hPa, `weather.py:488-493`), and what follows from the NaN
+//! is not uniform:
+//!
+//! - a missing air temperature, humidity, direct or diffuse radiation leaves
+//!   that field NaN in the `WeatherScalars`;
+//! - a missing air temperature, humidity or pressure in an Ora with sun and
+//!   global radiation turns the clearness index into infinity (the NaN rule of
+//!   `clearnessindex_2013b.py:117-118`), which reads as a clear sky and is
+//!   carried into the night;
+//! - a missing global radiation makes the Ora a night one (`NaN > 0` is false):
+//!   the clearness index is the one carried, and `rad_g0` is still computed.
 
 use crate::dominio::Data;
 use crate::meteo::{Epw, MeseGiornoOra, ValoriOrari};
@@ -58,7 +67,9 @@ pub fn data_dell_etichetta(inizio: Data, ora: u32) -> Option<Data> {
     giorni_dopo(inizio, ora.saturating_add(1) / 24)
 }
 
-// solweig@41840b7 pysrc/solweig/physics/sun_distance.py:6-13
+// solweig@41840b7 pysrc/solweig/physics/sun_distance.py:6-13. U:src/umep_solweig/util/
+// SEBESOLWEIGCommonFiles/sun_distance.py:5-21 is the same with `np.dot(c, x)` for `c * x`,
+// the same number for a scalar.
 fn sun_distance(jday: u32) -> f64 {
     let b = 2.0 * PI * f64::from(jday) / 365.0;
     (1.00011
@@ -69,7 +80,9 @@ fn sun_distance(jday: u32) -> f64 {
     .sqrt()
 }
 
-/// Sunrise, in decimal hours. solweig@41840b7 pysrc/solweig/physics/daylen.py:6-35
+/// Sunrise, in decimal hours.
+// solweig@41840b7 pysrc/solweig/physics/daylen.py:6-35. U:src/umep_solweig/functions/
+// SOLWEIGpython/daylen.py:4-23 is the same expressions.
 fn daylen_snup(doy: u32, latitudine: f64) -> f64 {
     let rad = PI / 180.0;
     let dec = -23.45 * (2.0 * PI * (f64::from(doy) + 10.0) / 365.0).cos();
@@ -85,7 +98,9 @@ fn daylen_snup(doy: u32, latitudine: f64) -> f64 {
 /// becomes infinite too.
 // solweig@41840b7 pysrc/solweig/physics/clearnessindex_2013b.py:11-118.
 // U:clearnessindex_2013b.py diverges: it multiplies the pressure by 10 (`:22-25`),
-// and has neither the guard on `RH` nor the early return under the horizon.
+// has neither the guard on `RH` nor the early return under the horizon, and picks
+// the coefficients by the signed latitude (`:37-53`) where this takes the
+// absolute value as S: does (`clearnessindex_2013b.py:55`).
 fn clearnessindex_2013b(
     zen: f64,
     jday: u32,
@@ -241,14 +256,14 @@ fn e_giorno(altitudine: f64, globale: f64) -> bool {
 /// night with no memory of the evening before, and the Corsa that comes after
 /// it would not agree with one that covers both. The search runs back through
 /// the file, and round the circle only if the file is a whole year
-/// ([`Epw::ore_prima_di`]). Without such a record the value is 1.0, `da` is
-/// `None`, and the Giornale says so.
+/// ([`Epw::ore_prima_di`]). Without such a record the value is 1.0 and `da` is
+/// `None`; the Giornale will say so (plan C, not written yet).
 ///
-/// A record the file leaves without a value the index needs is not an evening:
-/// the search goes on past it.
+/// A record the file leaves without a value the index needs (air temperature,
+/// humidity, global radiation or pressure) is not an evening: the search goes on
+/// past it, and `da` names the record the value really comes from.
 pub fn clearness_della_prima_notte(epw: &Epw, inizio: Data, luogo: &Luogo) -> ClearnessPortato {
     epw.ore_prima_di(inizio)
-        .into_iter()
         .find_map(|r| {
             clearness_della_sera(r, inizio, luogo).map(|valore| ClearnessPortato {
                 valore,
@@ -304,52 +319,46 @@ fn clearness_della_sera(r: &ValoriOrari, inizio: Data, luogo: &Luogo) -> Option<
     ))
 }
 
-/// The `WeatherScalars` of one Ora, and the clearness index the next one
-/// carries.
-///
-/// `ora` counts from zero from the first Ora of the Periodo that starts on
-/// `inizio`, and `record` is the EPW record of that Ora: record `ora + 1`,
-/// counted from hour 1 of the first day. `sole` is the sun at the centre of
-/// the Ora, and `altmax_gradi` the highest the sun gets on
-/// [`data_dell_etichetta`], which is the day after for hour 24.
-///
-/// `psi` is not here: the step no longer takes it. `patch_option` is the
-/// sky division the Motore uses, [`PATCH_DEL_CIELO`], because upstream sets it
-/// from the shadow matrices (`solweig@41840b7 pysrc/solweig/computation.py:519`,
-/// built with 2 at `pysrc/solweig/models/surface.py:1413`) and the record cannot
-/// carry it.
-///
-/// `None` when `inizio` is not a date.
-pub fn scalari_dell_ora(
+/// The three values of an Ora that are cut to `f32` on their way into the
+/// `WeatherScalars`, as computed in `f64`: exposed so the record can be compared
+/// before the cut, where a gap of a rounding does not hide a wrong formula.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ValoriInF64 {
+    pub clearness_index: f64,
+    pub rad_g0: f64,
+    pub snup: f64,
+}
+
+/// `None` when the record is not the one of the Ora, or `inizio` is not a date.
+fn controlla(record: &ValoriOrari, inizio: Data, ora: u32) -> Option<u32> {
+    if record.ora != ora % 24 + 1 {
+        return None;
+    }
+    data_dell_etichetta(inizio, ora)?.giorno_dell_anno()
+}
+
+/// What [`scalari_dell_ora`] computes in `f64` for the clearness index, `rad_g0`
+/// and `snup`, and the clearness index the next Ora carries. Same arguments
+/// minus `altmax_gradi`, same `None`.
+pub fn valori_in_f64(
     record: &ValoriOrari,
     inizio: Data,
     ora: u32,
     luogo: &Luogo,
     sole: PosizioneSolare,
-    altmax_gradi: f64,
     portato: &ClearnessPortato,
-) -> Option<(WeatherScalars, ClearnessPortato)> {
-    debug_assert_eq!(
-        record.ora,
-        ora % 24 + 1,
-        "the record is not the one of the Ora"
-    );
-    let jday = data_dell_etichetta(inizio, ora)?.giorno_dell_anno()?;
+) -> Option<(ValoriInF64, ClearnessPortato)> {
+    let jday = controlla(record, inizio, ora)?;
     let manca = f64::NAN;
     let ta = record.temperatura_c.unwrap_or(manca);
     let rh = record.umidita_relativa.unwrap_or(manca);
     let globale = record.globale_orizzontale_wm2.unwrap_or(manca);
-    let diretta = record.diretta_normale_wm2.unwrap_or(manca);
-    let diffusa = record.diffusa_orizzontale_wm2.unwrap_or(manca);
     let pressione = record.pressione_hpa.unwrap_or(manca);
-
-    // solweig@41840b7 pysrc/solweig/models/weather.py:191
     let altitudine = sole.altezza_gradi;
     let zenit = 90.0 - altitudine;
-    let diurna = e_giorno(altitudine, globale);
 
     // weather.py:241-258, and the carry at timeseries.py:139-143
-    let (clearness, portato_dopo) = if diurna {
+    let (clearness_index, portato_dopo) = if e_giorno(altitudine, globale) {
         let ci = clearness_misurato(zenit, jday, ta, rh, globale, luogo.latitudine, pressione);
         (
             ci,
@@ -370,9 +379,7 @@ pub fn scalari_dell_ora(
     // `clearnessindex_2013b` as a fraction (`:355`) and `diffusefraction` in
     // per cent (`:361`, which divides by 100 inside).
     let snup = daylen_snup(jday, luogo.latitudine); // :340
-    let dectime = f64::from(ora.saturating_add(1) % 24) / 24.0; // :341, minute 0
-    let zen_deg = 90.0 - altitudine; // :342
-    let zen_rad = zen_deg * (PI / 180.0); // :345
+    let zen_rad = zenit * (PI / 180.0); // :342, :345
     let (i0, _, _) = clearnessindex_2013b(
         zen_rad,
         jday,
@@ -388,23 +395,68 @@ pub fn scalari_dell_ora(
     } else {
         0.0
     };
+    Some((
+        ValoriInF64 {
+            clearness_index,
+            rad_g0,
+            snup,
+        },
+        portato_dopo,
+    ))
+}
 
+/// The `WeatherScalars` of one Ora, and the clearness index the next one
+/// carries.
+///
+/// `ora` counts from zero from the first Ora of the Periodo that starts on
+/// `inizio`, and `record` is the EPW record of that Ora: record `ora + 1`,
+/// counted from hour 1 of the first day. `sole` is the sun at the centre of
+/// the Ora, and `altmax_gradi` the highest the sun gets on
+/// [`data_dell_etichetta`], which is the day after for hour 24.
+///
+/// `psi` is not here: the step no longer takes it. `patch_option` is the
+/// sky division the Motore uses, [`PATCH_DEL_CIELO`], because upstream sets it
+/// from the shadow matrices (`solweig@41840b7 pysrc/solweig/computation.py:519`,
+/// built with 2 at `pysrc/solweig/models/surface.py:1413`) and the record cannot
+/// carry it.
+///
+/// `dectime` takes the minute as 0, because the Ora is labelled on the hour.
+/// Upstream adds `minute / 60` (`computation.py:341`): a file whose minute field
+/// is 60 would give another `dectime` there, since the reader takes the hour from
+/// the hour field and ignores the minute.
+///
+/// `None` when `inizio` is not a date or `record` is not the record of `ora`.
+pub fn scalari_dell_ora(
+    record: &ValoriOrari,
+    inizio: Data,
+    ora: u32,
+    luogo: &Luogo,
+    sole: PosizioneSolare,
+    altmax_gradi: f64,
+    portato: &ClearnessPortato,
+) -> Option<(WeatherScalars, ClearnessPortato)> {
+    let jday = controlla(record, inizio, ora)?;
+    let (v, portato_dopo) = valori_in_f64(record, inizio, ora, luogo, sole, portato)?;
+    let manca = f64::NAN;
+    let altitudine = sole.altezza_gradi;
+    let zenit = 90.0 - altitudine; // weather.py:191, computation.py:342
+    let dectime = f64::from(ora.saturating_add(1) % 24) / 24.0; // computation.py:341
     let scalari = WeatherScalars {
         sun_azimuth: sole.azimut_gradi as f32,
         sun_altitude: altitudine as f32,
         sun_zenith: zenit as f32,
-        ta: ta as f32,
-        rh: rh as f32,
-        global_rad: globale as f32,
-        direct_rad: diretta as f32,
-        diffuse_rad: diffusa as f32,
+        ta: record.temperatura_c.unwrap_or(manca) as f32,
+        rh: record.umidita_relativa.unwrap_or(manca) as f32,
+        global_rad: record.globale_orizzontale_wm2.unwrap_or(manca) as f32,
+        direct_rad: record.diretta_normale_wm2.unwrap_or(manca) as f32,
+        diffuse_rad: record.diffusa_orizzontale_wm2.unwrap_or(manca) as f32,
         altmax: altmax_gradi as f32,
-        clearness_index: clearness as f32,
+        clearness_index: v.clearness_index as f32,
         dectime: dectime as f32,
-        snup: snup as f32,
-        rad_g0: rad_g0 as f32,
-        zen_deg: zen_deg as f32,
-        is_daytime: altitudine > 0.0, // :384
+        snup: v.snup as f32,
+        rad_g0: v.rad_g0 as f32,
+        zen_deg: zenit as f32,
+        is_daytime: altitudine > 0.0, // computation.py:384
         jday: i32::try_from(jday).ok()?,
         patch_option: i32::from(PATCH_DEL_CIELO),
     };

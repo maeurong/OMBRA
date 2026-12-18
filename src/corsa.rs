@@ -299,12 +299,23 @@ struct Parametri<'a> {
 
 // ---------------------------------------------------------------------------
 
+/// The [`Luogo`] of a Corsa, and what only the Giornale wants to know about it:
+/// where the time zone came from and the minutes the weather file carries.
+struct LuogoDellaCorsa {
+    luogo: Luogo,
+    fonte_del_fuso: &'static str,
+    minuti_del_file_meteo: Option<Vec<u32>>,
+}
+
 /// Latitude, longitude and clock offset of a Griglia.
 ///
 /// The offset comes from the weather file. Without a file that reads it falls
 /// back to the nearest whole hour of longitude, and the Giornale says which of
 /// the two it was; a file that reads and is not hourly is an error.
-fn coordinate(griglia: &Griglia, meteo: Result<&Epw, &MeteoError>) -> Result<Luogo, CorsaError> {
+fn coordinate(
+    griglia: &Griglia,
+    meteo: Result<&Epw, &MeteoError>,
+) -> Result<LuogoDellaCorsa, CorsaError> {
     let (longitudine, latitudine) = griglia.origine;
     if !griglia.crs.eq_ignore_ascii_case("EPSG:4326")
         || !(-90.0..=90.0).contains(&latitudine)
@@ -335,11 +346,13 @@ fn coordinate(griglia: &Griglia, meteo: Result<&Epw, &MeteoError>) -> Result<Luo
         Err(e) if e.non_orario() => return Err(CorsaError::MeteoNonOrario(e.to_string())),
         Err(_) => ((longitudine / 15.0).round(), 0.0, FONTE_LONGITUDINE, None),
     };
-    Ok(Luogo {
-        latitudine,
-        longitudine,
-        fuso_ore,
-        quota_m,
+    Ok(LuogoDellaCorsa {
+        luogo: Luogo {
+            latitudine,
+            longitudine,
+            fuso_ore,
+            quota_m,
+        },
         fonte_del_fuso,
         minuti_del_file_meteo,
     })
@@ -773,11 +786,11 @@ pub fn esegui(
             giornale.annota(
                 "sole",
                 &SoleCitato {
-                    latitudine_gradi: luogo.latitudine,
-                    longitudine_gradi: luogo.longitudine,
-                    fuso_ore: luogo.fuso_ore,
+                    latitudine_gradi: luogo.luogo.latitudine,
+                    longitudine_gradi: luogo.luogo.longitudine,
+                    fuso_ore: luogo.luogo.fuso_ore,
                     fuso_da: luogo.fonte_del_fuso,
-                    quota_m: luogo.quota_m,
+                    quota_m: luogo.luogo.quota_m,
                     istante: "centro dell'Ora",
                     minuti_del_file_meteo: luogo.minuti_del_file_meteo.as_deref(),
                     nota: match luogo.minuti_del_file_meteo {
@@ -793,7 +806,7 @@ pub fn esegui(
                 &progetto.griglia,
                 periodo,
                 &progetto.punti,
-                &luogo,
+                &luogo.luogo,
             )
         }
     };

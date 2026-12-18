@@ -31,9 +31,15 @@ pub struct ClasseDiMonte {
     pub riga: &'static str,
 }
 
-// solweig@41840b7 pysrc/solweig/models/surface.py:1959. umep-solweig has the same
-// numbers (U:src/umep_solweig/functions/SOLWEIGpython/Solweig_run.py:464-487).
-const COTTO: ClasseDiMonte = ClasseDiMonte {
+// solweig@41840b7 pysrc/solweig/models/surface.py:1959. With a land-cover grid
+// umep-solweig gives these numbers through its parameter file
+// (U:src/umep_solweig/functions/SOLWEIGpython/Tgmaps_v1.py:17-33 and
+// UMEP-processing's parametersforsolweig.json, which carries the same values for
+// classes 0, 1, 2, 5, 6 and 7). It diverges elsewhere: classes 100 and above go
+// to 2 (Tgmaps_v1.py:8), classes 3 and 4 raise `KeyError`, water and cobble
+// collide in its table, and with no grid its Tstart is `Knight - param`, that is
+// +3.41 where this is -3.41 (Solweig_run.py:478).
+const CIOTTOLATO: ClasseDiMonte = ClasseDiMonte {
     codice: 0,
     albedo: 0.20,
     emissivita: 0.95,
@@ -96,7 +102,8 @@ const ACQUA: ClasseDiMonte = ClasseDiMonte {
 
 /// What a cell holds when no class of the table matches it: the grids upstream
 /// fills before it looks at any class (surface.py:1970-1974). The code 255 is
-/// ours, not upstream's: it only keeps these cells apart in the count.
+/// ours, not upstream's, and is never counted: the count calls these cells
+/// [`RIEMPIMENTO`].
 const SENZA_CLASSE: ClasseDiMonte = ClasseDiMonte {
     codice: 255,
     albedo: 0.15,
@@ -112,11 +119,11 @@ const SENZA_CLASSE: ClasseDiMonte = ClasseDiMonte {
 ///
 /// A value outside that range cannot come out of the Derivazione. It gets the
 /// fill values and the code 255, as a cell that no id of upstream's table
-/// matches does (surface.py:1967-1974: `mask = lc == lc_id`, and the grids are
-/// `np.full` before the loop): no panic and no guess at a neighbouring class.
+/// matches does (the grids are `np.full` at surface.py:1970-1974, and the loop
+/// that overwrites them tests `mask = lc == lc_id` at :1976-1978): no panic and no guess at a neighbouring class.
 pub fn classe_di_monte(classe: u8) -> ClasseDiMonte {
     match classe {
-        CLASSE_NESSUNA => COTTO,
+        CLASSE_NESSUNA => CIOTTOLATO,
         CLASSE_PAVIMENTATO => ASFALTO,
         CLASSE_ERBA => ERBA,
         CLASSE_TERRENO_NUDO => TERRENO_NUDO,
@@ -125,8 +132,12 @@ pub fn classe_di_monte(classe: u8) -> ClasseDiMonte {
     }
 }
 
-/// How many cells went to each upstream class, by its code as text: a TOML
-/// table takes only string keys.
+/// The key of the cells that got the fill values in the count.
+pub const RIEMPIMENTO: &str = "riempimento";
+
+/// How many cells went to each upstream class, by its code as text (a TOML
+/// table takes only string keys), and under [`RIEMPIMENTO`] the cells that no
+/// class matched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConteggioDelSuolo {
     pub per_classe: BTreeMap<String, usize>,
@@ -136,13 +147,13 @@ pub struct ConteggioDelSuolo {
 /// class. A cell under an Edificio (`costruite > 0`) is class 2 whatever its
 /// own class; the others go through [`classe_di_monte`].
 ///
-/// `classi` and `costruite` come from the same Derivazione and have one shape;
-/// a `costruite` that is smaller leaves the missing cells unbuilt.
+/// `classi` and `costruite` come from the same Derivazione and have one shape.
+/// The result takes the shape of `classi`: cells that `costruite` lacks are
+/// unbuilt, and cells of `costruite` beyond `classi` are ignored.
 pub fn proprieta_del_suolo(
     classi: &Array2<u8>,
     costruite: &Raster,
 ) -> (ProprietaDelSuolo, ConteggioDelSuolo) {
-    debug_assert_eq!(classi.dim(), costruite.dim());
     let per_cella = Array2::from_shape_fn(classi.dim(), |ix| {
         if costruite.get(ix).is_some_and(|&h| h > 0.0) {
             SOTTO_EDIFICIO
@@ -152,7 +163,12 @@ pub fn proprieta_del_suolo(
     });
     let mut per_classe = BTreeMap::new();
     for c in &per_cella {
-        *per_classe.entry(c.codice.to_string()).or_insert(0) += 1;
+        let chiave = if c.codice == SENZA_CLASSE.codice {
+            RIEMPIMENTO.to_owned()
+        } else {
+            c.codice.to_string()
+        };
+        *per_classe.entry(chiave).or_insert(0) += 1;
     }
     let campo = |f: fn(&ClasseDiMonte) -> f32| per_cella.mapv(|c| f(&c));
     (
