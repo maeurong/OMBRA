@@ -4,7 +4,8 @@
 //! An Ora is counted from the start of the Periodo, so Ora 24 is the first hour
 //! of the next calendar day. `Periodo.inizio` is deserialised and nobody has
 //! validated it by the time it gets here: every function answers `None` for a
-//! Data that is not a date.
+//! Data that is not a date, and `intervallo_iso` also for an offset that is
+//! not finite or lies beyond 24 hours.
 
 use crate::dominio::Data;
 use crate::lingua::Messaggi;
@@ -24,6 +25,9 @@ pub fn giorno_dell_ora(inizio: Data, ora: u32) -> Option<Data> {
 ///
 /// The offset is rounded to the minute, which is all ISO 8601 can hold.
 pub fn intervallo_iso(inizio: Data, ora: u32, fuso_ore: f64) -> Option<String> {
+    if !fuso_ore.is_finite() || fuso_ore.abs() > 24.0 {
+        return None;
+    }
     let (giorno, ora) = giorno_e_ora(inizio, ora)?;
     let minuti = (fuso_ore * 60.0).round() as i64;
     let segno = if minuti < 0 { '-' } else { '+' };

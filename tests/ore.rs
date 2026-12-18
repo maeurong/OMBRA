@@ -98,3 +98,32 @@ fn il_giorno_dell_ora() {
     assert_eq!(giorno_dell_ora(inizio, 47), Some(d(2027, 1, 1)));
     assert_eq!(giorno_dell_ora(inizio, 48), Some(d(2027, 1, 2)));
 }
+
+#[test]
+fn un_fuso_che_non_e_un_fuso_non_ha_scrittura() {
+    let inizio = d(2026, 6, 21);
+    for fuso in [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        24.5,
+        -24.5,
+        f64::MIN,
+    ] {
+        assert_eq!(intervallo_iso(inizio, 0, fuso), None, "fuso {fuso}");
+    }
+    assert_eq!(iso(inizio, 0, 24.0), "2026-06-21T00:00+24:00/PT1H");
+}
+
+#[test]
+fn il_segno_resta_con_zero_ore() {
+    assert_eq!(iso(d(2026, 6, 21), 0, -0.5), "2026-06-21T00:00-00:30/PT1H");
+}
+
+#[test]
+fn il_fuso_si_arrotonda_non_si_tronca() {
+    assert_eq!(
+        iso(d(2026, 6, 21), 0, 1.0 / 3.0),
+        "2026-06-21T00:00+00:20/PT1H"
+    );
+}
