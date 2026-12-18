@@ -1010,7 +1010,7 @@ fn il_file_di_perugia_si_legge_intero() {
 }
 
 #[test]
-#[ignore = "attende i file di genera.py meteo-48-ore (HITL)"]
+#[ignore = "i file non ci sono ancora: si scrivono con `python -I strumenti/record/genera.py meteo-48-ore`"]
 fn i_meteo_sintetici_si_leggono() {
     for (nome, inizio) in [("estate", data(7, 15)), ("inverno", data(1, 15))] {
         let percorso = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1042,6 +1042,54 @@ fn i_meteo_sintetici_si_leggono() {
                 .iter()
                 .all(Option::is_some),
                 "{nome}, record {k}: un valore manca"
+            );
+        }
+
+        // The structure the Corsa tests rely on, as the comment of the part
+        // `meteo-48-ore` of genera.py states it.
+        let radiazione = |v: &ombra::meteo::ValoriOrari| {
+            [
+                v.globale_orizzontale_wm2.unwrap(),
+                v.diretta_normale_wm2.unwrap(),
+                v.diffusa_orizzontale_wm2.unwrap(),
+            ]
+        };
+        // Full night: summer from hour 21 of the 15th to hour 4 of the 16th,
+        // winter every hour outside the daylight hours 9-17.
+        for (k, v) in ore.iter().enumerate() {
+            let di_notte = if nome == "estate" {
+                (20..=27).contains(&k)
+            } else {
+                !(9..=17).contains(&(k % 24 + 1))
+            };
+            if di_notte {
+                assert_eq!(
+                    radiazione(v),
+                    [0.0; 3],
+                    "{nome}, record {k}: notte non a zero"
+                );
+            }
+        }
+        if nome == "estate" {
+            // The covered evening, hours 16-20 of the 15th, against the same
+            // hours of the clear 16th; the diffuse part dominates.
+            for k in 15..=19 {
+                let [globale, diretta, diffusa] = radiazione(ore[k]);
+                let [sereno, _, _] = radiazione(ore[k + 24]);
+                assert!(
+                    globale < sereno,
+                    "sera coperta, record {k}: {globale} contro {sereno}"
+                );
+                assert!(
+                    diffusa > diretta && 2.0 * diffusa >= globale,
+                    "sera coperta, record {k}"
+                );
+            }
+            // Hour 5, the dawn: global above zero. That the sun is below the
+            // horizon at its centre is what genera.py checks against the wheel.
+            assert!(
+                radiazione(ore[4])[0] > 0.0,
+                "l'alba (ora 5) ha globale zero"
             );
         }
     }

@@ -9,6 +9,10 @@ comes from a call into the wheel, or from upstream lines recomposed here and
 cited as `S:` (scalari, the timestep_dec of stato). The inputs, the synthetic
 EPW hours and the `costruite` layer of muri among them, are defined here and
 sit next to the outputs in the same record.
+
+The part `meteo-48-ore` (also run by `tutto`) is the exception: it writes the two
+EPW files casi/bastia/meteo-48-ore-*.epw, not a record, and their hours are
+hand estimates, not wheel output.
 """
 
 import sys
@@ -556,9 +560,9 @@ def stato():
 
 # --- meteo-48-ore ----------------------------------------------------------
 
-# The two synthetic weather files of the reference case, written to casi/bastia/
-# and not to tests/record/: the Corsa tests (plan C, tasks 3-6, 7d) run on them
-# in CI, where the real file (materiale università/, not redistributable) is
+# The two synthetic weather files of the reference case, which this part will
+# write to casi/bastia/ (not to tests/record/) once it is run by hand. The Corsa
+# tests of plan C, tasks 5a, 6 and 7d, will run on them in CI, where the real file (materiale università/, not redistributable) is
 # missing. Each is 48 EPW hours from hour 1 of the first day, as its Periodo asks
 # (casi/bastia/progetto/periodi/estate.toml and inverno.toml).
 #
@@ -577,7 +581,7 @@ def stato():
 #     of hour 5 is the case ADR 0005 is about;
 #   - the 16th is clear all day, the day a Corsa B starts from.
 # inverno, 15 and 16 January 2021: the 15th clear, the 16th overcast (global
-# mostly diffuse, direct normal 0 from hour 11 on, clearness under 0.95).
+# mostly diffuse, direct normal 0 all day, clearness under 0.95).
 # Daylight is hours 9-17: sunrise at Bastia is about 7:40 local standard time,
 # so the centre of hour 8 (7:30) is dark and global is 0 there, and the centre
 # of hour 17 (16:30) is a little above the horizon. `meteo_48_ore` checks that
@@ -586,7 +590,8 @@ def stato():
 # Every value is a hand estimate of a clear or overcast day, not a measurement
 # and not the Perugia file: the header is the station's
 # (casi/bastia/valori-di-riferimento.toml:25), the hours are ours. Wind is a
-# constant 2.0 m/s, so no hour of the file lacks a value.
+# constant 2.0 m/s from 45 degrees in estate and 180 degrees in inverno (the
+# direzione_vento_gradi of the two Periodi), so no hour of the file lacks a value.
 SERENO_INVERNO = {
     9: (100, 450, 35), 10: (220, 650, 50), 11: (320, 740, 55), 12: (390, 780, 58),
     13: (400, 790, 58), 14: (350, 760, 55), 15: (265, 700, 50), 16: (150, 560, 40),
