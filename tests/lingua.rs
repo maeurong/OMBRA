@@ -197,30 +197,44 @@ fn ogni_categoria_ha_il_suo_nome() {
     }
 }
 
+/// What the message of `errore` has to carry, in both languages: its
+/// parameters, written out. The `match` has no `_` arm, so a new variant of
+/// `MotoreError` does not compile here until it says what its message holds.
+fn parametri(errore: &MotoreError) -> Vec<&'static str> {
+    match errore {
+        MotoreError::TroppiStratiDiChioma { .. } => vec!["7"],
+        MotoreError::FormaDiversa { raster, .. } => {
+            let nome = match raster {
+                RasterDelPasso::ChiomeDelloStrato(strato)
+                | RasterDelPasso::ZonaTroncoDelloStrato(strato) => *strato,
+                _ => "svfalfa",
+            };
+            vec![nome, "4 × 6", "5 × 8"]
+        }
+        MotoreError::AnisotropoSenzaMatrici | MotoreError::CampoMancante => vec![],
+        MotoreError::Cielo(_) => vec!["testo-del-cielo"],
+        MotoreError::Muri(_) => vec!["testo-dei-muri"],
+        MotoreError::Passo(_) => vec!["testo-del-passo"],
+    }
+}
+
 #[test]
 fn ogni_errore_del_motore_ha_un_messaggio_in_entrambe_le_lingue() {
+    let forma = |raster| MotoreError::FormaDiversa {
+        raster,
+        trovata: (4, 6),
+        attesa: (5, 8),
+    };
     let errori = [
-        MotoreError::TroppiStratiDiChioma { strati: 3 },
-        MotoreError::FormaDiversa {
-            raster: RasterDelPasso::Svfalfa,
-            trovata: (4, 5),
-            attesa: (5, 5),
-        },
-        MotoreError::FormaDiversa {
-            raster: RasterDelPasso::ChiomeDelloStrato("sempreverdi"),
-            trovata: (4, 5),
-            attesa: (5, 5),
-        },
-        MotoreError::FormaDiversa {
-            raster: RasterDelPasso::ZonaTroncoDelloStrato("sempreverdi"),
-            trovata: (4, 5),
-            attesa: (5, 5),
-        },
+        MotoreError::TroppiStratiDiChioma { strati: 7 },
+        forma(RasterDelPasso::Svfalfa),
+        forma(RasterDelPasso::ChiomeDelloStrato("sempreverdi")),
+        forma(RasterDelPasso::ZonaTroncoDelloStrato("sempreverdi")),
         MotoreError::AnisotropoSenzaMatrici,
         MotoreError::CampoMancante,
-        MotoreError::Cielo("x".to_owned()),
-        MotoreError::Muri("x".to_owned()),
-        MotoreError::Passo("x".to_owned()),
+        MotoreError::Cielo("testo-del-cielo".to_owned()),
+        MotoreError::Muri("testo-dei-muri".to_owned()),
+        MotoreError::Passo("testo-del-passo".to_owned()),
     ];
     for errore in errori {
         let it = errore.messaggio(&ITALIANO);
@@ -228,6 +242,10 @@ fn ogni_errore_del_motore_ha_un_messaggio_in_entrambe_le_lingue() {
         assert!(!it.is_empty() && !en.is_empty(), "{errore:?}");
         assert_ne!(it, en, "{errore:?}");
         assert_eq!(errore.to_string(), it, "il Display è in italiano");
+        for parametro in parametri(&errore) {
+            assert!(it.contains(parametro), "{parametro:?} manca in «{it}»");
+            assert!(en.contains(parametro), "{parametro:?} manca in «{en}»");
+        }
     }
 }
 
