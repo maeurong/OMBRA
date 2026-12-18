@@ -15,7 +15,7 @@ use ombra::dominio::Data;
 use ombra::motore::{
     self, muri, ombre, sky_view_factor, versione, HumanScalars, IngressiDelloScenario, Muri,
     PassataDelCielo, PassoDelloScenario, ProprietaDelSuolo, SkyViewFactor, StatoTermico,
-    WeatherScalars, ALTEZZA_MINIMA_GRADI,
+    WeatherScalars, ALTEZZA_MINIMA_GRADI, SOGLIA_DEL_MURO_M,
 };
 use ombra::sole::{posizione, PosizioneSolare};
 
@@ -1565,7 +1565,7 @@ fn senza_edifici_i_muri_sono_zero() {
 fn il_filtro_ha_un_lato_dispari_di_almeno_tre() {
     let piatto = Raster::zeros((20, 20));
     let lato = |passo_m: f64| {
-        muri(&piatto, &piatto, passo_m, 1.0)
+        muri(&piatto, &piatto, passo_m, SOGLIA_DEL_MURO_M)
             .unwrap()
             .1
             .lato_del_filtro_celle
@@ -1597,4 +1597,63 @@ fn l_edificio_sul_bordo_si_conta() {
         let atteso = usize::from(nome == "edificio-sul-bordo");
         assert_eq!(n.edifici_sul_bordo, atteso, "{nome}");
     }
+}
+
+#[test]
+fn i_record_usano_la_soglia_costante() {
+    for nome in CASI_MURI {
+        assert_eq!(caso_muri(nome).soglia_m, SOGLIA_DEL_MURO_M, "{nome}");
+    }
+}
+
+#[test]
+fn l_altezza_massima_e_quella_del_record() {
+    for (nome, atteso) in [
+        ("gradino", 3.0),
+        ("edificio-una-cella", 6.0),
+        ("senza-edifici", 0.0),
+    ] {
+        let c = caso_muri(nome);
+        let del_record = c.altezza.iter().copied().fold(0.0_f32, f32::max);
+        assert_eq!(f64::from(del_record), atteso, "{nome}: record");
+        assert_eq!(muri_del_caso(&c).1.altezza_massima_m, atteso, "{nome}");
+    }
+}
+
+#[test]
+fn una_griglia_non_quadrata_non_scambia_righe_e_colonne() {
+    // 12 rows x 20 columns, flat at 0 with four one-cell Edifici: three on the
+    // left, bottom and right edges, one inside.
+    let mut dsm = Raster::zeros((12, 20));
+    for ((r, c), quota) in [
+        ((5, 0), 5.0),
+        ((11, 8), 4.0),
+        ((3, 19), 3.0),
+        ((6, 10), 6.0),
+    ] {
+        dsm[[r, c]] = quota;
+    }
+    let costruite = dsm.mapv(|q| if q > 0.0 { 1.0 } else { 0.0 });
+    let (m, n) = muri(&dsm, &costruite, 1.0, SOGLIA_DEL_MURO_M).unwrap();
+
+    // By hand, findwalls: the wall sits on the low cell next to a taller one,
+    // and the outer ring is zero, so the edge Edifici give a wall only on their
+    // inner neighbour.
+    let mut atteso = Raster::zeros((12, 20));
+    for ((r, c), h) in [
+        ((5, 1), 5.0),
+        ((10, 8), 4.0),
+        ((3, 18), 3.0),
+        ((5, 10), 6.0),
+        ((7, 10), 6.0),
+        ((6, 9), 6.0),
+        ((6, 11), 6.0),
+    ] {
+        atteso[[r, c]] = h;
+    }
+    assert_eq!(m.altezza.dim(), (12, 20));
+    assert_eq!(m.orientamento_gradi.dim(), (12, 20));
+    assert_eq!(m.altezza, atteso);
+    assert_eq!(n.edifici_sul_bordo, 3);
+    assert_eq!(n.celle_muro, 7);
 }

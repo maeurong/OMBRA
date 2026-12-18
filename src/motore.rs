@@ -206,6 +206,13 @@ pub fn sky_view_factor(
     cielo(modello_di_superficie, passo_m, strati, false).map(|c| c.sky_view_factor)
 }
 
+/// The step, in metres, from which a cell is a wall.
+///
+/// A step equal to it is a wall: only `walls < walllimit` is cleared.
+// solweig@41840b7 pysrc/solweig/models/surface.py:1163 (`findwalls(dsm_f32, 1.0)`);
+// solweig@41840b7 pysrc/solweig/physics/wallalgorithms.py:50
+pub const SOGLIA_DEL_MURO_M: f64 = 1.0;
+
 /// What [`muri`] counts, for the Giornale.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConteggioDeiMuri {
@@ -263,7 +270,9 @@ pub fn muri(
             .map_err(str::to_owned)?;
 
     // The filter side is not returned by the kernel, so the rule is repeated.
-    // solweig@41840b7 rust/src/wall_aspect.rs:157-163 (vendor/solweig/src/wall_aspect.rs:157-163)
+    // solweig@41840b7 rust/src/wall_aspect.rs:159-165 (vendored: vendor/solweig/src/wall_aspect.rs:157-163)
+    // (umep-solweig@ff5bc5c src/umep_solweig/functions/wallalgorithms.py:109-114: same rule,
+    // `filtersize` as a float and the 1e-10 written out).
     let mut lato = ((scala + 1e-10) * 9.0).floor() as usize;
     if lato <= 2 {
         lato = 3;
