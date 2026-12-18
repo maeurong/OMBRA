@@ -1,0 +1,48 @@
+//! How an Ora is written: an ISO 8601 interval for the Giornale, and a day
+//! column and an hour column for a view.
+//!
+//! An Ora is counted from the start of the Periodo, so Ora 24 is the first hour
+//! of the next calendar day. `Periodo.inizio` is deserialised and nobody has
+//! validated it by the time it gets here: every function answers `None` for a
+//! Data that is not a date.
+
+use crate::dominio::Data;
+use crate::lingua::Messaggi;
+use crate::sole::giorni_dopo;
+
+/// The calendar day an Ora falls in, and its hour of that day.
+fn giorno_e_ora(inizio: Data, ora: u32) -> Option<(Data, u32)> {
+    Some((giorni_dopo(inizio, ora / 24)?, ora % 24))
+}
+
+/// The calendar day of an Ora: Ora 24 is the day after `inizio`.
+pub fn giorno_dell_ora(inizio: Data, ora: u32) -> Option<Data> {
+    Some(giorno_e_ora(inizio, ora)?.0)
+}
+
+/// `2026-06-21T12:00+01:00/PT1H`: the start with the offset, then the duration.
+///
+/// The offset is rounded to the minute, which is all ISO 8601 can hold.
+pub fn intervallo_iso(inizio: Data, ora: u32, fuso_ore: f64) -> Option<String> {
+    let (giorno, ora) = giorno_e_ora(inizio, ora)?;
+    let minuti = (fuso_ore * 60.0).round() as i64;
+    let segno = if minuti < 0 { '-' } else { '+' };
+    Some(format!(
+        "{:04}-{:02}-{:02}T{ora:02}:00{segno}{:02}:{:02}/PT1H",
+        giorno.anno,
+        giorno.mese,
+        giorno.giorno,
+        minuti.abs() / 60,
+        minuti.abs() % 60,
+    ))
+}
+
+/// The day column and the hour column of a view: ("21 giu", "12–13").
+pub fn vista(inizio: Data, ora: u32, m: &Messaggi) -> Option<(String, String)> {
+    let (giorno, ora) = giorno_e_ora(inizio, ora)?;
+    let mese = m.mesi_brevi.get(giorno.mese.checked_sub(1)? as usize)?;
+    Some((
+        format!("{} {mese}", giorno.giorno),
+        format!("{ora}–{}", ora + 1),
+    ))
+}
