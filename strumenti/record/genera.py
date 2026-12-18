@@ -4,14 +4,23 @@ Run by hand, never in CI:
 
     python -I strumenti/record/genera.py <part>|tutto
 
-`S:<path>:<line>` cites the solweig repository at PIN. Every value written is
-what the wheel returns; the inputs sit next to it in the same record.
+`S:<path>:<line>` cites the solweig repository at PIN. Every output value
+comes from a call into the wheel, or from upstream lines recomposed here and
+cited as `S:` (scalari, the timestep_dec of stato). The inputs, the synthetic
+EPW hours and the `costruite` layer of muri among them, are defined here and
+sit next to the outputs in the same record.
 """
+
+import sys
+
+# Before any third-party import: without -I the script's folder and the
+# environment could put another numpy or solweig on the path.
+if __name__ == "__main__" and not sys.flags.isolated:
+    raise SystemExit("genera.py: run it with python -I")
 
 import hashlib
 import json
 import math
-import sys
 import tomllib
 from datetime import date, datetime, timedelta
 from importlib.metadata import version
@@ -43,7 +52,7 @@ def toml_valore(v):
         verifica(not math.isnan(v), "NaN is not a value a record can compare")
         if math.isinf(v):
             return "inf" if v > 0 else "-inf"
-        return repr(v)
+        return repr(float(v))
     if isinstance(v, str):
         return json.dumps(v, ensure_ascii=False)
     if isinstance(v, list):
@@ -115,7 +124,9 @@ def sole():
     from solweig.physics import sun_position as sp
     from solweig.timeseries import _precompute_weather
 
-    # quota 213 m: the EPW station, casi/bastia/valori-di-riferimento.toml:25
+    # 43.07 N 12.55 E is the plan's representative point for Bastia, neither the
+    # EPW station (43.08, 12.50) nor the Griglia origin (12.56, 43.07); quota
+    # 213 m is the station's, casi/bastia/valori-di-riferimento.toml:25.
     luoghi = {
         "bastia": Location(43.07, 12.55, 213.0, 1.0),
         "bastia-1830": Location(43.07, 12.55, 1830.0, 1.0),
@@ -131,6 +142,8 @@ def sole():
     richieste += [
         ("bastia-1830", date(2026, 6, 21), 12.0),
         ("bastia-0", date(2026, 6, 21), 12.0),
+        # the same instant as 20/03 00:30, asked as a local hour past 24 of the day before
+        ("bastia", date(2026, 3, 19), 24.5),
         ("tromso", date(2026, 6, 21), 0.0),
         ("tromso", date(2026, 6, 21), 24.0),
         ("sydney", date(2026, 6, 21), 12.0),
@@ -196,8 +209,11 @@ def sole():
 
 # --- scalari ---------------------------------------------------------------
 
-# Synthetic EPW hours (ghi, dni, dhi in W/m2). Hour 5 is the dawn: sun below
-# the horizon at its centre, radiation measured above zero.
+# Synthetic EPW hours (ghi, dni, dhi in W/m2). Hour 5 is meant as the dawn, sun
+# below the horizon at its centre with radiation measured above zero, and hour
+# 20 of the overcast evening as a daytime hour with clearness under 0.95. Both
+# are hand estimates of the sun at 15-16/07 in Bastia; `verifica` in scalari()
+# stops the run if the wheel does not bear them out.
 SERENO = {
     5: (12, 30, 10), 6: (95, 330, 45), 7: (260, 560, 75), 8: (430, 690, 95),
     9: (590, 770, 105), 10: (720, 820, 110), 11: (810, 850, 115), 12: (860, 865, 115),
@@ -332,7 +348,9 @@ def scalari():
                 }
             )
 
-    # The cases the plan asks for must exist, or the record silently lacks them.
+    # The synthetic hours are expected to produce the cases the plan asks for;
+    # these checks confirm it on the wheel's numbers, or the record would
+    # silently lack them.
     def caso(serie, giorno, ora):
         return next(c for c in casi if c["serie"] == serie and c["giorno"] == giorno and c["ora"] == ora)
 
@@ -540,7 +558,6 @@ PARTI = {"sole": sole, "scalari": scalari, "suolo": suolo, "muri": muri, "svfalf
 
 
 def main():
-    verifica(sys.flags.isolated, "run it with python -I")
     argomenti = sys.argv[1:]
     verifica(
         len(argomenti) == 1 and argomenti[0] in [*PARTI, "tutto"],
