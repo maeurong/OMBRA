@@ -110,6 +110,11 @@ pub struct Messaggi {
     /// and the per cent of the sky it sees.
     pub punto_sole_e_cielo: fn(&str, f64, usize, f64) -> String,
 
+    /// The ten Categorie di stress, in the order of `CategoriaDiStress`.
+    pub categorie_di_stress: [&'static str; 10],
+    /// "gen".."dic" / "Jan".."Dec".
+    pub mesi_brevi: [&'static str; 12],
+
     pub errore: &'static str,
 }
 
@@ -160,6 +165,22 @@ pub const ITALIANO: Messaggi = Messaggi {
         format!("  {etichetta}: {ore:.1} h di sole su {su}, vede il {cielo:.0}% del cielo")
     },
 
+    categorie_di_stress: [
+        "stress da caldo estremo",
+        "stress da caldo molto forte",
+        "stress da caldo forte",
+        "stress da caldo moderato",
+        "nessuno stress termico",
+        "leggero stress da freddo",
+        "stress da freddo moderato",
+        "stress da freddo forte",
+        "stress da freddo molto forte",
+        "stress da freddo estremo",
+    ],
+    mesi_brevi: [
+        "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic",
+    ],
+
     errore: "errore:",
 };
 
@@ -209,6 +230,22 @@ pub const INGLESE: Messaggi = Messaggi {
     punto_sole_e_cielo: |etichetta, ore, su, cielo| {
         format!("  {etichetta}: {ore:.1} h of sun out of {su}, sees {cielo:.0}% of the sky")
     },
+
+    categorie_di_stress: [
+        "extreme heat stress",
+        "very strong heat stress",
+        "strong heat stress",
+        "moderate heat stress",
+        "no thermal stress",
+        "slight cold stress",
+        "moderate cold stress",
+        "strong cold stress",
+        "very strong cold stress",
+        "extreme cold stress",
+    ],
+    mesi_brevi: [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ],
 
     errore: "error:",
 };

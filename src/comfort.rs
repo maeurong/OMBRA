@@ -11,13 +11,14 @@
 //! What this module adds is the part the polynomial cannot state about itself.
 
 use crate::derivazione::Raster;
+use serde::Serialize;
 
 /// UTCI, in degrees Celsius, from the air temperature, the relative humidity,
 /// the mean radiant temperature and the wind at ten metres.
 ///
 /// The value comes back for any physical input: it is a polynomial and it
 /// evaluates everywhere. Whether it *means* anything is
-/// [`fuori_intervallo`]'s answer, and the two are kept apart on purpose —
+/// [`estrapolata`]'s answer, and the two are kept apart on purpose —
 /// a function that returned a sentinel for an input outside the fit would put
 /// a magic number into a raster, which is the mistake the weather reader
 /// refuses to make with 9999 W/m2.
@@ -26,7 +27,7 @@ use crate::derivazione::Raster;
 /// returns -999, which is how the reference implementation marks an input it
 /// will not evaluate. Nothing in OMBRA can produce such an argument — a
 /// missing weather value is `None` and never a number — and
-/// [`fuori_intervallo`] reports it as out of range, but the behaviour is
+/// [`estrapolata`] reports it as outside the fit, but the behaviour is
 /// pinned by a test rather than assumed away.
 pub fn utci(
     temperatura_c: f64,
@@ -52,6 +53,15 @@ const TEMPERATURA_C: (f64, f64) = (-50.0, 50.0);
 const SCARTO_RADIANTE_K: (f64, f64) = (-30.0, 70.0);
 const VENTO_MS: (f64, f64) = (0.5, 17.0);
 
+/// The bound of the fit an input falls outside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimiteSuperato {
+    TemperaturaDellAria,
+    ScartoRadiante,
+    Vento,
+}
+
 /// Which bound of the fit the inputs fall outside, or `None` when they are
 /// inside it.
 ///
@@ -61,42 +71,71 @@ const VENTO_MS: (f64, f64) = (0.5, 17.0);
 /// come back cooler than it is, without leaving a trace. Here the value is
 /// computed on the wind that was measured and the Giornale says how many hours
 /// stood outside the fit.
-pub fn fuori_intervallo(
+pub fn estrapolata(
     temperatura_c: f64,
     temperatura_media_radiante_c: f64,
     vento_ms: f64,
-) -> Option<&'static str> {
+) -> Option<LimiteSuperato> {
     if !(TEMPERATURA_C.0..=TEMPERATURA_C.1).contains(&temperatura_c) {
-        return Some("temperatura dell'aria fuori da -50..50 gradi");
+        return Some(LimiteSuperato::TemperaturaDellAria);
     }
     let scarto = temperatura_media_radiante_c - temperatura_c;
     if !(SCARTO_RADIANTE_K.0..=SCARTO_RADIANTE_K.1).contains(&scarto) {
-        return Some("temperatura media radiante fuori da -30..70 K dall'aria");
+        return Some(LimiteSuperato::ScartoRadiante);
     }
     if !(VENTO_MS.0..=VENTO_MS.1).contains(&vento_ms) {
-        return Some("vento fuori da 0,5..17 m/s");
+        return Some(LimiteSuperato::Vento);
     }
     None
 }
 
-/// The ten stress bands UTCI is read in, from Bröde et al. (2012).
+/// The ten Categorie di stress UTCI is read in, from Bröde et al. (2012), from
+/// the hottest to the coldest.
 ///
-/// A number without its band is a number a reader has to look up, and the
-/// bands are what a mitigation study actually argues about: moving a courtyard
-/// out of *forte stress da caldo* is the claim, not moving it by 2,3 gradi.
-pub fn banda(utci_c: f64) -> &'static str {
-    match utci_c {
-        v if v > 46.0 => "stress da caldo estremo",
-        v if v > 38.0 => "stress da caldo molto forte",
-        v if v > 32.0 => "stress da caldo forte",
-        v if v > 26.0 => "stress da caldo moderato",
-        v if v > 9.0 => "nessuno stress termico",
-        v if v > 0.0 => "leggero stress da freddo",
-        v if v > -13.0 => "stress da freddo moderato",
-        v if v > -27.0 => "stress da freddo forte",
-        v if v > -40.0 => "stress da freddo molto forte",
-        _ => "stress da freddo estremo",
-    }
+/// A number without its Categoria is a number a reader has to look up, and the
+/// Categorie are what a mitigation study actually argues about: moving a
+/// courtyard out of *forte stress da caldo* is the claim, not moving it by
+/// 2,3 gradi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CategoriaDiStress {
+    CaldoEstremo,
+    CaldoMoltoForte,
+    CaldoForte,
+    CaldoModerato,
+    Nessuno,
+    FreddoLeggero,
+    FreddoModerato,
+    FreddoForte,
+    FreddoMoltoForte,
+    FreddoEstremo,
+}
+
+/// The lower bound of each Categoria but the coldest, hottest first. The bound
+/// is **excluded**: a UTCI of exactly 46 is `CaldoMoltoForte`, and 46,01 is
+/// `CaldoEstremo`. It is the single source of the thresholds, and the one the
+/// Giornale reports.
+pub const SOGLIE_DELLE_CATEGORIE: [(CategoriaDiStress, f64); 9] = [
+    (CategoriaDiStress::CaldoEstremo, 46.0),
+    (CategoriaDiStress::CaldoMoltoForte, 38.0),
+    (CategoriaDiStress::CaldoForte, 32.0),
+    (CategoriaDiStress::CaldoModerato, 26.0),
+    (CategoriaDiStress::Nessuno, 9.0),
+    (CategoriaDiStress::FreddoLeggero, 0.0),
+    (CategoriaDiStress::FreddoModerato, -13.0),
+    (CategoriaDiStress::FreddoForte, -27.0),
+    (CategoriaDiStress::FreddoMoltoForte, -40.0),
+];
+
+/// The Categoria di stress of a UTCI value. A NaN falls to the coldest, as the
+/// comparisons are all false: callers keep NaN out before asking.
+pub fn categoria_di_stress(utci_c: f64) -> CategoriaDiStress {
+    SOGLIE_DELLE_CATEGORIE
+        .iter()
+        .find(|(_, minimo)| utci_c > *minimo)
+        .map_or(CategoriaDiStress::FreddoEstremo, |(categoria, _)| {
+            *categoria
+        })
 }
 
 /// UTCI over a whole field of mean radiant temperature, with the air

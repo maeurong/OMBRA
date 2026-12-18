@@ -3,7 +3,10 @@
 //! than some polynomial, and they pin the two things OMBRA adds — the range
 //! outside which the value is an extrapolation, and the bands it is read in.
 
-use ombra::comfort::{banda, fuori_intervallo, utci, utci_sul_campo};
+use ombra::comfort::{
+    categoria_di_stress, estrapolata, utci, utci_sul_campo, CategoriaDiStress as C, LimiteSuperato,
+    SOGLIE_DELLE_CATEGORIE,
+};
 use ombra::derivazione::Raster;
 
 /// The reference environment UTCI is defined against: still air at half a metre
@@ -94,31 +97,46 @@ fn un_caso_fissato_vale_questo() {
         (valore - UTCI_FISSATO).abs() < 1e-4,
         "il polinomio vendorato ha cambiato risposta: {valore} invece di {UTCI_FISSATO}"
     );
-    assert_eq!(banda(valore), "stress da caldo forte");
+    assert_eq!(categoria_di_stress(valore), C::CaldoForte);
 }
 
 #[test]
-fn le_bande_cambiano_alle_soglie_pubblicate() {
+fn le_soglie_delle_categorie_restano_quelle_di_oggi() {
     // The boundaries are the published ones and each is open at the bottom:
     // exactly 32 is still moderate heat stress, and 32,01 is strong.
-    assert_eq!(banda(46.1), "stress da caldo estremo");
-    assert_eq!(banda(46.0), "stress da caldo molto forte");
-    assert_eq!(banda(38.0), "stress da caldo forte");
-    assert_eq!(banda(32.0), "stress da caldo moderato");
-    assert_eq!(banda(26.0), "nessuno stress termico");
-    assert_eq!(banda(9.0), "leggero stress da freddo");
-    assert_eq!(banda(0.0), "stress da freddo moderato");
-    assert_eq!(banda(-13.0), "stress da freddo forte");
-    assert_eq!(banda(-27.0), "stress da freddo molto forte");
-    assert_eq!(banda(-40.0), "stress da freddo estremo");
+    let attese = [
+        (46.0, C::CaldoMoltoForte, C::CaldoEstremo),
+        (38.0, C::CaldoForte, C::CaldoMoltoForte),
+        (32.0, C::CaldoModerato, C::CaldoForte),
+        (26.0, C::Nessuno, C::CaldoModerato),
+        (9.0, C::FreddoLeggero, C::Nessuno),
+        (0.0, C::FreddoModerato, C::FreddoLeggero),
+        (-13.0, C::FreddoForte, C::FreddoModerato),
+        (-27.0, C::FreddoMoltoForte, C::FreddoForte),
+        (-40.0, C::FreddoEstremo, C::FreddoMoltoForte),
+    ];
+    for (soglia, sotto, sopra) in attese {
+        assert_eq!(categoria_di_stress(soglia), sotto, "{soglia}");
+        assert_eq!(categoria_di_stress(soglia + 0.01), sopra, "{soglia}");
+    }
+    assert_eq!(categoria_di_stress(46.1), C::CaldoEstremo);
+}
+
+#[test]
+fn la_tabella_delle_soglie_e_quella_che_classifica() {
+    let tabella: Vec<(C, f64)> = SOGLIE_DELLE_CATEGORIE.to_vec();
+    assert_eq!(tabella.len(), 9);
+    for (categoria, minimo) in tabella {
+        assert_eq!(categoria_di_stress(minimo + 0.01), categoria);
+    }
 }
 
 #[test]
 fn dentro_l_intervallo_del_polinomio_non_si_segnala_niente() {
-    assert_eq!(fuori_intervallo(30.0, 50.0, 1.0), None);
+    assert_eq!(estrapolata(30.0, 50.0, 1.0), None);
     // The bounds themselves are inside: the fit is stated on closed intervals.
-    assert_eq!(fuori_intervallo(50.0, 50.0, 17.0), None);
-    assert_eq!(fuori_intervallo(-50.0, -80.0, 0.5), None);
+    assert_eq!(estrapolata(50.0, 50.0, 17.0), None);
+    assert_eq!(estrapolata(-50.0, -80.0, 0.5), None);
 }
 
 #[test]
@@ -132,19 +150,19 @@ fn un_vento_troppo_debole_e_segnalato_e_non_corretto() {
         fermo, al_minimo,
         "il vento è stato riportato al minimo invece di essere segnalato"
     );
-    let avviso = fuori_intervallo(30.0, 50.0, 0.1).unwrap();
-    assert!(avviso.contains("vento"), "{avviso}");
+    assert_eq!(estrapolata(30.0, 50.0, 0.1), Some(LimiteSuperato::Vento));
+    assert_eq!(estrapolata(20.0, 20.0, 0.4), Some(LimiteSuperato::Vento));
 }
 
 #[test]
 fn un_radiante_troppo_lontano_dall_aria_e_segnalato() {
     // Seventy kelvin above the air is the top of the fit. A sunlit asphalt
     // surface in July reaches it, so this is not a corner nobody visits.
-    assert_eq!(fuori_intervallo(30.0, 100.0, 1.0), None);
-    let avviso = fuori_intervallo(30.0, 101.0, 1.0).unwrap();
-    assert!(avviso.contains("radiante"), "{avviso}");
-    let avviso = fuori_intervallo(30.0, -1.0, 1.0).unwrap();
-    assert!(avviso.contains("radiante"), "{avviso}");
+    assert_eq!(estrapolata(30.0, 100.0, 1.0), None);
+    let scarto = Some(LimiteSuperato::ScartoRadiante);
+    assert_eq!(estrapolata(30.0, 101.0, 1.0), scarto);
+    assert_eq!(estrapolata(30.0, -1.0, 1.0), scarto);
+    assert_eq!(estrapolata(20.0, 95.0, 1.0), scarto);
 }
 
 #[test]
@@ -152,8 +170,14 @@ fn una_temperatura_dell_aria_fuori_scala_e_segnalata_per_prima() {
     // Order matters: with the air outside the fit, the difference from the
     // radiant temperature is measured against a number the polynomial never
     // saw, and reporting *that* would send a reader to the wrong input.
-    let avviso = fuori_intervallo(60.0, 60.0, 1.0).unwrap();
-    assert!(avviso.contains("aria"), "{avviso}");
+    assert_eq!(
+        estrapolata(60.0, 60.0, 1.0),
+        Some(LimiteSuperato::TemperaturaDellAria)
+    );
+    assert_eq!(
+        estrapolata(51.0, 51.0, 1.0),
+        Some(LimiteSuperato::TemperaturaDellAria)
+    );
 }
 
 #[test]
@@ -163,7 +187,7 @@ fn la_sentinella_di_monte_resta_quella_che_e() {
     // `None`, never a number — but the behaviour is pinned rather than assumed
     // away, and the range check reports it as the nonsense it is.
     assert_eq!(utci(-1000.0, 50.0, 20.0, 1.0), -999.0);
-    assert!(fuori_intervallo(-1000.0, 20.0, 1.0).is_some());
+    assert!(estrapolata(-1000.0, 20.0, 1.0).is_some());
 }
 
 #[test]

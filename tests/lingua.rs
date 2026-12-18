@@ -140,3 +140,23 @@ fn i_termini_del_dominio_restano_gli_stessi_in_tutte_e_due() {
     assert!((INGLESE.progetto_scritto)("x").contains("Progetto"));
     assert!((INGLESE.giornale_in)("x").contains("giornale"));
 }
+
+#[test]
+fn ogni_categoria_ha_un_nome_in_entrambe_le_lingue() {
+    for messaggi in [&ITALIANO, &INGLESE] {
+        let nomi = messaggi.categorie_di_stress;
+        for (i, nome) in nomi.iter().enumerate() {
+            assert!(!nome.is_empty(), "categoria {i} senza nome");
+            assert_eq!(nomi.iter().filter(|n| *n == nome).count(), 1, "{nome}");
+        }
+    }
+}
+
+#[test]
+fn i_mesi_brevi() {
+    assert_eq!(ITALIANO.mesi_brevi[5], "giu");
+    assert_eq!(INGLESE.mesi_brevi[5], "Jun");
+    for messaggi in [&ITALIANO, &INGLESE] {
+        assert!(messaggi.mesi_brevi.iter().all(|m| !m.is_empty()));
+    }
+}
