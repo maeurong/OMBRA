@@ -16,6 +16,7 @@ use solweig_vendorato::api::{
     PropertyViews, SurfaceViews, SvfIntermediate, SvfViews, ThermalStateViews, TimestepInputs,
     OUT_ALL,
 };
+use solweig_vendorato::wall_aspect::compute_wall_aspect_pure;
 use std::sync::OnceLock;
 
 pub use solweig_vendorato::api::{HumanScalars, WeatherScalars};
@@ -203,6 +204,136 @@ pub fn sky_view_factor(
     strati: &[StratoDiChioma],
 ) -> Result<SkyViewFactor, String> {
     cielo(modello_di_superficie, passo_m, strati, false).map(|c| c.sky_view_factor)
+}
+
+/// What [`muri`] counts, for the Giornale.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConteggioDeiMuri {
+    /// Side of the aspect filter, in cells.
+    pub lato_del_filtro_celle: usize,
+    pub celle_muro: usize,
+    pub altezza_massima_m: f64,
+    /// Wall cells with no Edificio among their four neighbours: a terrain step.
+    /// A wall sits on the low cell, outside the footprint, so counting wall cells
+    /// outside an Edificio would count them all.
+    pub celle_muro_senza_edificio: usize,
+    /// Edifici (4-connected `costruite > 0`) touching the first or last row or column.
+    pub edifici_sul_bordo: usize,
+}
+
+/// The Muri of a Scenario, derived from its surface model: upstream's
+/// `findwalls` for the height, then the Goodwin filter for the aspect.
+///
+/// A step of at least `soglia_m` between a cell and its tallest cardinal
+/// neighbour is a wall, and it sits on the LOW cell. The outermost ring of the
+/// Griglia is never a wall. The aspect comes from the vendored
+/// `compute_wall_aspect_pure`; within half a filter of the edge it falls back to
+/// the DSM gradient. `costruite` only feeds the [`ConteggioDeiMuri`].
+///
+/// # Errors
+///
+/// With the message of the kernel if the aspect computation stops, which it
+/// does only when cancelled, and nothing here cancels it.
+pub fn muri(
+    modello_di_superficie: &Raster,
+    costruite: &Raster,
+    passo_m: f64,
+    soglia_m: f64,
+) -> Result<(Muri, ConteggioDeiMuri), String> {
+    let dsm = modello_di_superficie;
+    let (righe, colonne) = dsm.dim();
+    // solweig@41840b7 pysrc/solweig/physics/wallalgorithms.py:36-56
+    // (umep-solweig@ff5bc5c src/umep_solweig/functions/wallalgorithms.py:14-50:
+    // same rule, it pads the edge instead of leaving the ring to zero).
+    let soglia = soglia_m as f32;
+    let mut altezza = Raster::zeros((righe, colonne));
+    for r in 1..righe.saturating_sub(1) {
+        for c in 1..colonne.saturating_sub(1) {
+            let piu_alto = dsm[[r - 1, c]]
+                .max(dsm[[r + 1, c]])
+                .max(dsm[[r, c - 1]].max(dsm[[r, c + 1]]));
+            let muro = piu_alto - dsm[[r, c]];
+            altezza[[r, c]] = if muro < soglia { 0.0 } else { muro };
+        }
+    }
+    // solweig@41840b7 pysrc/solweig/models/surface.py:1164-1165: scale = 1 / pixel_size, as f32.
+    let scala = (1.0 / passo_m) as f32;
+    let orientamento_gradi =
+        compute_wall_aspect_pure(altezza.view(), scala, dsm.view(), None, None)
+            .map_err(str::to_owned)?;
+
+    // The filter side is not returned by the kernel, so the rule is repeated.
+    // solweig@41840b7 rust/src/wall_aspect.rs:157-163 (vendor/solweig/src/wall_aspect.rs:157-163)
+    let mut lato = ((scala + 1e-10) * 9.0).floor() as usize;
+    if lato <= 2 {
+        lato = 3;
+    } else if lato != 9 && lato.is_multiple_of(2) {
+        lato += 1;
+    }
+
+    let e_edificio = |r: usize, c: usize| costruite[[r, c]] > 0.0;
+    let mut celle_muro = 0;
+    let mut senza_edificio = 0;
+    for ((r, c), &h) in altezza.indexed_iter() {
+        if h > 0.0 {
+            celle_muro += 1;
+            let vicini = [
+                (r.wrapping_sub(1), c),
+                (r + 1, c),
+                (r, c.wrapping_sub(1)),
+                (r, c + 1),
+            ];
+            if !vicini
+                .iter()
+                .any(|&(a, b)| a < righe && b < colonne && e_edificio(a, b))
+            {
+                senza_edificio += 1;
+            }
+        }
+    }
+
+    let mut visto = Array2::<bool>::default((righe, colonne));
+    let mut sul_bordo = 0;
+    for r in 0..righe {
+        for c in 0..colonne {
+            if visto[[r, c]] || !e_edificio(r, c) {
+                continue;
+            }
+            let mut tocca = false;
+            let mut da_visitare = vec![(r, c)];
+            visto[[r, c]] = true;
+            while let Some((a, b)) = da_visitare.pop() {
+                tocca |= a == 0 || b == 0 || a + 1 == righe || b + 1 == colonne;
+                for (x, y) in [
+                    (a.wrapping_sub(1), b),
+                    (a + 1, b),
+                    (a, b.wrapping_sub(1)),
+                    (a, b + 1),
+                ] {
+                    if x < righe && y < colonne && !visto[[x, y]] && e_edificio(x, y) {
+                        visto[[x, y]] = true;
+                        da_visitare.push((x, y));
+                    }
+                }
+            }
+            sul_bordo += usize::from(tocca);
+        }
+    }
+
+    let altezza_massima_m = altezza.iter().copied().fold(0.0_f32, f32::max).into();
+    Ok((
+        Muri {
+            altezza,
+            orientamento_gradi,
+        },
+        ConteggioDeiMuri {
+            lato_del_filtro_celle: lato,
+            celle_muro,
+            altezza_massima_m,
+            celle_muro_senza_edificio: senza_edificio,
+            edifici_sul_bordo: sul_bordo,
+        },
+    ))
 }
 
 /// What the sky pass yields beyond the two published Sky view factor fields.

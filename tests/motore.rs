@@ -5,13 +5,15 @@
 //! Row 0 of every raster is the northernmost, and the azimuth is degrees from
 //! north clockwise, as everywhere else in the project.
 
+mod comune;
+
 use ombra::derivazione::{
     ChiomeRiunite, Raster, Stagione, StratoDiChioma, TRASMISSIVITA_CON_FOGLIE,
     TRASMISSIVITA_SENZA_FOGLIE,
 };
 use ombra::dominio::Data;
 use ombra::motore::{
-    self, ombre, sky_view_factor, versione, HumanScalars, IngressiDelloScenario, Muri,
+    self, muri, ombre, sky_view_factor, versione, HumanScalars, IngressiDelloScenario, Muri,
     PassataDelCielo, PassoDelloScenario, ProprietaDelSuolo, SkyViewFactor, StatoTermico,
     WeatherScalars, ALTEZZA_MINIMA_GRADI,
 };
@@ -1462,4 +1464,137 @@ fn con_due_strati_la_detrazione_non_somma_quelle_per_strato() {
         sotto_la_somma > 0.01,
         "nessuna cella condivisa toglie meno della somma per Strato: al più {sotto_la_somma}"
     );
+}
+
+/// A Muri record: the four layers of `muri-<caso>` (dsm, costruite, altezza,
+/// orientamento) and the pitch and threshold it was generated with.
+struct CasoMuri {
+    dsm: Raster,
+    costruite: Raster,
+    altezza: Raster,
+    orientamento: Raster,
+    passo_m: f64,
+    soglia_m: f64,
+}
+
+const CASI_MURI: [&str; 7] = [
+    "gradino",
+    "soglia",
+    "edificio-una-cella",
+    "edificio-sul-bordo",
+    "gradino-del-terreno",
+    "fascia-di-bordo",
+    "senza-edifici",
+];
+
+fn caso_muri(nome: &str) -> CasoMuri {
+    let (testa, campo) = comune::leggi_campo(&format!("muri-{nome}"));
+    let strato = |i: usize| {
+        campo
+            .index_axis(ndarray::Axis(0), i)
+            .to_owned()
+            .into_dimensionality::<ndarray::Ix2>()
+            .unwrap()
+    };
+    let numero = |chiave: &str| testa[chiave].as_float().unwrap();
+    CasoMuri {
+        dsm: strato(0),
+        costruite: strato(1),
+        altezza: strato(2),
+        orientamento: strato(3),
+        passo_m: numero("passo_m"),
+        soglia_m: numero("soglia_m"),
+    }
+}
+
+fn muri_del_caso(c: &CasoMuri) -> (Muri, motore::ConteggioDeiMuri) {
+    muri(&c.dsm, &c.costruite, c.passo_m, c.soglia_m).unwrap()
+}
+
+#[test]
+fn il_muro_cade_dal_lato_del_record() {
+    let c = caso_muri("gradino");
+    let (m, _) = muri_del_caso(&c);
+    let (righe, colonne) = c.dsm.dim();
+    let mut celle = 0;
+    for ((r, k), &h) in m.altezza.indexed_iter() {
+        assert_eq!(h, c.altezza[[r, k]], "altezza in ({r}, {k})");
+        if h > 0.0 {
+            celle += 1;
+            // The wall sits on the LOW cell: some cardinal neighbour is higher.
+            let vicini = [
+                (r.wrapping_sub(1), k),
+                (r + 1, k),
+                (r, k.wrapping_sub(1)),
+                (r, k + 1),
+            ];
+            let piu_alto = vicini
+                .iter()
+                .filter(|&&(a, b)| a < righe && b < colonne)
+                .any(|&(a, b)| c.dsm[[a, b]] > c.dsm[[r, k]]);
+            assert!(piu_alto, "({r}, {k}) ha un Muro ma non e' la cella bassa");
+        }
+    }
+    assert!(celle > 0, "il gradino non ha Muri");
+}
+
+#[test]
+fn i_muri_coincidono_con_monte() {
+    for nome in CASI_MURI {
+        let c = caso_muri(nome);
+        let (m, _) = muri_del_caso(&c);
+        assert_eq!(m.altezza, c.altezza, "{nome}: altezza");
+        assert_eq!(m.orientamento_gradi, c.orientamento, "{nome}: orientamento");
+    }
+}
+
+#[test]
+fn un_gradino_alto_quanto_la_soglia_e_un_muro() {
+    let (_, n) = muri_del_caso(&caso_muri("soglia"));
+    assert!(n.celle_muro > 0);
+}
+
+#[test]
+fn senza_edifici_i_muri_sono_zero() {
+    let (m, n) = muri_del_caso(&caso_muri("senza-edifici"));
+    assert_eq!(n.celle_muro, 0);
+    assert!(m.altezza.iter().all(|&h| h == 0.0));
+}
+
+#[test]
+fn il_filtro_ha_un_lato_dispari_di_almeno_tre() {
+    let piatto = Raster::zeros((20, 20));
+    let lato = |passo_m: f64| {
+        muri(&piatto, &piatto, passo_m, 1.0)
+            .unwrap()
+            .1
+            .lato_del_filtro_celle
+    };
+    assert_eq!([lato(1.0), lato(2.0), lato(4.0), lato(10.0)], [9, 5, 3, 3]);
+}
+
+#[test]
+fn una_soglia_piu_alta_dell_edificio_non_fa_muri() {
+    let c = caso_muri("gradino");
+    let (m, n) = muri(&c.dsm, &c.costruite, c.passo_m, 50.0).unwrap();
+    assert_eq!(n.celle_muro, 0);
+    assert!(m.altezza.iter().all(|&h| h == 0.0));
+}
+
+#[test]
+fn il_gradino_del_terreno_si_conta() {
+    let (_, n) = muri_del_caso(&caso_muri("gradino-del-terreno"));
+    assert!(n.celle_muro > 0);
+    assert_eq!(n.celle_muro_senza_edificio, n.celle_muro);
+    let (_, n) = muri_del_caso(&caso_muri("edificio-una-cella"));
+    assert_eq!(n.celle_muro_senza_edificio, 0);
+}
+
+#[test]
+fn l_edificio_sul_bordo_si_conta() {
+    for nome in CASI_MURI {
+        let (_, n) = muri_del_caso(&caso_muri(nome));
+        let atteso = usize::from(nome == "edificio-sul-bordo");
+        assert_eq!(n.edifici_sul_bordo, atteso, "{nome}");
+    }
 }
