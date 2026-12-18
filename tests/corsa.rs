@@ -674,10 +674,10 @@ fn il_giornale_registra_ingressi_versioni_scelte_e_inviluppi() {
         Some(motore::versione().commit.as_str())
     );
     // Written out and not read from the build: the Impronta takes the version
-    // and not the way a field is computed, so the version that stopped
-    // counting twice the sky two canopy layers share is a number this test
-    // has to name.
-    assert_eq!(tabella["binario"]["versione"].as_str(), Some("0.3.0"));
+    // and not the way a field is computed, so each version that changes a
+    // field is a number this test has to name. 0.3.0 stopped counting twice
+    // the sky two canopy layers share; 0.4.0 took the sun from upstream's SPA.
+    assert_eq!(tabella["binario"]["versione"].as_str(), Some("0.4.0"));
     assert_eq!(tabella["griglia"]["nx"].as_integer(), Some(6));
     assert_eq!(
         tabella["derivazione"]["celle_costruite"].as_integer(),
@@ -780,14 +780,15 @@ fn scrivi_epw(dir: &std::path::Path, fuso: f64) -> PathBuf {
     scrivi_epw_di(dir, fuso, &due_giorni("0"))
 }
 
-/// Runs a Corsa of forty-eight Ore at `latitudine` and checks it against the
-/// sun of `k + 0:30`, Ora by Ora: the series of a Punto, and the map of the
-/// hours in the sun. Returns the series and the elevation of the sun at 23:30
-/// of the first day, which is the sun of Ora 23.
-fn cammina_col_sole_al_centro(nome: &str, latitudine: f64) -> (Vec<f64>, f64) {
+/// Runs a Corsa of forty-eight Ore at `latitudine`, with a weather file on the
+/// clock `fuso`, and checks it against the sun of `k + 0:30`, Ora by Ora: the
+/// series of a Punto, and the map of the hours in the sun. Returns the series
+/// and the elevation of the sun at 23:30 of the first day, which is the sun of
+/// Ora 23.
+fn cammina_col_sole_al_centro(nome: &str, latitudine: f64, fuso: f64) -> (Vec<f64>, f64) {
     const ORE: u32 = 48;
     let dir = tempdir_di_prova(nome);
-    let epw = scrivi_epw(&dir, 1.0);
+    let epw = scrivi_epw(&dir, fuso);
     let mut progetto = progetto_di_prova(21, vec![periodo("estate", 7, 15, ORE)]);
     progetto.griglia.origine.1 = latitudine;
     progetto.periodi[0].meteo = epw;
@@ -811,9 +812,10 @@ fn cammina_col_sole_al_centro(nome: &str, latitudine: f64) -> (Vec<f64>, f64) {
         ombra::sole::posizione(
             progetto.periodi[0].inizio,
             ora_locale_h,
-            1.0,
+            fuso,
             latitudine,
             12.56,
+            213.0,
         )
         .unwrap()
     };
@@ -869,7 +871,7 @@ fn cammina_col_sole_al_centro(nome: &str, latitudine: f64) -> (Vec<f64>, f64) {
 /// in that Ora. Forty-eight Ore, so the walk goes past the twenty-fourth.
 #[test]
 fn il_sole_di_un_ora_e_quello_del_suo_centro() {
-    let (serie, altezza_alle_23_30) = cammina_col_sole_al_centro("sole-al-centro", 43.07);
+    let (serie, altezza_alle_23_30) = cammina_col_sole_al_centro("sole-al-centro", 43.07, 1.0);
     // At Bastia Ora 23 is night under any convention: the walk says nothing
     // about it here beyond the zero.
     assert!(altezza_alle_23_30 < 0.0);
@@ -881,12 +883,20 @@ fn il_sole_di_un_ora_e_quello_del_suo_centro() {
 /// apart, so the same walk is taken where the sun does not set in July.
 #[test]
 fn l_ora_23_ha_il_sole_delle_23_e_30_anche_dove_a_quell_ora_e_giorno() {
-    let (serie, altezza_alle_23_30) = cammina_col_sole_al_centro("sole-di-mezzanotte", 75.0);
+    let (serie, altezza_alle_23_30) = cammina_col_sole_al_centro("sole-di-mezzanotte", 75.0, 1.0);
     assert!(
         altezza_alle_23_30 > 0.0,
         "a 75 gradi nord il sole delle 23:30 di luglio è sopra l'orizzonte"
     );
     assert!(serie[23] > 0.0, "e il Punto, all'Ora 23, lo vede");
+}
+
+/// The sun of a Corsa runs on the weather file's clock. 1.5 hours ahead of UTC
+/// is not the whole hour the longitude would give (12.56 / 15 rounds to 1), and
+/// half an hour of clock is what the walk already tells apart.
+#[test]
+fn il_sole_della_corsa_ha_il_fuso_del_file_meteo() {
+    cammina_col_sole_al_centro("sole-col-fuso-del-file", 43.07, 1.5);
 }
 
 /// The nights the shadow check counts are counted with the sun of the centre.
@@ -913,6 +923,7 @@ fn la_verifica_dell_ombra_conta_le_notti_col_sole_del_centro() {
                         fuso,
                         43.07,
                         12.56,
+                        213.0,
                     )
                     .unwrap()
                     .altezza_gradi

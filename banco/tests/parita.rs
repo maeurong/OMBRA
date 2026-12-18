@@ -152,8 +152,9 @@ fn muri_alla_findwalls(dsm: &Raster) -> Raster {
 /// The weather is a made-up clear afternoon, the same on both sides: the
 /// bench compares the step, not the weather.
 fn le_sei_ore() -> Vec<WeatherScalars> {
-    let sole =
-        |ora: f64| posizione(GIORNO, ora, FUSO, LATITUDINE, LONGITUDINE).expect("il 21 giugno");
+    let sole = |ora: f64| {
+        posizione(GIORNO, ora, FUSO, LATITUDINE, LONGITUDINE, 0.0).expect("il 21 giugno")
+    };
     let giornata: Vec<f64> = (0..1440)
         .map(|minuto| sole(f64::from(minuto) / 60.0).altezza_gradi)
         .collect();

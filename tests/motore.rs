@@ -27,6 +27,8 @@ const LONGITUDINE: f64 = 12.56;
 /// July hour here is one hour behind the wall clock an Italian would read, and
 /// that is the correct reading of the measurement.
 const FUSO: f64 = 1.0;
+/// The weather station's, as a Corsa takes it from the EPW.
+const QUOTA: f64 = 213.0;
 
 fn luglio() -> Data {
     Data {
@@ -50,7 +52,7 @@ fn culminazione(data: Data) -> (f64, PosizioneSolare) {
             let ora = minuto as f64 / 60.0;
             (
                 ora,
-                posizione(data, ora, FUSO, LATITUDINE, LONGITUDINE).unwrap(),
+                posizione(data, ora, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap(),
             )
         })
         .fold(
@@ -86,18 +88,20 @@ fn a_un_ora_dell_orologio_fissa_il_sole_sta_dove_deve() {
     // The one assertion in this file tied to the clock rather than to the shape
     // of the day. Everything that scans for a culmination is blind to a time
     // error by construction: shift the clock and the culmination moves with it.
-    // 170.17 degrees is where the sun is over Bastia Umbra at 12:00 of the local
-    // solar clock on 15 July. Drop the equation of time and it reads 173.80,
-    // drop the longitude and it reads 142.19, get the offset wrong by an hour
-    // and it reads 137.72: half a degree of tolerance refuses all three.
-    let mezzogiorno = posizione(luglio(), 12.0, FUSO, LATITUDINE, LONGITUDINE).unwrap();
+    // 170.10 degrees is where the sun is over Bastia Umbra at 12:00 of the local
+    // solar clock on 15 July, at 68.17 of elevation (upstream's SPA, measured
+    // on the port). Move the clock by the six minutes of the equation of time
+    // and it reads 173.84, drop the longitude and it reads 142.29, get the
+    // offset wrong by an hour and it reads 137.83: half a degree of tolerance
+    // refuses all three.
+    let mezzogiorno = posizione(luglio(), 12.0, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap();
     assert!(
-        (mezzogiorno.azimut_gradi - 170.17).abs() < 0.5,
+        (mezzogiorno.azimut_gradi - 170.10).abs() < 0.5,
         "azimut alle 12:00: {}",
         mezzogiorno.azimut_gradi
     );
     assert!(
-        (mezzogiorno.altezza_gradi - 68.35).abs() < 0.5,
+        (mezzogiorno.altezza_gradi - 68.17).abs() < 0.5,
         "altezza alle 12:00: {}",
         mezzogiorno.altezza_gradi
     );
@@ -105,13 +109,14 @@ fn a_un_ora_dell_orologio_fissa_il_sole_sta_dove_deve() {
 
 #[test]
 fn l_alba_e_il_tramonto_cadono_all_ora_giusta_dell_orologio() {
-    // Sunrise at 04:48 and sunset at 19:42 of the local solar clock, twelve
-    // minutes either side of each crossing. The sun climbs about ten degrees an
+    // Sunrise at 04:46 and sunset at 19:46 of the local solar clock, refraction
+    // included (upstream's SPA, measured on the port), and each probe within
+    // eight minutes of its crossing. The sun climbs about ten degrees an
     // hour here, so the box below is two degrees tall: any time error worth the
     // name — a quarter of an hour of equation of time, fifty minutes of
     // longitude, a whole hour of offset — pushes the sun out of it.
     for (ora, atteso) in [(4.7, -2.0..0.0), (4.9, 0.0..2.0)] {
-        let sole = posizione(luglio(), ora, FUSO, LATITUDINE, LONGITUDINE).unwrap();
+        let sole = posizione(luglio(), ora, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap();
         assert!(
             atteso.contains(&sole.altezza_gradi),
             "all'alba, alle {ora}, altezza {} fuori da {atteso:?}",
@@ -119,7 +124,7 @@ fn l_alba_e_il_tramonto_cadono_all_ora_giusta_dell_orologio() {
         );
     }
     for (ora, atteso) in [(19.6, 0.0..2.0), (19.8, -2.0..0.0)] {
-        let sole = posizione(luglio(), ora, FUSO, LATITUDINE, LONGITUDINE).unwrap();
+        let sole = posizione(luglio(), ora, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap();
         assert!(
             atteso.contains(&sole.altezza_gradi),
             "al tramonto, alle {ora}, altezza {} fuori da {atteso:?}",
@@ -137,6 +142,7 @@ fn il_sole_gira_da_est_a_ovest_passando_per_il_sud() {
         FUSO,
         LATITUDINE,
         LONGITUDINE,
+        QUOTA,
     )
     .unwrap();
     let sera = posizione(
@@ -145,6 +151,7 @@ fn il_sole_gira_da_est_a_ovest_passando_per_il_sud() {
         FUSO,
         LATITUDINE,
         LONGITUDINE,
+        QUOTA,
     )
     .unwrap();
     assert!(
@@ -167,8 +174,8 @@ fn un_ora_oltre_la_ventiquattresima_e_la_stessa_ora_del_giorno_dopo() {
         giorno: 16,
         ..luglio()
     };
-    let oltre = posizione(luglio(), 30.5, FUSO, LATITUDINE, LONGITUDINE).unwrap();
-    let dopo = posizione(domani, 6.5, FUSO, LATITUDINE, LONGITUDINE).unwrap();
+    let oltre = posizione(luglio(), 30.5, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap();
+    let dopo = posizione(domani, 6.5, FUSO, LATITUDINE, LONGITUDINE, QUOTA).unwrap();
     assert!(
         (oltre.altezza_gradi - dopo.altezza_gradi).abs() < 1e-9
             && (oltre.azimut_gradi - dopo.azimut_gradi).abs() < 1e-9,
@@ -183,7 +190,7 @@ fn una_data_che_non_e_una_data_non_ha_posizione_solare() {
         mese: 2,
         giorno: 30,
     };
-    assert!(posizione(inesistente, 12.0, FUSO, LATITUDINE, LONGITUDINE).is_none());
+    assert!(posizione(inesistente, 12.0, FUSO, LATITUDINE, LONGITUDINE, QUOTA).is_none());
 }
 
 /// A flat domain at `quota`, with a 10 m tower at the centre.

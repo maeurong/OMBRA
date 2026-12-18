@@ -317,17 +317,26 @@ fn coordinate(griglia: &Griglia, meteo: Result<&Epw, &MeteoError>) -> Result<Luo
     // guess with a whole hour of granularity — fifteen degrees of hour angle,
     // enough to move every shadow — and it cannot represent the half-hour and
     // quarter-hour zones at all.
-    let (fuso_ore, fonte_del_fuso, minuti_del_file_meteo) = match meteo {
-        Ok(epw) => (epw.fuso_ore, FONTE_FILE_METEO, Some(epw.minuti.clone())),
+    // The altitude of the sun's observer is the station's, as upstream's
+    // `Location.from_epw` (solweig@41840b7 pysrc/solweig/models/location.py:221),
+    // and 0 without a file, as its default (:65).
+    let (fuso_ore, quota_m, fonte_del_fuso, minuti_del_file_meteo) = match meteo {
+        Ok(epw) => (
+            epw.fuso_ore,
+            epw.quota_m,
+            FONTE_FILE_METEO,
+            Some(epw.minuti.clone()),
+        ),
         // Read, and not hourly: no fallback. The longitude can stand in for a
         // time zone, nothing can stand in for the hours.
         Err(e) if e.non_orario() => return Err(CorsaError::MeteoNonOrario(e.to_string())),
-        Err(_) => ((longitudine / 15.0).round(), FONTE_LONGITUDINE, None),
+        Err(_) => ((longitudine / 15.0).round(), 0.0, FONTE_LONGITUDINE, None),
     };
     Ok(Luogo {
         latitudine,
         longitudine,
         fuso_ore,
+        quota_m,
         fonte_del_fuso,
         minuti_del_file_meteo,
     })
@@ -338,6 +347,7 @@ struct Luogo {
     latitudine: f64,
     longitudine: f64,
     fuso_ore: f64,
+    quota_m: f64,
     fonte_del_fuso: &'static str,
     minuti_del_file_meteo: Option<Vec<u32>>,
 }
@@ -387,9 +397,10 @@ fn centroide(raster: &Raster, dentro: impl Fn(usize, usize, f32) -> bool) -> Opt
 /// The angle, in degrees, between the direction the shadow of the buildings runs
 /// in and the direction opposite the sun.
 ///
-/// The sun position comes from `crate::sole`, computed here and never asked of
-/// the Motore: a check that shares its source with what it checks verifies
-/// nothing.
+/// The sun position comes from `crate::sole`, and the Motore receives the same
+/// angles: the check verifies that the shadow falls opposite them, which is the
+/// orientation, the direction of the rows and the azimuth convention, and not
+/// whether the sun itself is right.
 fn scarto_dell_ombra(
     illuminata: &Raster,
     costruite: &Raster,
@@ -417,9 +428,9 @@ struct Marcia {
 /// The hours of the Periodo, one call to the Motore each, with the sun at the
 /// centre of each: `ora + CENTRO_DELL_ORA_H`.
 ///
-/// `ora_locale_h` runs past 24 on purpose: `sole::posizione` advances the day
-/// through the same argument, and twenty-four hours are three hundred and sixty
-/// degrees of hour angle, so 30:30 of the first day *is* 06:30 of the second.
+/// `ora_locale_h` runs past 24 on purpose: `sole::posizione` carries the hours
+/// past 24 into the calendar date, so 30:30 of the first day *is* 06:30 of the
+/// second.
 fn marcia(
     modello_di_superficie: &Raster,
     costruite: &Raster,
@@ -472,6 +483,7 @@ fn marcia(
             luogo.fuso_ore,
             luogo.latitudine,
             luogo.longitudine,
+            luogo.quota_m,
         )
         .ok_or_else(|| CorsaError::DataImpossibile {
             periodo: periodo.nome.clone(),
