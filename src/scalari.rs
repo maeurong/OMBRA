@@ -14,8 +14,8 @@
 //! the files in it that this module ports diverge from upstream's, and each
 //! divergence is noted where the code takes the upstream side.
 //!
-//! **A value the file declares missing should not get here.** The Corsa will
-//! stop first (plan C, task 3, not written yet). If one arrives anyway it
+//! **A value the file declares missing should not get here.** The Corsa stops
+//! first (`corsa::record_delle_ore`). If one arrives anyway it
 //! becomes NaN and not a default (upstream fills 20 degrees, 50 per cent,
 //! 0 W/m2 and 1013.25 hPa, `weather.py:488-493`), and what follows from the NaN
 //! is not uniform:
@@ -257,7 +257,7 @@ fn e_giorno(altitudine: f64, globale: f64) -> bool {
 /// it would not agree with one that covers both. The search runs back through
 /// the file, and round the circle only if the file is a whole year
 /// (`Epw::ore_prima_di`). Without such a record the value is 1.0 and `da` is
-/// `None`; the Giornale will say so (plan C, not written yet).
+/// `None`; the Giornale will say so (plan C, task 5b, not written yet).
 ///
 /// A record the file leaves without a value the index needs (air temperature,
 /// humidity, global radiation or pressure) is not an evening: the search goes on

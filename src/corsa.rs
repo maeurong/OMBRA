@@ -171,8 +171,7 @@ pub struct Campi {
     /// How much of the sky each cell sees, with and without the canopies.
     ///
     /// Not per hour: a sky view factor is geometry, so one per Corsa answers
-    /// for every hour of the Periodo. It is also the first quantity of the
-    /// radiative chain this program can report on its own.
+    /// for every hour of the Periodo.
     pub sky_view_factor: SkyViewFactor,
     /// The Temperatura media radiante of every cell, one raster per Ora.
     pub temperatura_media_radiante: Vec<Raster>,
@@ -202,20 +201,24 @@ pub struct SerieDiPunto {
     /// How much of the sky this cell sees, canopies included. One number and
     /// not a series: it does not change with the hour.
     pub sky_view_factor: f64,
-    /// The series below have one value per Ora, like `frazione_illuminata`.
-    /// NaN is "no value", as in the rest of the Giornale: an `Option` would
-    /// not serialise to TOML.
+    // The series that follow have one value per Ora, like
+    // `frazione_illuminata`. NaN is "no value", as in the rest of the
+    // Giornale: an `Option` would not serialise to TOML.
+    /// The Temperatura media radiante, °C, one value per Ora.
     pub temperatura_media_radiante: Vec<f64>,
-    /// NaN in an Ora whose record has no wind.
+    /// The UTCI, °C, one value per Ora: NaN in an Ora whose record has no wind.
     pub utci: Vec<f64>,
-    /// The four Flussi radiativi onto the person: shortwave down and up,
-    /// longwave down and up, W/m2.
+    /// K↓, the shortwave Flusso radiativo from above, W/m2, one value per Ora.
     pub k_giu: Vec<f64>,
+    /// K↑, the shortwave Flusso radiativo from below, W/m2, one value per Ora.
     pub k_su: Vec<f64>,
+    /// L↓, the longwave Flusso radiativo from above, W/m2, one value per Ora.
     pub l_giu: Vec<f64>,
+    /// L↑, the longwave Flusso radiativo from below, W/m2, one value per Ora.
     pub l_su: Vec<f64>,
-    /// The Ore, counted from zero, whose UTCI here is an extrapolation of the
-    /// polynomial, with the bound the inputs fall outside.
+    /// Not a series: only the Ore, counted from zero, whose UTCI at this cell
+    /// is an extrapolation of the polynomial, each with the bound its inputs
+    /// fall outside. Empty when every Ora is inside the fit.
     pub utci_estrapolata: Vec<(usize, LimiteSuperato)>,
 }
 
@@ -676,6 +679,8 @@ fn marcia(
         scelte.modello_di_cielo == ModelloDiCielo::Anisotropo,
     )
     .map_err(CorsaError::Motore)?;
+    // The two counts are dropped for now: the Giornale will carry them in the
+    // sections `[muri]` and `[suolo]` from plan C, task 5b.
     let (muri, _) = motore::muri(
         modello_di_superficie,
         costruite,
@@ -742,6 +747,7 @@ fn marcia(
     let (mut scarto_massimo, mut scarto_somma) = (0.0f64, 0.0f64);
     let mut notte_tutta_in_ombra = true;
 
+    debug_assert_eq!(record.len(), periodo.ore as usize, "one record per Ora");
     for (ora, &valori) in (0u32..periodo.ore).zip(record) {
         let sole = sole::posizione(
             periodo.inizio,
@@ -791,8 +797,10 @@ fn marcia(
         tempo_motore += inizio.elapsed();
         let illuminata = ombre.illuminata;
         stato = stato_termico::dopo_il_passo(uscita.stato, sole.altezza_gradi);
-        // The air of the record, the same over the whole Griglia: what
-        // `record_delle_ore` checked is there.
+        // The air of the record, the same over the whole Griglia.
+        // `record_delle_ore` has already stopped a Corsa whose record lacks
+        // either, so the NaN is never taken.
+        debug_assert!(valori.temperatura_c.is_some() && valori.umidita_relativa.is_some());
         let (ta, ur) = (
             valori.temperatura_c.unwrap_or(f64::NAN),
             valori.umidita_relativa.unwrap_or(f64::NAN),

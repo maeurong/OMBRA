@@ -5,11 +5,11 @@
 //! substring: a Giornale that does not re-read does not exist, because the page
 //! and the print sheet are renderings of that one file.
 
+mod comune;
+
 use ombra::giornale::{
     conta_provenienza, inviluppo, somma_di_controllo, Giornale, Impronta, Ingresso, ASSENTE,
 };
-mod comune;
-
 use ombra::motore;
 use std::collections::BTreeMap;
 use std::fs;
@@ -1409,6 +1409,12 @@ fn epw_con_le_temperature(temperature: &[&str]) -> ombra::meteo::Epw {
     ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe)).unwrap()
 }
 
+/// What the Giornale rounds a series to, 1e-4, carried through the UTCI.
+/// Measured gap between the series and the polynomial on the rounded Tmrt:
+/// at most 6.8e-5 over the 147 values of `la_utci_e_il_polinomio_sulla_tmrt`
+/// and `l_ora_k_prende_il_record_k`.
+const TOLLERANZA_DELLA_SERIE: f64 = 1e-3;
+
 #[test]
 fn l_ora_k_prende_il_record_k() {
     // Records at hours 1 to 4, 10 to 13 degrees. Ora 0 of the Periodo is the
@@ -1435,9 +1441,6 @@ fn l_ora_k_prende_il_record_k() {
         );
     }
 }
-
-/// What the Giornale rounds a series to, 1e-4, carried through the UTCI.
-const TOLLERANZA_DELLA_SERIE: f64 = 1e-3;
 
 /// One Corsa of the first Scenario and the first Periodo of `progetto`, on
 /// `epw`, through `esegui`: the weather goes in as it is, without a file.
@@ -1584,6 +1587,168 @@ fn le_serie_hanno_i_quattro_flussi() {
             );
         }
     }
+}
+
+/// Protects the clearness index carried into the first night of a Corsa
+/// (#21, `docs/ricerca/04-stato-termico.md:151`), not the Stato termico: a
+/// night of hours forgets that anyway. A Corsa that starts on the 16th looks
+/// back to the evening of the 15th for its night index, so its hours are the
+/// second half of the Corsa that starts on the 15th, cell by cell.
+#[test]
+fn una_corsa_dal_secondo_giorno_ritrova_la_sera_prima() {
+    let mut progetto = comune::caso_con_meteo_sintetico();
+    progetto.periodi.truncate(1);
+    progetto.periodi[0].inizio.giorno = 16;
+    progetto.periodi[0].ore = 24;
+    let epw = ombra::meteo::Epw::leggi(&progetto.periodi[0].meteo).unwrap();
+    let seconda = esegui_su(&progetto, &epw, "bastia-dal-16");
+    let tutta = &bastia_estate()
+        .campi
+        .as_ref()
+        .unwrap()
+        .temperatura_media_radiante;
+    let meta = &seconda.campi.as_ref().unwrap().temperatura_media_radiante;
+    assert_eq!(meta.len(), 24);
+    for (k, raster) in meta.iter().enumerate() {
+        assert!(
+            *raster == tutta[k + 24],
+            "Ora {k} del 16: la Corsa dal 15 e quella dal 16 non coincidono"
+        );
+    }
+}
+
+/// An hourly EPW of 15 July, every record as `riga_epw` writes it except the
+/// records of hours 9 to 13, which carry `mattina`.
+fn epw_con_la_mattina(mattina: &[(usize, &str)]) -> ombra::meteo::Epw {
+    let righe: Vec<String> = (1..=24)
+        .map(|ora| {
+            let cambia = if (9..=13).contains(&ora) {
+                mattina
+            } else {
+                &[]
+            };
+            riga_epw(7, 15, ora, "0", cambia)
+        })
+        .collect();
+    ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe)).unwrap()
+}
+
+/// The ground warmed by a clear morning is still warmer at the next Ora: the
+/// Stato termico goes from each Ora to the next, and a day keeps it. Two
+/// Corse whose records differ only in the radiation of hours 9 to 13, the
+/// same air and wind, compared at Ora 13, whose record is the same in both.
+#[test]
+fn lo_stato_termico_porta_la_mattina_nel_pomeriggio() {
+    const CONFRONTO: usize = 13;
+    let mut progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 14)]);
+    // South of the tower, in the sun at midday.
+    progetto.punti = vec![punto(1, (0.5, 0.5))];
+    let serena = epw_con_la_mattina(&[(14, "750"), (15, "800"), (16, "100")]);
+    let coperta = epw_con_la_mattina(&[(14, "150"), (15, "0"), (16, "150")]);
+    let [serena, coperta] =
+        [(&serena, "mattina-serena"), (&coperta, "mattina-coperta")].map(|(epw, nome)| {
+            esegui_su(&progetto, epw, nome)
+                .campi
+                .unwrap()
+                .serie
+                .remove(0)
+        });
+    assert_eq!(
+        serena.frazione_illuminata[CONFRONTO], 1.0,
+        "il Punto e' al sole"
+    );
+    let scarto = serena.temperatura_media_radiante[CONFRONTO]
+        - coperta.temperatura_media_radiante[CONFRONTO];
+    assert!(
+        scarto > 0.1,
+        "Ora {CONFRONTO}: dopo una mattina serena la Tmrt al sole e' {} K, dopo una coperta {} K",
+        serena.temperatura_media_radiante[CONFRONTO],
+        coperta.temperatura_media_radiante[CONFRONTO]
+    );
+}
+
+/// The other half of the same rule: at night the memory is off. Every Ora
+/// with the sun at or below the horizon sets `firstdaytime` back to 1
+/// (`stato_termico::dopo_il_passo`), so the next step starts from itself. Two
+/// Corse whose records differ only in the air of Ora 1, a night hour,
+/// compared at Ora 2, whose record is the same in both.
+#[test]
+fn di_notte_un_ora_non_ricorda_la_precedente() {
+    let progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 3)]);
+    let [calda, fresca] = [["24.0", "24.0", "24.0"], ["24.0", "14.0", "24.0"]]
+        .map(|temperature| epw_con_le_temperature(&temperature))
+        .map(|epw| esegui_su(&progetto, &epw, "notte").campi.unwrap());
+    assert!(
+        calda.temperatura_media_radiante[1] != fresca.temperatura_media_radiante[1],
+        "l'aria dell'Ora 1 non arriva alla Tmrt: il confronto non vede nulla"
+    );
+    assert!(
+        calda.temperatura_media_radiante[2] == fresca.temperatura_media_radiante[2],
+        "Ora 2: la notte ha ricordato l'Ora prima"
+    );
+}
+
+/// At midday of the clear day, a Punto in the sun takes more shortwave from
+/// above than from below, since every class of ground reflects at most a
+/// quarter of what reaches it (`suolo.rs`, albedo 0.05 to 0.25); and more
+/// longwave from below than from above, since sunlit ground is warmer than
+/// the air and a clear sky radiates less than the air at its temperature.
+/// A series that swapped down for up would break both.
+#[test]
+fn a_mezzogiorno_al_sole_i_flussi_vanno_nel_verso_giusto() {
+    const MEZZOGIORNO: usize = 24 + 12;
+    let serie = &bastia_estate().campi.as_ref().unwrap().serie;
+    let al_sole: Vec<_> = serie
+        .iter()
+        .filter(|una| una.frazione_illuminata[MEZZOGIORNO] == 1.0)
+        .collect();
+    assert!(
+        !al_sole.is_empty(),
+        "nessun Punto al sole a mezzogiorno del 16"
+    );
+    for una in al_sole {
+        assert!(
+            una.k_giu[MEZZOGIORNO] > una.k_su[MEZZOGIORNO],
+            "Punto {}: K giu {} contro K su {}",
+            una.punto,
+            una.k_giu[MEZZOGIORNO],
+            una.k_su[MEZZOGIORNO]
+        );
+        assert!(
+            una.l_su[MEZZOGIORNO] > una.l_giu[MEZZOGIORNO],
+            "Punto {}: L su {} contro L giu {}",
+            una.punto,
+            una.l_su[MEZZOGIORNO],
+            una.l_giu[MEZZOGIORNO]
+        );
+    }
+}
+
+#[test]
+fn la_utci_fuori_dal_polinomio_finisce_nell_elenco() {
+    // Ora 1: wind below half a metre per second. Ora 2: air above 50 degrees.
+    // Every other record is inside the fit.
+    let righe: Vec<String> = (1..=4)
+        .map(|ora| match ora {
+            2 => riga_epw(7, 15, ora, "0", &[(22, "0.3")]),
+            3 => riga_epw(7, 15, ora, "0", &[(7, "55.0")]),
+            _ => riga_epw(7, 15, ora, "0", &[]),
+        })
+        .collect();
+    let epw =
+        ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
+            .unwrap();
+    let mut progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 4)]);
+    progetto.punti = vec![punto(1, (0.5, 0.5))];
+    let esito = esegui_su(&progetto, &epw, "utci-estrapolata");
+    let serie = &esito.campi.as_ref().unwrap().serie[0];
+    assert_eq!(
+        serie.utci_estrapolata,
+        vec![
+            (1, ombra::comfort::LimiteSuperato::Vento),
+            (2, ombra::comfort::LimiteSuperato::TemperaturaDellAria),
+        ]
+    );
 }
 
 #[test]

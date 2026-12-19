@@ -254,7 +254,7 @@ pub enum Postura {
 }
 
 /// The three modelling choices a Progetto takes, each with a default, each part
-/// of the Impronta of a Corsa, which applies them.
+/// of the Impronta of a Corsa. The Corsa applies them.
 ///
 /// A misspelled key is an error and not a silent default: the Corsa would run
 /// with the default and the Impronta would record it as the choice.

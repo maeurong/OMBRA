@@ -386,8 +386,8 @@ pub fn sky_view_factor(
 // solweig@41840b7 pysrc/solweig/physics/wallalgorithms.py:50
 pub const SOGLIA_DEL_MURO_M: f64 = 1.0;
 
-/// What [`muri`] counts, for the Giornale: the Corsa will write it there from
-/// plan C on, not yet.
+/// What [`muri`] counts, for the Giornale: the Corsa will write it there in the
+/// section `[muri]` from plan C, task 5b; today it drops it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConteggioDeiMuri {
     /// Side of the aspect filter, in cells.
