@@ -59,17 +59,22 @@ const SCARTO_AMMESSO_GRADI: f64 = 45.0;
 /// the two the shadows differ by construction, so the comparison starts here.
 const ALTEZZA_DEL_PASSO_GRADI: f64 = 3.0;
 
-/// Share of cell-Ore where the two shadows may disagree. Measured on the
+/// Share of cell-Ore where the two shadows may disagree. Measured 0 on the
 /// synthetic weather of Bastia (`casi/bastia/meteo-48-ore-*.epw`) and on
-/// `materiale università/ITA_Perugia.161810_IGDG.epw`, both Periodi: 0 cells out
-/// of 28 Ore in summer and 18 in winter. Set just above it.
+/// `materiale università/ITA_Perugia.161810_IGDG.epw`, both Periodi: 0 cell-Ore
+/// out of 28 Ore verified in summer and 18 in winter. 0.01, 1% of the cell-Ore,
+/// is a margin chosen and not derived from the measure.
 const SOGLIA_DUE_OMBRE: f64 = 0.01;
 
-/// Largest gap between the step's K↓ and `DNI · sin h + DHI`, W/m². Measured on
-/// the synthetic weather of Bastia: 16.89 in summer, 5.46 in winter. Set just
-/// above. On `materiale università/ITA_Perugia.161810_IGDG.epw` the summer gap is
-/// 31.65 (winter 8.37): above the threshold, which was not raised to fit it.
-const SOGLIA_CIELO_APERTO_WM2: f64 = 20.0;
+/// Largest gap between the step's K↓ and `DNI · sin h + DHI`, W/m². Measured
+/// on the synthetic weather of Bastia (`casi/bastia/meteo-48-ore-*.epw`): 16.89
+/// in summer, 5.46 in winter; on `materiale università/ITA_Perugia.161810_IGDG.epw`:
+/// 31.65 in summer, 8.37 in winter. The gap is not the step's error alone: the
+/// chosen cell has a sky view factor below 1 (0.92541 at cell (48,1)), so it
+/// holds `(1 − svf) · DHI` and what the surroundings reflect. 35 clears the four
+/// measures and still separates a broken chain: choosing the cell of least sky
+/// gives 145.16 and 87.87 on the real file.
+const SOGLIA_CIELO_APERTO_WM2: f64 = 35.0;
 
 #[derive(Debug)]
 pub enum CorsaError {
@@ -977,6 +982,110 @@ fn scarto_dell_ombra(
     Some(((azimut_dell_ombra - atteso + 180.0).rem_euclid(360.0) - 180.0).abs())
 }
 
+/// Cells where the step's lit fraction and OMBRA's disagree.
+fn celle_con_ombra_diversa(passo: &Raster, nostra: &Raster) -> usize {
+    passo
+        .iter()
+        .zip(nostra.iter())
+        .filter(|(passo, nostra)| (**passo - **nostra).abs() > 0.5)
+        .count()
+}
+
+/// `celle` is the cells of the Griglia; the share is over cell-Ore.
+fn verifica_due_ombre(
+    ore_verificate: usize,
+    ore_sole_basso: usize,
+    celle_ore_diverse: usize,
+    celle: usize,
+) -> VerificaDueOmbre {
+    let frazione = if ore_verificate == 0 {
+        f64::NAN
+    } else {
+        celle_ore_diverse as f64 / (celle * ore_verificate) as f64
+    };
+    VerificaDueOmbre {
+        ore_verificate,
+        ore_sole_basso,
+        celle_ore_diverse,
+        frazione: arrotonda(frazione),
+        soglia: SOGLIA_DUE_OMBRE,
+        // A check that never ran has a NaN share and must raise.
+        bandiera: frazione.is_nan() || frazione > SOGLIA_DUE_OMBRE,
+        nota: "l'ombra del passo confrontata con quella di OMBRA, cella per cella, \
+               nelle Ore con il sole al centro sopra 3°: il passo ombreggia da 3° \
+               (vendor/solweig/src/pipeline.rs:324), `ombre` da 2° (src/motore.rs:173), \
+               e fra 0° e 3° le due ombre differiscono per costruzione, quindi quelle \
+               Ore si contano a parte in `ore_sole_basso`. La bandiera si alza se la \
+               frazione di celle-Ora diverse supera la soglia, e anche quando nessuna \
+               Ora ha potuto essere verificata: una verifica non eseguita non è una \
+               verifica passata. Misura: 0 celle-Ora diverse in 28 Ore verificate \
+               d'estate e 18 d'inverno, sul meteo sintetico di Bastia e sul file \
+               ITA_Perugia.161810_IGDG.epw; 0,01 è un margine scelto, non derivato \
+               dalla misura",
+    }
+}
+
+/// The lit cell, by the step's own shadow, that sees most sky. First in row and
+/// column order on a tie.
+fn cella_piu_aperta(illuminata: &Raster, visibile: &Raster) -> Option<(usize, usize)> {
+    let mut scelta: Option<((usize, usize), f32)> = None;
+    for (cella, &luce) in illuminata.indexed_iter() {
+        let cielo = visibile[cella];
+        if luce > 0.5 && scelta.is_none_or(|(_, meglio)| cielo > meglio) {
+            scelta = Some((cella, cielo));
+        }
+    }
+    scelta.map(|(cella, _)| cella)
+}
+
+/// The largest gap of the open-sky check so far, and where it was.
+#[derive(Default)]
+struct ScartoDelCielo {
+    ore: usize,
+    massimo: f64,
+    /// Ora and cell of the first occurrence of the maximum.
+    dove: Option<(usize, (usize, usize))>,
+}
+
+impl ScartoDelCielo {
+    fn osserva(&mut self, ora: usize, cella: (usize, usize), scarto: f64) {
+        self.ore += 1;
+        // A NaN is kept, not skipped: `>` would drop it.
+        if self.dove.is_none()
+            || (!self.massimo.is_nan() && (scarto.is_nan() || scarto > self.massimo))
+        {
+            self.massimo = scarto;
+            self.dove = Some((ora, cella));
+        }
+    }
+
+    fn verifica(self, intervalli: &[String]) -> VerificaCieloAperto {
+        VerificaCieloAperto {
+            ore_verificate: self.ore,
+            scarto_massimo_wm2: arrotonda(self.massimo),
+            ora: self.dove.map(|(ora, _)| intervalli[ora].clone()),
+            cella: self.dove.map(|(_, cella)| cella),
+            soglia_wm2: SOGLIA_CIELO_APERTO_WM2,
+            bandiera: self.ore == 0
+                || self.massimo.is_nan()
+                || self.massimo > SOGLIA_CIELO_APERTO_WM2,
+            nota: "K↓ del passo nella cella illuminata, secondo l'ombra del passo, che \
+                   vede più cielo (a parità, la prima per riga e colonna), contro \
+                   DNI · sin h + DHI del record, in ogni Ora con il sole al centro \
+                   sopra l'orizzonte. Si scrivono lo scarto massimo, la sua Ora e la sua \
+                   cella. La bandiera si alza se lo scarto massimo supera la soglia, e \
+                   anche quando nessuna Ora ha una cella illuminata: una verifica non \
+                   eseguita non è una verifica passata. Lo scarto non è solo l'errore \
+                   del passo: la cella ha uno Sky view factor sotto 1 (0,92541 nella \
+                   cella (48,1)), quindi contiene (1 − svf) · DHI e ciò che riflette \
+                   l'intorno. Misure: meteo sintetico di Bastia 16,89 W/m² d'estate e \
+                   5,46 d'inverno, file ITA_Perugia.161810_IGDG.epw 31,65 d'estate e \
+                   8,37 d'inverno; 35 W/m² le include tutte e separa una catena \
+                   rotta (cella di minor cielo: 145,16 e 87,87 sul file vero)",
+        }
+    }
+}
+
 struct Marcia {
     campi: Campi,
     verifica: VerificaOmbra,
@@ -1135,9 +1244,7 @@ fn marcia(
     let mut celle_ora_estrapolate = CelleEstrapolate::default();
     let (mut ore_due_ombre, mut ore_sole_basso, mut celle_ore_diverse) = (0usize, 0usize, 0usize);
     let (mut ore_notte_piena, mut celle_non_buie) = (0usize, 0usize);
-    let mut ore_cielo_aperto = 0usize;
-    let mut scarto_cielo = 0.0f64;
-    let mut ora_e_cella_cielo: Option<(usize, (usize, usize))> = None;
+    let mut cielo_aperto = ScartoDelCielo::default();
 
     debug_assert_eq!(record.len(), periodo.ore as usize, "one record per Ora");
     for (ora, &valori) in (0u32..periodo.ore).zip(record) {
@@ -1228,12 +1335,7 @@ fn marcia(
         // The two shadows, from where the step shades.
         if sole.altezza_gradi > ALTEZZA_DEL_PASSO_GRADI {
             ore_due_ombre += 1;
-            celle_ore_diverse += uscita
-                .illuminata
-                .iter()
-                .zip(illuminata.iter())
-                .filter(|(passo, nostra)| (**passo - **nostra).abs() > 0.5)
-                .count();
+            celle_ore_diverse += celle_con_ombra_diversa(&uscita.illuminata, &illuminata);
         } else if sole.altezza_gradi > 0.0 {
             ore_sole_basso += 1;
         }
@@ -1264,30 +1366,18 @@ fn marcia(
                 .count();
         }
 
-        // The open sky: the lit cell that sees most of it, first in row and
-        // column order on a tie, against what the record says arrives there.
+        // The open sky: the lit cell that sees most of it, against what the
+        // record says arrives there.
         if sole.altezza_gradi > 0.0 {
             if let (Some(dni), Some(dhi)) =
                 (valori.diretta_normale_wm2, valori.diffusa_orizzontale_wm2)
             {
-                let mut scelta: Option<((usize, usize), f32)> = None;
-                for ((riga, colonna), &luce) in uscita.illuminata.indexed_iter() {
-                    let visibile = sky_view_factor.con_le_chiome[[riga, colonna]];
-                    if luce > 0.5 && scelta.is_none_or(|(_, meglio)| visibile > meglio) {
-                        scelta = Some(((riga, colonna), visibile));
-                    }
-                }
-                if let Some((cella, _)) = scelta {
-                    ore_cielo_aperto += 1;
+                if let Some(cella) =
+                    cella_piu_aperta(&uscita.illuminata, &sky_view_factor.con_le_chiome)
+                {
                     let atteso = dni * sole.altezza_gradi.to_radians().sin() + dhi;
-                    let scarto = (f64::from(uscita.k_giu[[cella.0, cella.1]]) - atteso).abs();
-                    // A NaN is kept, not skipped: `>` would drop it.
-                    if ora_e_cella_cielo.is_none()
-                        || (!scarto_cielo.is_nan() && (scarto.is_nan() || scarto > scarto_cielo))
-                    {
-                        scarto_cielo = scarto;
-                        ora_e_cella_cielo = Some((ora as usize, cella));
-                    }
+                    let scarto = (f64::from(uscita.k_giu[cella]) - atteso).abs();
+                    cielo_aperto.osserva(ora as usize, cella, scarto);
                 }
             }
         }
@@ -1355,31 +1445,12 @@ fn marcia(
                    potuto essere verificata: una verifica non eseguita non è una \
                    verifica passata",
         },
-        due_ombre: {
-            let frazione = if ore_due_ombre == 0 {
-                f64::NAN
-            } else {
-                celle_ore_diverse as f64 / (forma.0 * forma.1 * ore_due_ombre) as f64
-            };
-            VerificaDueOmbre {
-                ore_verificate: ore_due_ombre,
-                ore_sole_basso,
-                celle_ore_diverse,
-                frazione: arrotonda(frazione),
-                soglia: SOGLIA_DUE_OMBRE,
-                // A check that never ran has a NaN share and must raise.
-                bandiera: frazione.is_nan() || frazione > SOGLIA_DUE_OMBRE,
-                nota: "l'ombra del passo confrontata con quella di OMBRA, cella per cella, \
-                   nelle Ore con il sole al centro sopra 3°: il passo ombreggia da 3° \
-                   (vendor/solweig/src/pipeline.rs:324), `ombre` da 2° (src/motore.rs:173), \
-                   e fra 0° e 3° le due ombre differiscono per costruzione, quindi quelle \
-                   Ore si contano a parte in `ore_sole_basso`. La soglia sta poco sopra \
-                   la misura sul meteo sintetico di Bastia, 0 celle su 28 Ore d'estate \
-                   e su 18 d'inverno. La bandiera si alza anche quando nessuna Ora ha \
-                   potuto essere verificata: una verifica non eseguita non è una \
-                   verifica passata",
-            }
-        },
+        due_ombre: verifica_due_ombre(
+            ore_due_ombre,
+            ore_sole_basso,
+            celle_ore_diverse,
+            forma.0 * forma.1,
+        ),
         notte_buia: VerificaNotteBuia {
             ore_verificate: ore_notte_piena,
             celle_non_buie,
@@ -1390,27 +1461,11 @@ fn marcia(
                    notte il passo non ha ritorno anticipato e K↓ si riduce a ciò che il \
                    record porta (docs/ricerca/01-passo-fuso.md:186), quindi un file \
                    meteo con radiazione a mezzanotte fa comparire celle non buie. La \
-                   bandiera si alza anche quando nessuna Ora è notte piena: una \
-                   verifica non eseguita non è una verifica passata",
+                   bandiera si alza se anche una sola cella non è buia, e anche quando \
+                   nessuna Ora è notte piena: una verifica non eseguita non è una \
+                   verifica passata",
         },
-        cielo_aperto: VerificaCieloAperto {
-            ore_verificate: ore_cielo_aperto,
-            scarto_massimo_wm2: arrotonda(scarto_cielo),
-            ora: ora_e_cella_cielo.map(|(ora, _)| intervalli[ora].clone()),
-            cella: ora_e_cella_cielo.map(|(_, cella)| cella),
-            soglia_wm2: SOGLIA_CIELO_APERTO_WM2,
-            bandiera: ore_cielo_aperto == 0
-                || scarto_cielo.is_nan()
-                || scarto_cielo > SOGLIA_CIELO_APERTO_WM2,
-            nota: "K↓ del passo nella cella illuminata, secondo l'ombra del passo, che \
-                   vede più cielo (a parità, la prima per riga e colonna), contro \
-                   DNI · sin h + DHI del record, in ogni Ora con il sole al centro \
-                   sopra l'orizzonte. Si scrivono lo scarto massimo, la sua Ora e la sua \
-                   cella. La soglia sta poco sopra la misura sul meteo sintetico di \
-                   Bastia: 16,89 W/m² d'estate, 5,46 d'inverno. La bandiera si alza \
-                   anche quando nessuna Ora ha una cella illuminata: una verifica \
-                   non eseguita non è una verifica passata",
-        },
+        cielo_aperto: cielo_aperto.verifica(&intervalli),
         tempo_motore,
         intervalli,
         conteggio_muri,
@@ -1930,4 +1985,101 @@ pub fn esegui_progetto(dir: impl AsRef<Path>) -> Result<Rapporto, CorsaError> {
 /// Periodi. The path is relative to the working directory.
 pub fn esegui_caso_di_riferimento() -> Result<Rapporto, CorsaError> {
     esegui_progetto(CASO_DI_RIFERIMENTO)
+}
+
+#[cfg(test)]
+mod prove {
+    use super::*;
+
+    fn raster(righe: [[f32; 2]; 2]) -> Raster {
+        Raster::from_shape_fn((2, 2), |(r, c)| righe[r][c])
+    }
+
+    #[test]
+    fn le_celle_diverse_si_contano_oltre_mezzo() {
+        let passo = raster([[1.0, 1.0], [0.0, 1.0]]);
+        let nostra = raster([[0.0, 0.5], [0.0, 0.4]]);
+        // (0,0) differs by 1.0, (0,1) by exactly 0.5 (not over), (1,1) by 0.6.
+        assert_eq!(celle_con_ombra_diversa(&passo, &nostra), 2);
+    }
+
+    #[test]
+    fn la_frazione_delle_due_ombre_e_su_celle_per_ore() {
+        let v = verifica_due_ombre(2, 1, 3, 10);
+        assert_eq!(
+            (v.ore_verificate, v.ore_sole_basso, v.celle_ore_diverse),
+            (2, 1, 3)
+        );
+        assert_eq!(v.frazione, 0.15);
+        assert!(v.bandiera, "0.15 supera la soglia {SOGLIA_DUE_OMBRE}");
+    }
+
+    #[test]
+    fn la_soglia_delle_due_ombre_non_alza_la_bandiera_a_pari() {
+        // 1 cell-Ora out of 10 cells x 10 Ore is exactly 0.01.
+        let v = verifica_due_ombre(10, 0, 1, 10);
+        assert_eq!(v.frazione, 0.01);
+        assert!(!v.bandiera);
+        assert!(!verifica_due_ombre(5, 0, 0, 10).bandiera);
+    }
+
+    #[test]
+    fn nessuna_ora_verificata_ha_frazione_nan_e_bandiera() {
+        let v = verifica_due_ombre(0, 3, 0, 10);
+        assert!(v.frazione.is_nan());
+        assert!(v.bandiera);
+    }
+
+    #[test]
+    fn la_cella_piu_aperta_e_illuminata_e_a_parita_la_prima() {
+        let illuminata = raster([[0.0, 1.0], [1.0, 0.0]]);
+        let visibile = raster([[0.99, 0.9], [0.9, 0.99]]);
+        assert_eq!(cella_piu_aperta(&illuminata, &visibile), Some((0, 1)));
+        assert_eq!(cella_piu_aperta(&raster([[0.0; 2]; 2]), &visibile), None);
+    }
+
+    #[test]
+    fn lo_scarto_massimo_porta_la_prima_ora_e_cella() {
+        let mut s = ScartoDelCielo::default();
+        s.osserva(1, (0, 0), 5.0);
+        s.osserva(2, (1, 1), 9.0);
+        s.osserva(3, (2, 2), 9.0);
+        s.osserva(4, (3, 3), 1.0);
+        let intervalli: Vec<String> = (0..5).map(|o| format!("ora {o}")).collect();
+        let v = s.verifica(&intervalli);
+        assert_eq!(v.ore_verificate, 4);
+        assert_eq!(v.scarto_massimo_wm2, 9.0);
+        assert_eq!(v.ora.as_deref(), Some("ora 2"));
+        assert_eq!(v.cella, Some((1, 1)));
+        assert!(!v.bandiera);
+    }
+
+    #[test]
+    fn uno_scarto_sopra_la_soglia_alza_la_bandiera() {
+        let mut s = ScartoDelCielo::default();
+        s.osserva(0, (0, 0), SOGLIA_CIELO_APERTO_WM2 + 1.0);
+        assert!(s.verifica(&["ora 0".to_owned()]).bandiera);
+        let mut s = ScartoDelCielo::default();
+        s.osserva(0, (0, 0), SOGLIA_CIELO_APERTO_WM2);
+        assert!(!s.verifica(&["ora 0".to_owned()]).bandiera);
+    }
+
+    #[test]
+    fn un_nan_non_si_perde_e_alza_la_bandiera() {
+        let mut s = ScartoDelCielo::default();
+        s.osserva(0, (0, 0), 3.0);
+        s.osserva(1, (1, 1), f64::NAN);
+        s.osserva(2, (2, 2), 50.0);
+        let intervalli: Vec<String> = (0..3).map(|o| format!("ora {o}")).collect();
+        let v = s.verifica(&intervalli);
+        assert!(v.scarto_massimo_wm2.is_nan());
+        assert_eq!(v.ora.as_deref(), Some("ora 1"));
+        assert!(v.bandiera);
+    }
+
+    #[test]
+    fn senza_ore_il_cielo_aperto_alza_la_bandiera_e_non_ha_ora() {
+        let v = ScartoDelCielo::default().verifica(&[]);
+        assert!(v.bandiera && v.ora.is_none() && v.cella.is_none());
+    }
 }

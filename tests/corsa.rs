@@ -3024,3 +3024,22 @@ fn una_verifica_mai_eseguita_alza_la_bandiera_anche_per_le_tre_nuove() {
     assert_eq!(v["ore_verificate"].as_integer(), Some(0));
     assert_eq!(v["bandiera"].as_bool(), Some(true));
 }
+
+#[test]
+fn un_ora_di_diffusa_alta_e_lo_scarto_massimo_del_cielo_aperto() {
+    // Column 16, diffuse horizontal radiation, 800 W/m2 in Ora 12 only: the lit
+    // cell that sees most sky has a sky view factor below 1, so the gap of that
+    // Ora holds (1 - svf) * DHI and it is the largest of the Periodo, above the
+    // threshold.
+    let esito = esegui_bastia_con_colonna("bastia-diffusa-alta", 24, 15, &[(12, "800")]);
+    let tabella = rileggi(&esito.giornale);
+    let v = tabella["verifica_cielo_aperto"].as_table().unwrap();
+    let intervalli = tabella["ore"]["intervalli"].as_array().unwrap();
+    assert_eq!(v["ora"].as_str(), intervalli[12].as_str());
+    let scarto = numero(&v["scarto_massimo_wm2"]);
+    assert!(
+        scarto > numero(&v["soglia_wm2"]) && scarto < 800.0,
+        "scarto {scarto}"
+    );
+    assert_eq!(v["bandiera"].as_bool(), Some(true));
+}
