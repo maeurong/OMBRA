@@ -474,11 +474,9 @@ struct StatoTermicoCitato {
     iniziale: StatoInizialeCitato,
     criterio_di_notte: &'static str,
     clearness_della_prima_notte: ClearnessCitato,
-    /// How many Ore of the Periodo are computed from the initial state or from
-    /// the state of a day that began on it: 0 when the first Ora is night, the
-    /// index of the first night Ora plus one when the Periodo begins by day
-    /// (that Ora is still computed from the state of the day), and the Ore of
-    /// the Periodo when it has no night.
+    nota: &'static str,
+    /// How many Ore of the Periodo come before the first reset of the state to
+    /// the initial one. The Giornale defines it in `nota`, with the three cases.
     ore_dallo_stato_iniziale: u32,
 }
 
@@ -540,6 +538,12 @@ const RIGA_DEL_RIPIEGO: &str = "solweig@41840b7 pysrc/solweig/timeseries.py:138"
 const NOTA_SULL_ACQUA: &str = "l'acqua resta alla classe 7 di monte senza una temperatura \
     sua: il passo la cerca alla classe 3. Una divergenza nota e dichiarata, non corretta: \
     https://github.com/umep-dev/umep-solweig/issues/4";
+const NOTA_DELLO_STATO_TERMICO: &str = "ore_dallo_stato_iniziale conta le Ore del Periodo che \
+    precedono il primo ritorno all'inizio. Vale 0 se l'Ora 0 è di notte. Se il Periodo \
+    comincia di giorno, vale l'indice della prima Ora di notte, contato da zero, più uno: \
+    quell'Ora si calcola ancora con lo stato del giorno. Se nessuna Ora è di notte, vale le Ore \
+    del Periodo. Righe: docs/ricerca/01-passo-fuso.md:186 e docs/ricerca/04-stato-termico.md:257. \
+    timestep_dec è 1/24 in f32, cioè 0.0416666679, il valore che il passo legge";
 const NOTA_DELLA_UTCI: &str = "una UTCI sopra una soglia sta nella Categoria di stress che \
     comincia lì; sotto l'ultima soglia sta la Categoria più fredda. Un valore fuori dal \
     polinomio si calcola lo stesso e qui si conta: nulla si ritocca per farlo rientrare";
@@ -660,6 +664,7 @@ fn stato_termico_citato(
                 RIGA_DEL_RIPIEGO
             },
         },
+        nota: NOTA_DELLO_STATO_TERMICO,
         ore_dallo_stato_iniziale,
     }
 }

@@ -2411,11 +2411,17 @@ fn giornale_di_tromso(mese: u32, giorno: u32, fuso: f64, nome: &str) -> toml::Ta
 
 #[test]
 fn la_sezione_stato_termico() {
-    // Bastia: Ora 0 begins at midnight, the sun is below the horizon, and the
-    // state is the initial one only for an Ora that has no past.
+    // Bastia: Ora 0 begins at midnight and the sun is below the horizon, so
+    // the count of Ore that depend on the initial state is 0.
     let bastia = giornale_di_bastia();
     let stato = &bastia["stato_termico"];
     assert_eq!(stato["ore_dallo_stato_iniziale"].as_integer(), Some(0));
+    // The Giornale defines the count in prose: the three cases and the step.
+    let nota = stato["nota"].as_str().unwrap();
+    assert!(nota.contains("l'Ora 0 è di notte"));
+    assert!(nota.contains("più uno"));
+    assert!(nota.contains("nessuna Ora è di notte"));
+    assert!(nota.contains("0.0416666679"));
     assert_eq!(stato["iniziale"]["firstdaytime"].as_integer(), Some(1));
     assert_eq!(numero(&stato["iniziale"]["timeadd"]), 0.0);
     assert!(stato["iniziale"]["riga"]
@@ -2436,7 +2442,7 @@ fn la_sezione_stato_termico() {
         .contains("timeseries.py:138"));
 
     // Midnight sun at Tromsø on 21 June: no Ora of night, the state is never
-    // reset, and every Ora is computed from the initial one.
+    // reset, and the count is the Ore of the Periodo.
     let sole_di_mezzanotte = giornale_di_tromso(6, 21, 1.0, "tromso-giugno");
     assert_eq!(
         sole_di_mezzanotte["stato_termico"]["ore_dallo_stato_iniziale"].as_integer(),
