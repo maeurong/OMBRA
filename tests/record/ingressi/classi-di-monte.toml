@@ -1,0 +1,4 @@
+comando = "cargo test -p ombra --test bastia_registrata -- --ignored esporta_gli_ingressi_per_monte"
+nota = "Input of the upstream wheel, Scenario stato-di-fatto (the uniform variant has the same rasters: it differs only in the transmissivity, which is a scalar and not a raster). Identical bytes for every Periodo (estate, inverno), written once. Rows run from north: row 0 is the northernmost. NaN means no tree on that cell, and upstream wants its own convention for it."
+forma = [50, 50]
+sha256 = "80d345e559c8169772c4f57a73363e8a089fc2cb46d2d138ae4fedbbbde1595a"
