@@ -204,7 +204,7 @@ def sole():
                     "pysrc/solweig/timeseries.py:89-124",
                 ],
                 "No half-step offset: the sun at `chiamata` as given. `altmax` is the day of "
-                "`chiamata`, which is the next day when `ora_locale_h` is 24 (timeseries.py:92).",
+                "`chiamata`, which is the next day when `ora_locale_h` is at or past 24 (timeseries.py:92).",
             ),
             "caso": casi,
         },
@@ -531,10 +531,10 @@ def stato():
     forma = (3, 4)
     s = ThermalState.initial(forma)  # S:pysrc/solweig/models/state.py:61-83
     caso = {"righe": forma[0], "colonne": forma[1], "timestep_dec_di_initial": float(s.timestep_dec)}
-    # S:pysrc/solweig/timeseries.py:465-466 for two hourly records, assigned at :588
+    # S:pysrc/solweig/timeseries.py:463-466 for two hourly records, assigned at :588
     t0 = datetime(2021, 7, 15, 1)
     s.timestep_dec = (t0 + timedelta(hours=1) - t0).total_seconds() / 86400.0
-    verifica(s.timestep_dec == 1.0 / 24.0, "two hourly records do not give the 1/24 of timeseries.py:470")
+    verifica(s.timestep_dec == 1.0 / 24.0, "two hourly records do not give the 1/24 of timeseries.py:466")
     caso |= {"firstdaytime": float(s.firstdaytime), "timeadd": float(s.timeadd), "timestep_dec": float(s.timestep_dec)}
     for nome in ("tgmap1", "tgmap1_e", "tgmap1_s", "tgmap1_w", "tgmap1_n", "tgout1"):
         a = getattr(s, nome)
@@ -547,7 +547,7 @@ def stato():
                 "stato",
                 [
                     "pysrc/solweig/models/state.py:61-83",
-                    "pysrc/solweig/timeseries.py:465-470",
+                    "pysrc/solweig/timeseries.py:463-466",
                     "pysrc/solweig/timeseries.py:587-588",
                 ],
                 "Each raster field is uniform: its value is written once. `timestep_dec` is the one the "
