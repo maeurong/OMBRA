@@ -2784,3 +2784,54 @@ fn i_flussi_sulle_serie_ai_punti() {
         assert!(!campo.contains_key("cella_del_massimo"), "{nome}");
     }
 }
+
+/// The reference case on the synthetic summer weather with column `colonna` of
+/// the records of the listed Ore replaced by `valore`.
+fn esegui_bastia_con_colonna(
+    nome: &str,
+    ore: u32,
+    colonna: usize,
+    sostituzioni: &[(usize, &str)],
+) -> corsa::Esito {
+    let mut progetto = comune::caso_con_meteo_sintetico();
+    progetto.periodi.truncate(1);
+    progetto.periodi[0].ore = ore;
+    let percorso = progetto.periodi[0].meteo.clone();
+    let mut righe: Vec<String> = fs::read_to_string(&percorso)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    for &(ora, valore) in sostituzioni {
+        // Eight header lines, then one record per hour.
+        let mut campi: Vec<&str> = righe[8 + ora].split(',').collect();
+        campi[colonna] = valore;
+        righe[8 + ora] = campi.join(",");
+    }
+    let testo = righe.join("\n") + "\n";
+    let epw = ombra::meteo::Epw::da_testo(&percorso, &testo).unwrap();
+    esegui_su(&progetto, &epw, nome)
+}
+
+/// The Tmrt flag is decided against the Ta of each Ora. Ora 1 has -45 °C in the
+/// file (column 7, dry bulb) and its Tmrt follows it down to -50 °C: inside the
+/// range against its own Ta, outside it against the Ta of any other Ora.
+#[test]
+fn la_bandiera_della_tmrt_usa_la_ta_della_propria_ora() {
+    let esito = esegui_bastia_con_colonna("bastia-ta-fredda", 4, 6, &[(1, "-45.0")]);
+    let tabella = rileggi(&esito.giornale);
+    let tmrt = campo_del_giornale(&tabella, "temperatura media radiante");
+    assert_eq!(tmrt["fuori_intervallo"].as_bool(), Some(false));
+}
+
+/// A wind of `NaN` is a value the reader accepts: the record has the wind, the
+/// Tmrt is there, the UTCI is `NaN` and that is a defect, unlike an Ora without
+/// wind.
+#[test]
+fn un_nan_della_utci_con_il_vento_alza_la_bandiera() {
+    let esito = esegui_bastia_con_colonna("bastia-vento-nan", 4, 21, &[(2, "NaN")]);
+    let tabella = rileggi(&esito.giornale);
+    let utci = campo_del_giornale(&tabella, "UTCI");
+    assert!(utci["frazione_senza_dato"].as_float().unwrap() > 0.0);
+    assert_eq!(utci["fuori_intervallo"].as_bool(), Some(true));
+}

@@ -220,7 +220,8 @@ pub struct Inviluppo {
     pub ora_del_massimo: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cella_del_massimo: Option<(usize, usize)>,
-    /// Raised when a value falls outside the plausible range. The value is
+    /// Raised when a value falls outside the plausible range, or, in
+    /// [`inviluppo_per_ora`], when a `NaN` counts as a defect. The value is
     /// reported all the same: a flag that hides the number it is about is worse
     /// than no flag.
     pub fuori_intervallo: bool,

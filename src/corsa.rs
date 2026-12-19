@@ -1252,14 +1252,16 @@ fn marcia(
     })
 }
 
+/// The plausible range of Tmrt − Ta, K: the Giornale writes it, and the flag
+/// applies it to each Ora's own Ta.
+const TMRT_MENO_TA_C: (f64, f64) = (-30.0, 70.0);
+
 /// A plausible range per field, and a note saying what a reader of that number
 /// needs to know before trusting it.
 ///
 /// Each field gets its own range. Giving canopy heights the range of terrain
 /// elevations would leave a flag that can never fire, which is worse than no
 /// flag: it looks like a check and is not one.
-const TMRT_MENO_TA_C: (f64, f64) = (-30.0, 70.0);
-
 fn inviluppi(
     campi: &Campi,
     raster: &RasterDiScenario,
@@ -1353,7 +1355,7 @@ fn inviluppi(
         |_, _| true,
         TMRT_MENO_TA_C,
         "Intervallo plausibile della differenza Tmrt − Ta, con la Ta dell'Ora: \
-         fuori da -30 … +70 °C una cella non è più una Tmrt credibile. Ogni cella di \
+         fuori da -30 … +70 K una cella non è più una Tmrt credibile. Ogni cella di \
          ogni Ora ha una Tmrt: un NaN è un difetto e alza la bandiera.",
     ));
     // The UTCI has no range: its extrapolation is counted in `[utci]` and does
@@ -1367,8 +1369,9 @@ fn inviluppi(
         |_| (f64::NEG_INFINITY, f64::INFINITY),
         |k, cella| con_vento[k] && !campi.temperatura_media_radiante[k][cella].is_nan(),
         (f64::NEG_INFINITY, f64::INFINITY),
-        "La UTCI non ha intervallo plausibile, e la sua estrapolazione fuori dal \
-         polinomio si conta in [utci], non qui. Un'Ora il cui record non ha il \
+        "La UTCI non ha intervallo plausibile, quindi l'intervallo è illimitato e \
+         solo un NaN alza la bandiera. La sua estrapolazione fuori dal polinomio \
+         si conta in [utci], non qui. Un'Ora il cui record non ha il \
          vento non ha UTCI: le sue celle valgono NaN, contano nella frazione senza \
          dato e non alzano la bandiera.",
     ));
