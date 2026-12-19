@@ -8,7 +8,9 @@ Run by hand, never in CI:
 comes from a call into the wheel, or from upstream lines recomposed here and
 cited as `S:` (scalari, the timestep_dec of stato). The inputs, the synthetic
 EPW hours and the `costruite` layer of muri among them, are defined here and
-sit next to the outputs in the same record.
+sit next to the outputs in the same record. The part `bastia` is the exception
+on the inputs: it reads OMBRA's export in tests/record/ingressi/, the Bastia
+Progetto and the two synthetic EPW files, and records the sha256 of each.
 
 The part `meteo-48-ore` (also run by `tutto`) is the exception: it writes the two
 EPW files casi/bastia/meteo-48-ore-*.epw, not a record, and their hours are
@@ -47,26 +49,29 @@ def verifica(condizione, messaggio):
 # --- writers ---------------------------------------------------------------
 
 
-def toml_valore(v):
+def toml_valore(v, nan=False):
+    """`nan=True` writes NaN as `nan`: only for a record that declares a missing value."""
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, int):
         return str(v)
     if isinstance(v, float):
-        verifica(not math.isnan(v), "NaN is not a value a record can compare")
+        if math.isnan(v):
+            verifica(nan, "NaN is not a value a record can compare")
+            return "nan"
         if math.isinf(v):
             return "inf" if v > 0 else "-inf"
         return repr(float(v))
     if isinstance(v, str):
         return json.dumps(v, ensure_ascii=False)
     if isinstance(v, list):
-        return "[" + ", ".join(toml_valore(x) for x in v) + "]"
+        return "[" + ", ".join(toml_valore(x, nan) for x in v) + "]"
     if isinstance(v, dict):
-        return "{ " + ", ".join(f"{k} = {toml_valore(x)}" for k, x in v.items()) + " }"
+        return "{ " + ", ".join(f"{k} = {toml_valore(x, nan)}" for k, x in v.items()) + " }"
     raise TypeError(f"no TOML form for {type(v).__name__}: convert to a Python type first")
 
 
-def scrivi_toml(nome, record):
+def scrivi_toml(nome, record, nan=False):
     """Top-level keys first, then a dict as [table] and a list of dicts as [[table]]."""
     righe, tabelle = [], []
     for k, v in record.items():
@@ -75,16 +80,19 @@ def scrivi_toml(nome, record):
         elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
             tabelle.append((f"[[{k}]]", v))
         else:
-            righe.append(f"{k} = {toml_valore(v)}")
+            righe.append(f"{k} = {toml_valore(v, nan)}")
     for testata, voci in tabelle:
         for voce in voci:
-            righe += ["", testata] + [f"{k} = {toml_valore(x)}" for k, x in voce.items()]
+            righe += ["", testata] + [f"{k} = {toml_valore(x, nan)}" for k, x in voce.items()]
     testo = "\n".join(righe).lstrip("\n") + "\n"
-    verifica(tomllib.loads(testo) == record, f"{nome}: the TOML does not read back as written")
+    # NaN != NaN, so a record with NaN cannot compare with ==; JSON writes it as NaN on both sides.
+    letto = tomllib.loads(testo)
+    uguale = json.dumps(letto, sort_keys=True) == json.dumps(record, sort_keys=True) if nan else letto == record
+    verifica(uguale, f"{nome}: the TOML does not read back as written")
     (CARTELLA / f"{nome}.toml").write_text(testo, encoding="utf-8")
 
 
-def scrivi_campo(nome, intestazione, strati, extra):
+def scrivi_campo(nome, intestazione, strati, extra, nan=False):
     """`<nome>.f32`: the layers stacked, little-endian f32, row-major, row 0 north."""
     pila = np.stack([np.asarray(a, dtype=np.float32) for a in strati.values()])
     byte = pila.astype("<f4").tobytes(order="C")
@@ -98,6 +106,7 @@ def scrivi_campo(nome, intestazione, strati, extra):
             "forma": list(pila.shape),
             "sha256": hashlib.sha256(byte).hexdigest(),
         },
+        nan,
     )
 
 
@@ -657,9 +666,198 @@ def meteo_48_ore():
         (destinazione / f"meteo-48-ore-{nome}.epw").write_text(testo, encoding="utf-8", newline="\n")
 
 
+# --- bastia ----------------------------------------------------------------
+
+# (Periodo, upstream posture, name in the record). Upstream applies one scalar
+# psi to every canopy (S:pysrc/solweig/computation.py:309), so the uniform and
+# the as-is Corsa of OMBRA on the same Periodo and Postura are one run here.
+CORSE_BASTIA = (("estate", "standing", "in-piedi"), ("estate", "sitting", "seduta"), ("inverno", "standing", "in-piedi"))
+
+
+def ingresso(nome):
+    """A raster of tests/record/ingressi/ (OMBRA's export), refused if it is not the file its .toml describes."""
+    testata = tomllib.loads((CARTELLA / "ingressi" / f"{nome}.toml").read_text(encoding="utf-8"))
+    byte = (CARTELLA / "ingressi" / f"{nome}.f32").read_bytes()
+    firma = hashlib.sha256(byte).hexdigest()
+    verifica(firma == testata["sha256"], f"ingressi/{nome}.f32 does not match its .toml: export it again")
+    return np.frombuffer(byte, dtype="<f4").reshape(testata["forma"]), firma
+
+
+def bastia():
+    import dataclasses
+    import tempfile
+
+    import solweig
+    import solweig.api as api
+    import solweig.components.shadows as ombre
+    from solweig.postprocess import compute_utci_grid
+
+    # OMBRA's Motore runs on the CPU; a record that depends on the machine's GPU would not reproduce.
+    solweig.disable_gpu()  # S:pysrc/solweig/__init__.py:185
+    solweig.reset_gpu_metrics()
+
+    caso = RADICE / "casi" / "bastia"
+    progetto_byte = (caso / "progetto" / "progetto.toml").read_bytes()
+    progetto = tomllib.loads(progetto_byte.decode("utf-8"))
+    griglia = progetto["griglia"]
+    forma = (griglia["ny"], griglia["nx"])
+    campi, firme = {}, {"progetto": hashlib.sha256(progetto_byte).hexdigest()}
+    for nome in ("superficie", "chiome", "zona-tronco", "classi-di-monte", "costruite"):
+        campi[nome], firme[nome] = ingresso(nome)
+        verifica(campi[nome].shape == forma, f"ingressi/{nome} is {campi[nome].shape}, the Griglia {forma}")
+    classi = campi["classi-di-monte"]
+    verifica(np.isfinite(classi).all() and (classi == np.round(classi)).all(), "classi-di-monte holds a non-integer code")
+    terreno = campi["superficie"] - campi["costruite"]
+
+    # Upstream's relative convention, 0 where no tree: NaN would be filled with
+    # the terrain's absolute height first (S:pysrc/solweig/models/surface.py:1535-1551).
+    def relativa(nome):
+        return np.nan_to_num(campi[nome] - terreno, nan=0.0)
+
+    # The cell of each Punto as src/derivazione.rs:415-423 finds it: column from
+    # x, row counted from the north. shortcut: no snapping of a position on a
+    # cell side (derivazione.rs:389); the etichetta check stops a wrong cell.
+    punti = []
+    for p in progetto["punti"]:
+        x, y = p["posizione_m"]
+        colonna, da_sud = math.floor(x / griglia["passo_m"]), math.floor(y / griglia["passo_m"])
+        verifica(0 <= colonna < forma[1] and 0 <= da_sud < forma[0], f"punto {p['id']} is outside the Griglia")
+        verifica(p["etichetta"].endswith(f"cella {colonna + 1};{da_sud + 1}"), f"punto {p['id']}: cell {colonna + 1};{da_sud + 1}, the etichetta says otherwise")
+        punti.append({"id": p["id"], "riga": forma[0] - 1 - da_sud, "colonna": colonna})
+
+    for periodo_nome, postura, postura_nome in CORSE_BASTIA:
+        periodo_byte = (caso / "progetto" / "periodi" / f"{periodo_nome}.toml").read_bytes()
+        periodo = tomllib.loads(periodo_byte.decode("utf-8"))
+        # the synthetic file, not the Periodo's own meteo (materiale università/, not in the repository)
+        epw = caso / f"meteo-48-ore-{periodo_nome}.epw"
+        inizio = datetime(periodo["inizio"]["anno"], periodo["inizio"]["mese"], periodo["inizio"]["giorno"])
+        ore = periodo["ore"]
+
+        # The Corsa's place (src/corsa.rs:767-794): latitude and longitude from the
+        # Griglia origine, altitude and UTC offset from the EPW header.
+        lon, lat = griglia["origine"]
+        luogo = dataclasses.replace(solweig.Location.from_epw(epw), latitude=lat, longitude=lon)  # S:pysrc/solweig/models/location.py:187
+        meteo = solweig.Weather.from_epw(epw, start=inizio, end=inizio + timedelta(hours=ore))  # S:pysrc/solweig/models/weather.py:330
+        # EPW hour h of a day is labelled at h, hour 24 at midnight of the next (S:pysrc/solweig/io_epw.py:376-379)
+        attese = [inizio + timedelta(hours=k + 1) for k in range(ore)]
+        verifica([w.datetime for w in meteo] == attese, f"{epw.name}: upstream reads other hours than the {ore} of the Periodo")
+
+        # fresh arrays each run: upstream converts its layers in place, and the ingressi are read-only
+        superficie = solweig.SurfaceData.prepare(  # S:pysrc/solweig/models/surface.py:658, :1080-1173
+            dsm=campi["superficie"].copy(),
+            dem=terreno.copy(),
+            cdsm=relativa("chiome"),
+            tdsm=relativa("zona-tronco"),
+            land_cover=classi.astype(np.uint8),
+            pixel_size=griglia["passo_m"],
+            smooth_quantized_dem=False,  # OMBRA's terrain is not an integer survey to smooth
+        )
+        # After S:pysrc/solweig/models/surface.py:1196-1367 upstream holds absolute
+        # layers, NaN where no tree: what OMBRA exported, or the two do not see the same scene.
+        verifica(np.array_equal(superficie.dsm, campi["superficie"]), "upstream changed the surface model")
+        verifica(np.array_equal(superficie.cdsm, campi["chiome"], equal_nan=True), "upstream does not see the canopies OMBRA exported")
+        verifica(np.array_equal(superficie.tdsm, campi["zona-tronco"], equal_nan=True), "upstream does not see the trunk zones OMBRA exported")
+
+        passi, psi = [], []
+        originale_passo, originale_psi = api._calculate_single, ombre.compute_transmissivity
+
+        def passo(*args, **kwargs):  # S:pysrc/solweig/api.py:291, called once per record at S:pysrc/solweig/timeseries.py:633
+            r = originale_passo(*args, **kwargs)
+            passi.append((kwargs["weather"], np.array(r.tmrt, copy=True)))
+            return r
+
+        def trasmissivita(doy, physics=None, conifer=False):  # S:pysrc/solweig/components/shadows.py:13
+            v = originale_psi(doy, physics, conifer)
+            psi.append((doy, conifer, v))
+            return v
+
+        api._calculate_single, ombre.compute_transmissivity = passo, trasmissivita
+        try:
+            with tempfile.TemporaryDirectory() as lavoro:
+                solweig.calculate(  # S:pysrc/solweig/api.py:391
+                    superficie,
+                    meteo,
+                    luogo,
+                    output_dir=lavoro,
+                    human=solweig.HumanParams(posture=postura),  # S:pysrc/solweig/models/config.py:288
+                    use_anisotropic_sky=True,
+                )
+        finally:
+            api._calculate_single, ombre.compute_transmissivity = originale_passo, originale_psi
+
+        verifica(solweig.gpu_dispatch_count() == 0, "a GPU path ran: the record must be CPU only")
+        # one step per record in order: more steps would mean upstream split the Griglia in tiles
+        verifica([w.datetime for w, _ in passi] == attese, f"upstream took {len(passi)} steps, one per Ora of {ore} expected")
+        verifica(
+            all(t.shape == forma and t.dtype == np.float32 and np.isfinite(t).all() for _, t in passi),
+            "a Tmrt field is not a finite f32 grid of the Griglia",
+        )
+        valori = sorted({float(v) for _, _, v in psi})
+        verifica(len(psi) == ore and len(valori) == 1, f"psi over the Periodo: {valori} in {len(psi)} calls, one scalar per step expected")
+        verifica({c for _, c, _ in psi} == {False}, "upstream ran with conifer set")
+
+        serie = [dict(p, utci=[]) for p in punti]
+        for w, tmrt in passi:
+            # the UTCI upstream accumulates: S:pysrc/solweig/grid_accumulator.py:187, from S:pysrc/solweig/timeseries.py:657
+            utci = compute_utci_grid(tmrt, w.ta, w.rh, w.ws)  # S:pysrc/solweig/postprocess.py:25
+            for p in serie:
+                p["utci"].append(float(utci[p["riga"], p["colonna"]]))
+
+        scrivi_campo(
+            f"bastia-{periodo_nome}-{postura_nome}",
+            intestazione(
+                "bastia",
+                [
+                    "pysrc/solweig/api.py:391",
+                    "pysrc/solweig/api.py:291",
+                    "pysrc/solweig/timeseries.py:633",
+                    "pysrc/solweig/computation.py:309",
+                    "pysrc/solweig/components/shadows.py:13-68",
+                    "pysrc/solweig/models/surface.py:658",
+                    "pysrc/solweig/models/surface.py:1196-1367",
+                    "pysrc/solweig/models/weather.py:330",
+                    "pysrc/solweig/io_epw.py:376-379",
+                    "pysrc/solweig/models/location.py:187",
+                    "pysrc/solweig/models/config.py:288",
+                    "pysrc/solweig/grid_accumulator.py:187",
+                    "pysrc/solweig/postprocess.py:25",
+                ],
+                f"Upstream run of the Bastia case, Scenario stato-di-fatto, Periodo {periodo_nome}, posture "
+                f"{postura}, on casi/bastia/{epw.name}, CPU only, anisotropic sky. Upstream applies one scalar "
+                "`psi` to every canopy, so this record stands for every OMBRA Corsa on this Periodo and Postura, "
+                "uniform or as-is: they differ only on OMBRA's side. Layers: Tmrt per Ora in degrees C, named by "
+                "upstream's label at the end of the hour. [[punto]]: the Punto's cell, row 0 north, and its UTCI "
+                "per Ora, nan where upstream gives none. Place as the Corsa takes it: latitude and longitude from "
+                "the Griglia origine, altitude and UTC offset from the EPW header. Canopies and trunk zones go in "
+                "as heights above the terrain, 0 where no tree, and the run checks that upstream turns them back "
+                "into the exported layers. [ingressi] is the sha256 of each file read.",
+            ),
+            {w.datetime.isoformat(): t for w, t in passi},
+            {
+                "periodo": periodo_nome,
+                "postura": postura,
+                "latitudine": float(luogo.latitude),
+                "longitudine": float(luogo.longitude),
+                "quota_m": float(luogo.altitude),
+                "fuso_ore": float(luogo.utc_offset),
+                "psi": valori[0],
+                "giorni_dell_anno": sorted({int(d) for d, _, _ in psi}),
+                "conifer": False,
+                "passo_m": float(griglia["passo_m"]),
+                "ingressi": {
+                    **firme,
+                    "periodo": hashlib.sha256(periodo_byte).hexdigest(),
+                    "meteo": hashlib.sha256(epw.read_bytes()).hexdigest(),
+                },
+                "punto": serie,
+            },
+            nan=True,
+        )
+
+
 PARTI = {
     "sole": sole, "scalari": scalari, "suolo": suolo, "muri": muri, "svfalfa": svfalfa, "stato": stato,
-    "meteo-48-ore": meteo_48_ore,
+    "meteo-48-ore": meteo_48_ore, "bastia": bastia,
 }
 
 
