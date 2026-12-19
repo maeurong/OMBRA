@@ -100,6 +100,17 @@ const ACQUA: ClasseDiMonte = ClasseDiMonte {
     riga: "pysrc/solweig/models/surface.py:1966",
 };
 
+/// Every upstream class a cell can be given, by code: the table the count's
+/// keys are looked up in.
+pub const CLASSI_DI_MONTE: [ClasseDiMonte; 6] = [
+    CIOTTOLATO,
+    ASFALTO,
+    SOTTO_EDIFICIO,
+    ERBA,
+    TERRENO_NUDO,
+    ACQUA,
+];
+
 /// What a cell holds when no class of the table matches it: the grids upstream
 /// fills before it looks at any class (surface.py:1970-1974). The code 255 is
 /// ours, not upstream's, and is never counted: the count calls these cells

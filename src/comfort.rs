@@ -69,8 +69,8 @@ pub enum LimiteSuperato {
 /// second is to raise it to half a metre per second, and it is the remedy that
 /// makes a still summer courtyard — the case a mitigation study is *about* —
 /// come back cooler than it is, without leaving a trace. Here the value is
-/// computed on the wind that was measured, and the Giornale will say how many
-/// hours stood outside the fit.
+/// computed on the wind that was measured, and the Giornale says how many
+/// cell-Ore stood outside the fit.
 ///
 /// A NaN input is "no value" and returns `None`: a missing wind is not an
 /// extrapolation.
@@ -120,7 +120,7 @@ pub enum CategoriaDiStress {
 /// The lower bound of each Categoria but the coldest, hottest first. The bound
 /// is **excluded**: a UTCI of exactly 46 is `CaldoMoltoForte`, and 46,01 is
 /// `CaldoEstremo`. It is the single source of the thresholds, and the one the
-/// Giornale will report.
+/// Giornale reports.
 pub const SOGLIE_DELLE_CATEGORIE: [(CategoriaDiStress, f64); 9] = [
     (CategoriaDiStress::CaldoEstremo, 46.0),
     (CategoriaDiStress::CaldoMoltoForte, 38.0),

@@ -386,8 +386,8 @@ pub fn sky_view_factor(
 // solweig@41840b7 pysrc/solweig/physics/wallalgorithms.py:50
 pub const SOGLIA_DEL_MURO_M: f64 = 1.0;
 
-/// What [`muri`] counts, for the Giornale: the Corsa will write it there in the
-/// section `[muri]` from plan C, task 5b; today it drops it.
+/// What [`muri`] counts, for the Giornale: the Corsa writes it in the section
+/// `[muri]`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConteggioDeiMuri {
     /// Side of the aspect filter, in cells.
@@ -853,11 +853,11 @@ pub struct IngressiDelloScenario<'a> {
 /// The wall material of upstream's defaults, `pysrc/solweig/computation.py:323-327`
 /// at the pin; `pysrc/solweig/data/default_materials.json` repeats them under
 /// `Walls`.
-const ALBEDO_DEI_MURI: f32 = 0.20;
-const EMISSIVITA_DEI_MURI: f32 = 0.90;
-const TGK_DEI_MURI: f32 = 0.37;
-const TSTART_DEI_MURI: f32 = -3.41;
-const TMAXLST_DEI_MURI: f32 = 15.0;
+pub const ALBEDO_DEI_MURI: f32 = 0.20;
+pub const EMISSIVITA_DEI_MURI: f32 = 0.90;
+pub const TGK_DEI_MURI: f32 = 0.37;
+pub const TSTART_DEI_MURI: f32 = -3.41;
+pub const TMAXLST_DEI_MURI: f32 = 15.0;
 
 /// Upstream's default reach of a shadow, `pysrc/solweig/computation.py:410` and
 /// `pysrc/solweig/models/config.py:89` at the pin. Past the project's 200 m

@@ -257,7 +257,7 @@ fn e_giorno(altitudine: f64, globale: f64) -> bool {
 /// it would not agree with one that covers both. The search runs back through
 /// the file, and round the circle only if the file is a whole year
 /// (`Epw::ore_prima_di`). Without such a record the value is 1.0 and `da` is
-/// `None`; the Giornale will say so (plan C, task 5b, not written yet).
+/// `None`; the Giornale says so (`[stato_termico]`, `ripiego`).
 ///
 /// A record the file leaves without a value the index needs (air temperature,
 /// humidity, global radiation or pressure) is not an evening: the search goes on

@@ -8,19 +8,24 @@
 //! again. Should the budget ever be missed, that decision has to be reopened
 //! together with the budget: they are the same decision.
 
-use crate::comfort::{self, LimiteSuperato};
+use crate::comfort::{self, CategoriaDiStress, LimiteSuperato, SOGLIE_DELLE_CATEGORIE};
 use crate::derivazione::{self, DerivazioneError, Raster, RasterDiScenario, Stagione};
 use crate::dominio::{
-    Data, FonteAltezza, Griglia, ModelloDiCielo, Periodo, Progetto, ScelteDiProgetto, Scenario,
+    Data, FonteAltezza, Griglia, ModelloDiCielo, Periodo, Postura, Progetto, ScelteDiProgetto,
+    Scenario,
 };
 use crate::giornale::{
     arrotonda, conta_provenienza, inviluppo, Giornale, GiornaleError, Impronta, Ingresso, Inviluppo,
 };
 use crate::meteo::{Epw, MeteoError, ValoriOrari};
-use crate::motore::{self, IngressiDelloScenario, MotoreError, PassoDelloScenario, SkyViewFactor};
+use crate::motore::{
+    self, ConteggioDeiMuri, IngressiDelloScenario, MotoreError, PassoDelloScenario, SkyViewFactor,
+};
 use crate::ore;
 use crate::progetto::{self, ProgettoError};
+use crate::scalari::ClearnessPortato;
 use crate::sole::{self, Luogo, PosizioneSolare};
+use crate::suolo::{ConteggioDelSuolo, CLASSI_DI_MONTE, RIEMPIMENTO};
 use crate::{scalari, stato_termico, suolo};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -370,6 +375,308 @@ struct VerificaOmbra {
     nota: &'static str,
 }
 
+#[derive(Serialize)]
+struct OreCitate {
+    /// One ISO 8601 interval per Ora, in the order of the Periodo.
+    intervalli: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct CieloCitato {
+    modello: ModelloDiCielo,
+}
+
+/// A value of the Giornale and the line of upstream it comes from.
+#[derive(Serialize)]
+struct ConRiga<T> {
+    valore: T,
+    riga: &'static str,
+}
+
+#[derive(Serialize)]
+struct PersonaCitata {
+    postura: ConRiga<Postura>,
+    altezza_del_baricentro_m: ConRiga<f64>,
+    abs_k: ConRiga<f64>,
+    abs_l: ConRiga<f64>,
+}
+
+/// The five values the step reads for a surface, and the line they come from.
+#[derive(Serialize)]
+struct MaterialeCitato {
+    albedo: f64,
+    emissivita: f64,
+    tgk: f64,
+    tstart: f64,
+    tmaxlst: f64,
+    riga: String,
+}
+
+#[derive(Serialize)]
+struct ClasseCitata {
+    codice: u8,
+    celle: usize,
+    #[serde(flatten)]
+    materiale: MaterialeCitato,
+}
+
+#[derive(Serialize)]
+struct SuoloCitato {
+    /// Cells no class of the table matched, which got upstream's fill values.
+    celle_col_predefinito: usize,
+    nota_sull_acqua: &'static str,
+    /// One table per upstream class present in the Scenario.
+    classi: Vec<ClasseCitata>,
+}
+
+#[derive(Serialize)]
+struct MuriCitati {
+    soglia_m: f64,
+    lato_del_filtro_celle: usize,
+    celle_muro: usize,
+    altezza_massima_m: f64,
+    celle_muro_senza_edificio: usize,
+    edifici_sul_bordo: usize,
+    materiale: MaterialeCitato,
+}
+
+#[derive(Serialize)]
+struct StatoInizialeCitato {
+    firstdaytime: i32,
+    timeadd: f64,
+    timestep_dec: f64,
+    /// Whether the six rasters of the state start at zero.
+    raster_a_zero: bool,
+    riga: &'static str,
+}
+
+#[derive(Serialize)]
+struct RecordCitato {
+    mese: u32,
+    giorno: u32,
+    ora: u32,
+}
+
+#[derive(Serialize)]
+struct ClearnessCitato {
+    valore: f64,
+    /// The record the index was computed from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    da: Option<RecordCitato>,
+    /// The index when there is no such record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ripiego: Option<f64>,
+    riga: &'static str,
+}
+
+#[derive(Serialize)]
+struct StatoTermicoCitato {
+    iniziale: StatoInizialeCitato,
+    criterio_di_notte: &'static str,
+    clearness_della_prima_notte: ClearnessCitato,
+    /// How many Ore of the Periodo are computed from the initial state or from
+    /// the state of a day that began on it: 0 when the first Ora is night, the
+    /// index of the first night Ora plus one when the Periodo begins by day
+    /// (that Ora is still computed from the state of the day), and the Ore of
+    /// the Periodo when it has no night.
+    ore_dallo_stato_iniziale: u32,
+}
+
+#[derive(Serialize)]
+struct SogliaCitata {
+    categoria: CategoriaDiStress,
+    /// The lower bound of the Categoria, excluded.
+    oltre_c: f64,
+}
+
+/// The cell-Ore whose UTCI fell outside the fit, by the bound exceeded. The
+/// field names are the ones `LimiteSuperato` serialises to.
+#[derive(Serialize, Default)]
+struct CelleEstrapolate {
+    temperatura_dell_aria: usize,
+    scarto_radiante: usize,
+    vento: usize,
+}
+
+impl CelleEstrapolate {
+    fn conta(&mut self, limite: LimiteSuperato) {
+        match limite {
+            LimiteSuperato::TemperaturaDellAria => self.temperatura_dell_aria += 1,
+            LimiteSuperato::ScartoRadiante => self.scarto_radiante += 1,
+            LimiteSuperato::Vento => self.vento += 1,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct UtciCitata {
+    fonte: &'static str,
+    regola_del_vento: &'static str,
+    nota: &'static str,
+    soglie: Vec<SogliaCitata>,
+    celle_ora_estrapolate: CelleEstrapolate,
+}
+
+const RIGA_DELL_ALTEZZA: &str = "solweig@41840b7 rust/src/pipeline_scalars.rs:103-105, \
+    pysrc/solweig/constants.py:56-57";
+const RIGA_DELLA_POSTURA: &str = "solweig@41840b7 pysrc/solweig/models/config.py:288 \
+    (il predefinito di monte è in piedi); la scelta è del Progetto";
+const RIGA_DI_ABS_K: &str = "solweig@41840b7 pysrc/solweig/models/config.py:289; \
+    umep-solweig@ff5bc5c tests/tests_data/solweig_parameters.json:310";
+const RIGA_DI_ABS_L: &str = "solweig@41840b7 pysrc/solweig/models/config.py:290; \
+    umep-solweig@ff5bc5c tests/tests_data/solweig_parameters.json:311 ha 0.95";
+const RIGA_DEI_MURI: &str = "solweig@41840b7 pysrc/solweig/computation.py:323-327";
+const RIGA_DELLO_STATO_INIZIALE: &str = "solweig@41840b7 pysrc/solweig/models/state.py:61-83, \
+    pysrc/solweig/timeseries.py:463-471 e :587-588; umep-solweig@ff5bc5c \
+    src/umep_solweig/functions/SOLWEIGpython/Solweig_run.py:620-626";
+const CRITERIO_DI_NOTTE: &str = "dopo ogni Ora, con il sole al centro dell'Ora a quota maggiore \
+    di 0 lo Stato termico passa al giorno (firstdaytime 0); a quota 0 o minore torna all'inizio \
+    (firstdaytime 1, timeadd 0). Il primo passo notturno si calcola ancora con lo stato del \
+    giorno. Righe: solweig@41840b7 pysrc/solweig/computation.py:723-727 e \
+    pysrc/solweig/models/weather.py:290-292; umep-solweig@ff5bc5c \
+    src/umep_solweig/functions/SOLWEIGpython/Solweig_2026a_calc_forprocessing.py:579 e :701-702";
+const RIGA_DEL_CLEARNESS: &str = "solweig@41840b7 pysrc/solweig/timeseries.py:138-143";
+const RIGA_DEL_RIPIEGO: &str = "solweig@41840b7 pysrc/solweig/timeseries.py:138";
+const NOTA_SULL_ACQUA: &str = "l'acqua resta alla classe 7 di monte senza una temperatura \
+    sua: il passo la cerca alla classe 3. Una divergenza nota e dichiarata, non corretta: \
+    https://github.com/umep-dev/umep-solweig/issues/4";
+const NOTA_DELLA_UTCI: &str = "una UTCI sopra una soglia sta nella Categoria di stress che \
+    comincia lì; sotto l'ultima soglia sta la Categoria più fredda. Un valore fuori dal \
+    polinomio si calcola lo stesso e qui si conta: nulla si ritocca per farlo rientrare";
+
+fn materiale_citato(valori: [f32; 5], riga: &str) -> MaterialeCitato {
+    let [albedo, emissivita, tgk, tstart, tmaxlst] = valori.map(|v| arrotonda(f64::from(v)));
+    MaterialeCitato {
+        albedo,
+        emissivita,
+        tgk,
+        tstart,
+        tmaxlst,
+        riga: riga.to_owned(),
+    }
+}
+
+fn suolo_citato(conteggio: &ConteggioDelSuolo) -> SuoloCitato {
+    let classi = CLASSI_DI_MONTE
+        .iter()
+        .filter_map(|c| {
+            let celle = *conteggio.per_classe.get(&c.codice.to_string())?;
+            Some(ClasseCitata {
+                codice: c.codice,
+                celle,
+                materiale: materiale_citato(
+                    [c.albedo, c.emissivita, c.tgk, c.tstart, c.tmaxlst],
+                    &format!("solweig@41840b7 {}", c.riga),
+                ),
+            })
+        })
+        .collect();
+    SuoloCitato {
+        celle_col_predefinito: conteggio.per_classe.get(RIEMPIMENTO).copied().unwrap_or(0),
+        nota_sull_acqua: NOTA_SULL_ACQUA,
+        classi,
+    }
+}
+
+fn muri_citati(soglia_m: f64, conteggio: &ConteggioDeiMuri) -> MuriCitati {
+    MuriCitati {
+        soglia_m,
+        lato_del_filtro_celle: conteggio.lato_del_filtro_celle,
+        celle_muro: conteggio.celle_muro,
+        altezza_massima_m: arrotonda(conteggio.altezza_massima_m),
+        celle_muro_senza_edificio: conteggio.celle_muro_senza_edificio,
+        edifici_sul_bordo: conteggio.edifici_sul_bordo,
+        materiale: materiale_citato(
+            [
+                motore::ALBEDO_DEI_MURI,
+                motore::EMISSIVITA_DEI_MURI,
+                motore::TGK_DEI_MURI,
+                motore::TSTART_DEI_MURI,
+                motore::TMAXLST_DEI_MURI,
+            ],
+            RIGA_DEI_MURI,
+        ),
+    }
+}
+
+fn persona_citata(postura: Postura) -> PersonaCitata {
+    let persona = motore::persona(postura);
+    PersonaCitata {
+        postura: ConRiga {
+            valore: postura,
+            riga: RIGA_DELLA_POSTURA,
+        },
+        altezza_del_baricentro_m: ConRiga {
+            valore: arrotonda(f64::from(persona.height)),
+            riga: RIGA_DELL_ALTEZZA,
+        },
+        abs_k: ConRiga {
+            valore: arrotonda(f64::from(persona.abs_k)),
+            riga: RIGA_DI_ABS_K,
+        },
+        abs_l: ConRiga {
+            valore: arrotonda(f64::from(persona.abs_l)),
+            riga: RIGA_DI_ABS_L,
+        },
+    }
+}
+
+fn stato_termico_citato(
+    clearness: ClearnessPortato,
+    ore_dallo_stato_iniziale: u32,
+) -> StatoTermicoCitato {
+    // Read from the function that builds it, not copied by hand.
+    let iniziale = stato_termico::iniziale((1, 1));
+    let raster_a_zero = [
+        &iniziale.tgmap1,
+        &iniziale.tgmap1_e,
+        &iniziale.tgmap1_s,
+        &iniziale.tgmap1_w,
+        &iniziale.tgmap1_n,
+        &iniziale.tgout1,
+    ]
+    .iter()
+    .all(|r| r.iter().all(|&v| v == 0.0));
+    StatoTermicoCitato {
+        iniziale: StatoInizialeCitato {
+            firstdaytime: iniziale.firstdaytime,
+            timeadd: f64::from(iniziale.timeadd),
+            timestep_dec: f64::from(iniziale.timestep_dec),
+            raster_a_zero,
+            riga: RIGA_DELLO_STATO_INIZIALE,
+        },
+        criterio_di_notte: CRITERIO_DI_NOTTE,
+        clearness_della_prima_notte: ClearnessCitato {
+            valore: arrotonda(clearness.valore),
+            da: clearness.da.map(|r| RecordCitato {
+                mese: r.mese,
+                giorno: r.giorno,
+                ora: r.ora,
+            }),
+            ripiego: clearness.da.is_none().then_some(clearness.valore),
+            riga: if clearness.da.is_some() {
+                RIGA_DEL_CLEARNESS
+            } else {
+                RIGA_DEL_RIPIEGO
+            },
+        },
+        ore_dallo_stato_iniziale,
+    }
+}
+
+fn utci_citata(celle_ora_estrapolate: CelleEstrapolate) -> UtciCitata {
+    UtciCitata {
+        fonte: "Bröde et al. (2012), il polinomio nella copia vendorata di solweig",
+        regola_del_vento: "a 10 m, dal file, mai ritoccato",
+        nota: NOTA_DELLA_UTCI,
+        soglie: SOGLIE_DELLE_CATEGORIE
+            .iter()
+            .map(|&(categoria, oltre_c)| SogliaCitata { categoria, oltre_c })
+            .collect(),
+        celle_ora_estrapolate,
+    }
+}
+
 /// The parameters the Impronta is taken over: everything that decides the
 /// answer and is not already an input file.
 #[derive(Serialize)]
@@ -616,6 +923,13 @@ struct Marcia {
     campi: Campi,
     verifica: VerificaOmbra,
     tempo_motore: Duration,
+    /// One ISO 8601 interval per Ora.
+    intervalli: Vec<String>,
+    conteggio_muri: ConteggioDeiMuri,
+    conteggio_suolo: ConteggioDelSuolo,
+    clearness_della_prima_notte: ClearnessPortato,
+    ore_dallo_stato_iniziale: u32,
+    celle_ora_estrapolate: CelleEstrapolate,
 }
 
 /// What `marcia` reads besides the Derivazione: where, when, on which weather.
@@ -666,6 +980,12 @@ fn marcia(
             periodo.inizio.giorno, periodo.inizio.mese, periodo.inizio.anno
         ),
     };
+    // `record_delle_ore` has already refused a time zone an Ora cannot be written
+    // against, so what stops this is a date that is not one.
+    let intervalli = (0..periodo.ore)
+        .map(|ora| ore::intervallo_iso(periodo.inizio, ora, luogo.fuso_ore))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(data_impossibile)?;
     let mut ore_di_sole = Raster::zeros(forma);
     let mut tempo_motore = Duration::ZERO;
     // Once, before the hours: geometry does not change with the sun. Inside the
@@ -679,16 +999,15 @@ fn marcia(
         scelte.modello_di_cielo == ModelloDiCielo::Anisotropo,
     )
     .map_err(CorsaError::Motore)?;
-    // The two counts are dropped for now: the Giornale will carry them in the
-    // sections `[muri]` and `[suolo]` from plan C, task 5b.
-    let (muri, _) = motore::muri(
+    let (muri, conteggio_muri) = motore::muri(
         modello_di_superficie,
         costruite,
         griglia.passo_m,
         scelte.soglia_del_muro_m,
     )
     .map_err(CorsaError::Motore)?;
-    let (suolo, _) = suolo::proprieta_del_suolo(&raster.classi_di_superficie, costruite);
+    let (suolo, conteggio_suolo) =
+        suolo::proprieta_del_suolo(&raster.classi_di_superficie, costruite);
     let svfalfa = derivazione::svfalfa(&cielo);
     let verso_il_cielo = derivazione::trasmissivita_verso_il_cielo(&cielo);
     let passo = PassoDelloScenario::nuovo(IngressiDelloScenario {
@@ -708,6 +1027,7 @@ fn marcia(
     tempo_motore += inizio.elapsed();
     let sky_view_factor = &cielo.sky_view_factor;
     let mut portato = scalari::clearness_della_prima_notte(epw, periodo.inizio, luogo);
+    let clearness_della_prima_notte = portato;
     let mut stato = stato_termico::iniziale(forma);
     let mut altezza_massima: Option<(Data, f64)> = None;
 
@@ -746,6 +1066,8 @@ fn marcia(
     let (mut ore_verificate, mut ore_notturne) = (0usize, 0usize);
     let (mut scarto_massimo, mut scarto_somma) = (0.0f64, 0.0f64);
     let mut notte_tutta_in_ombra = true;
+    let mut prima_ora_di_notte: Option<u32> = None;
+    let mut celle_ora_estrapolate = CelleEstrapolate::default();
 
     debug_assert_eq!(record.len(), periodo.ore as usize, "one record per Ora");
     for (ora, &valori) in (0u32..periodo.ore).zip(record) {
@@ -811,9 +1133,19 @@ fn marcia(
             }
             None => Raster::from_elem(forma, f32::NAN),
         };
+        // The whole field and not only the Punti: an Ora without wind is no
+        // extrapolation, it is no value.
+        if let Some(vento) = valori.vento_ms {
+            for &tmrt in &uscita.temperatura_media_radiante {
+                if let Some(limite) = comfort::estrapolata(ta, f64::from(tmrt), vento) {
+                    celle_ora_estrapolate.conta(limite);
+                }
+            }
+        }
 
         if sole.altezza_gradi <= 0.0 {
             ore_notturne += 1;
+            prima_ora_di_notte.get_or_insert(ora);
             notte_tutta_in_ombra &= illuminata.iter().all(|&v| v == 0.0);
         } else if sole.altezza_gradi >= ALTEZZA_MINIMA_PER_LA_VERIFICA_GRADI {
             if let Some(scarto) = scarto_dell_ombra(&illuminata, costruite, sole) {
@@ -886,6 +1218,22 @@ fn marcia(
                    verifica passata",
         },
         tempo_motore,
+        intervalli,
+        conteggio_muri,
+        conteggio_suolo,
+        clearness_della_prima_notte,
+        // The first night Ora is still computed from the state of the day
+        // (`docs/ricerca/01-passo-fuso.md:186`), so the initial state reaches
+        // one Ora past it; a Periodo with no night is never reset
+        // (`docs/ricerca/04-stato-termico.md:257`).
+        ore_dallo_stato_iniziale: prima_ora_di_notte.map_or(periodo.ore, |ora| {
+            if ora == 0 {
+                0
+            } else {
+                ora + 1
+            }
+        }),
+        celle_ora_estrapolate,
     })
 }
 
@@ -1150,6 +1498,34 @@ pub fn esegui(
 
     let (campi, errore, tempo_motore) = match esito {
         Ok(fatto) => {
+            // `[ore]` before `[[serie]]`: an array written after a table header
+            // belongs to that table.
+            giornale.annota(
+                "ore",
+                &OreCitate {
+                    intervalli: fatto.intervalli,
+                },
+            )?;
+            giornale.annota(
+                "cielo",
+                &CieloCitato {
+                    modello: progetto.scelte.modello_di_cielo,
+                },
+            )?;
+            giornale.annota("persona", &persona_citata(progetto.scelte.postura))?;
+            giornale.annota("suolo", &suolo_citato(&fatto.conteggio_suolo))?;
+            giornale.annota(
+                "muri",
+                &muri_citati(progetto.scelte.soglia_del_muro_m, &fatto.conteggio_muri),
+            )?;
+            giornale.annota(
+                "stato_termico",
+                &stato_termico_citato(
+                    fatto.clearness_della_prima_notte,
+                    fatto.ore_dallo_stato_iniziale,
+                ),
+            )?;
+            giornale.annota("utci", &utci_citata(fatto.celle_ora_estrapolate))?;
             giornale.annota("campo", &inviluppi(&fatto.campi, raster, periodo.ore))?;
             // The Punti left out are named by their count and not by silence: a
             // Progetto with three Punti and two series has lost one somewhere.

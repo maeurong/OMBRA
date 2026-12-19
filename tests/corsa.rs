@@ -823,6 +823,12 @@ fn testo_epw(fuso: f64, righe: &[String]) -> String {
     testo
 }
 
+/// The weather the `righe` describe, parsed in memory as a file of time zone
+/// `fuso`: no file written, no file read.
+fn epw_da_righe(fuso: f64, righe: &[String]) -> ombra::meteo::Epw {
+    ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(fuso, righe)).unwrap()
+}
+
 /// A weather file with `fuso` as its time zone and one record of `mese` per
 /// `(giorno, ora, minuto)`, written into the Progetto so the test does not
 /// depend on a file that is not in the repository.
@@ -1222,7 +1228,7 @@ fn epw_con_il_secondo_record_cambiato(cambia: &[(usize, &str)]) -> ombra::meteo:
     let righe: Vec<String> = (1..=24)
         .map(|ora| riga_epw(7, 15, ora, "0", if ora == 2 { cambia } else { &[] }))
         .collect();
-    ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe)).unwrap()
+    epw_da_righe(1.0, &righe)
 }
 
 #[test]
@@ -1406,7 +1412,7 @@ fn epw_con_le_temperature(temperature: &[&str]) -> ombra::meteo::Epw {
         .enumerate()
         .map(|(indice, t)| riga_epw(7, 15, indice as u32 + 1, "0", &[(7, t)]))
         .collect();
-    ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe)).unwrap()
+    epw_da_righe(1.0, &righe)
 }
 
 /// What the Giornale rounds a series to, 1e-4, carried through the UTCI.
@@ -1630,7 +1636,7 @@ fn epw_con_la_mattina(mattina: &[(usize, &str)]) -> ombra::meteo::Epw {
             riga_epw(7, 15, ora, "0", cambia)
         })
         .collect();
-    ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe)).unwrap()
+    epw_da_righe(1.0, &righe)
 }
 
 /// The ground warmed by a clear morning is still warmer at the next Ora: the
@@ -1735,9 +1741,7 @@ fn la_utci_fuori_dal_polinomio_finisce_nell_elenco() {
             _ => riga_epw(7, 15, ora, "0", &[]),
         })
         .collect();
-    let epw =
-        ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
-            .unwrap();
+    let epw = epw_da_righe(1.0, &righe);
     let mut progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 4)]);
     progetto.punti = vec![punto(1, (0.5, 0.5))];
     let esito = esegui_su(&progetto, &epw, "utci-estrapolata");
@@ -1758,9 +1762,7 @@ fn un_file_che_comincia_a_meta_giornata_ferma_la_corsa() {
         .map(|ora| riga_epw(7, 15, ora, "0", &[]))
         .chain((1..=24).map(|ora| riga_epw(7, 16, ora, "0", &[])))
         .collect();
-    let epw =
-        ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
-            .unwrap();
+    let epw = epw_da_righe(1.0, &righe);
     let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
     let CorsaError::MeteoNonAbbinato(testo) = &errore else {
         panic!("variante: {errore:?}");
@@ -1777,9 +1779,7 @@ fn un_periodo_piu_lungo_di_un_file_che_non_e_un_anno_ferma_la_corsa() {
         .iter()
         .map(|(g, o, m)| riga_epw(7, *g, *o, m, &[]))
         .collect();
-    let epw =
-        ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
-            .unwrap();
+    let epw = epw_da_righe(1.0, &righe);
     assert_eq!(
         corsa::record_delle_ore(&epw, &periodo("a", 7, 15, 48))
             .unwrap()
@@ -1832,9 +1832,7 @@ fn un_valore_mancante_ferma_la_corsa_e_dice_quale() {
                 riga_epw(7, 15, ora, "0", cambia)
             })
             .collect();
-        let epw =
-            ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
-                .unwrap();
+        let epw = epw_da_righe(1.0, &righe);
         let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
         match &errore {
             CorsaError::MeteoMancante {
@@ -1890,9 +1888,7 @@ fn una_pressione_fuori_dall_intervallo_ferma_la_corsa_e_dice_ora_e_valore() {
                 riga_epw(7, 15, ora, "0", cambia)
             })
             .collect();
-        let epw =
-            ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
-                .unwrap();
+        let epw = epw_da_righe(1.0, &righe);
         let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
         match &errore {
             CorsaError::ValoreFuoriIntervallo {
@@ -1914,9 +1910,7 @@ fn una_pressione_fuori_dall_intervallo_ferma_la_corsa_e_dice_ora_e_valore() {
         let righe: Vec<String> = (1..=24)
             .map(|ora| riga_epw(7, 15, ora, "0", &[(10, pascal)]))
             .collect();
-        let epw =
-            ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo_epw(1.0, &righe))
-                .unwrap();
+        let epw = epw_da_righe(1.0, &righe);
         assert!(corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).is_ok());
     }
 }
@@ -2248,5 +2242,306 @@ fn ogni_scelta_cambia_l_impronta() {
             impronta_con("scelte-variante", scelte),
             "la scelta «{nome}» non entra nell'Impronta"
         );
+    }
+}
+
+// --- The sections of the Giornale that say what the Corsa chose --------------
+
+/// The Giornale of one Corsa of `progetto` on `righe` of weather, re-read with
+/// the TOML parser.
+fn giornale_con_meteo(progetto: &Progetto, righe: &[String], nome: &str) -> toml::Table {
+    let epw = epw_da_righe(1.0, righe);
+    rileggi(&esegui_su(progetto, &epw, nome).giornale)
+}
+
+/// Three Ore of 15 July with every value present.
+fn giornale_di_tre_ore(progetto: &Progetto, nome: &str) -> toml::Table {
+    let righe: Vec<String> = (1..=3).map(|o| riga_epw(7, 15, o, "0", &[])).collect();
+    giornale_con_meteo(progetto, &righe, nome)
+}
+
+fn giornale_di_bastia() -> toml::Table {
+    rileggi(&bastia_estate().giornale)
+}
+
+fn numero(valore: &toml::Value) -> f64 {
+    valore.as_float().unwrap_or_else(|| panic!("{valore:?}"))
+}
+
+#[test]
+fn il_giornale_scrive_le_ore() {
+    let progetto = comune::caso_con_meteo_sintetico();
+    let periodo = &progetto.periodi[0];
+    let testo = fs::read_to_string(&bastia_estate().giornale).unwrap();
+    let tabella = giornale_di_bastia();
+    let fuso = numero(&tabella["sole"]["fuso_ore"]);
+    let intervalli = tabella["ore"]["intervalli"].as_array().unwrap();
+    assert_eq!(intervalli.len(), 48, "[ore] ha un intervallo per Ora");
+    assert_eq!(
+        intervalli[0].as_str(),
+        ombra::ore::intervallo_iso(periodo.inizio, 0, fuso).as_deref()
+    );
+    assert_eq!(
+        intervalli[47].as_str(),
+        ombra::ore::intervallo_iso(periodo.inizio, 47, fuso).as_deref()
+    );
+    assert_eq!(tabella["periodo"]["ore"].as_integer(), Some(48));
+    for serie in tabella["serie"].as_array().unwrap() {
+        for chiave in ["frazione_illuminata", "temperatura_media_radiante", "utci"] {
+            assert_eq!(serie[chiave].as_array().unwrap().len(), intervalli.len());
+        }
+    }
+    // An array written after a table header belongs to that table: [ore] goes
+    // before the first [[serie]] so nothing of it lands inside a series.
+    assert!(testo.find("[ore]").unwrap() < testo.find("[[serie]]").unwrap());
+}
+
+#[test]
+fn la_sezione_cielo() {
+    let mut progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 3)]);
+    let predefinito = giornale_di_tre_ore(&progetto, "cielo-predefinito");
+    assert_eq!(predefinito["cielo"]["modello"].as_str(), Some("anisotropo"));
+    assert_eq!(predefinito["cielo"].as_table().unwrap().len(), 1);
+    progetto.scelte.modello_di_cielo = ModelloDiCielo::Isotropo;
+    let scelto = giornale_di_tre_ore(&progetto, "cielo-isotropo");
+    assert_eq!(scelto["cielo"]["modello"].as_str(), Some("isotropo"));
+}
+
+#[test]
+fn la_sezione_persona() {
+    let mut progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 3)]);
+    let in_piedi = giornale_di_tre_ore(&progetto, "persona-in-piedi");
+    progetto.scelte.postura = Postura::Seduta;
+    let seduta = giornale_di_tre_ore(&progetto, "persona-seduta");
+    for (g, postura, altezza) in [(&in_piedi, "in piedi", 1.1), (&seduta, "seduta", 0.75)] {
+        let persona = &g["persona"];
+        assert_eq!(persona["postura"]["valore"].as_str(), Some(postura));
+        assert_eq!(
+            numero(&persona["altezza_del_baricentro_m"]["valore"]),
+            altezza
+        );
+        assert_eq!(numero(&persona["abs_k"]["valore"]), 0.7);
+        assert_eq!(numero(&persona["abs_l"]["valore"]), 0.97);
+        for chiave in ["postura", "altezza_del_baricentro_m", "abs_k", "abs_l"] {
+            let riga = persona[chiave]["riga"].as_str().unwrap();
+            assert!(riga.contains("solweig@41840b7 "), "{chiave}: {riga}");
+        }
+    }
+    // abs_l is where umep-solweig carries 0.95 and the Giornale says it departs.
+    assert!(in_piedi["persona"]["abs_l"]["riga"]
+        .as_str()
+        .unwrap()
+        .contains("umep-solweig@ff5bc5c"));
+}
+
+#[test]
+fn la_sezione_suolo() {
+    let tabella = giornale_di_bastia();
+    let griglia = &tabella["griglia"];
+    let celle = griglia["nx"].as_integer().unwrap() * griglia["ny"].as_integer().unwrap();
+    let suolo = &tabella["suolo"];
+    let classi = suolo["classi"].as_array().unwrap();
+    let codici: Vec<i64> = classi
+        .iter()
+        .map(|c| c["codice"].as_integer().unwrap())
+        .collect();
+    assert!(
+        codici.contains(&2),
+        "sotto un Edificio il suolo è la classe 2: {codici:?}"
+    );
+    assert!(
+        codici.iter().all(|c| [0, 1, 2, 5, 6, 7].contains(c)),
+        "solo i codici della tabella di monte: {codici:?}"
+    );
+    let somma: i64 = classi
+        .iter()
+        .map(|c| c["celle"].as_integer().unwrap())
+        .sum();
+    assert_eq!(
+        somma + suolo["celle_col_predefinito"].as_integer().unwrap(),
+        celle,
+        "ogni cella è contata una volta"
+    );
+    let tetto = classi
+        .iter()
+        .find(|c| c["codice"].as_integer() == Some(2))
+        .unwrap();
+    let valori = ["albedo", "emissivita", "tgk", "tstart", "tmaxlst"].map(|k| numero(&tetto[k]));
+    assert_eq!(valori, [0.18, 0.95, 0.58, -9.78, 15.0]);
+    assert!(tetto["riga"].as_str().unwrap().contains("solweig@41840b7 "));
+    assert!(suolo["nota_sull_acqua"]
+        .as_str()
+        .unwrap()
+        .contains("umep-solweig/issues/4"));
+}
+
+#[test]
+fn la_sezione_muri() {
+    let tabella = giornale_di_bastia();
+    let muri = &tabella["muri"];
+    assert_eq!(numero(&muri["soglia_m"]), 1.0);
+    assert_eq!(tabella["griglia"]["passo_m"].as_float(), Some(1.0));
+    assert_eq!(muri["lato_del_filtro_celle"].as_integer(), Some(9));
+    assert!(muri["celle_muro"].as_integer().unwrap() > 0);
+    assert!(numero(&muri["altezza_massima_m"]) > 0.0);
+    for chiave in ["celle_muro_senza_edificio", "edifici_sul_bordo"] {
+        assert!(muri[chiave].as_integer().unwrap() >= 0, "{chiave}");
+    }
+    let materiale = &muri["materiale"];
+    let valori =
+        ["albedo", "emissivita", "tgk", "tstart", "tmaxlst"].map(|k| numero(&materiale[k]));
+    assert_eq!(valori, [0.20, 0.90, 0.37, -3.41, 15.0]);
+    assert!(materiale["riga"]
+        .as_str()
+        .unwrap()
+        .contains("solweig@41840b7 pysrc/solweig/computation.py:323-327"));
+}
+
+/// A Periodo of 48 Ore at Tromsø from `mese`/`giorno`, on a weather file of
+/// time zone `fuso` that has the two days.
+fn giornale_di_tromso(mese: u32, giorno: u32, fuso: f64, nome: &str) -> toml::Table {
+    let mut progetto = progetto_di_prova(6, vec![periodo("estate", mese, giorno, 48)]);
+    progetto.griglia.origine.1 = 69.65;
+    let righe: Vec<String> = (0..2)
+        .flat_map(|d| (1..=24).map(move |o| riga_epw(mese, giorno + d, o, "0", &[])))
+        .collect();
+    let epw = epw_da_righe(fuso, &righe);
+    rileggi(&esegui_su(&progetto, &epw, nome).giornale)
+}
+
+#[test]
+fn la_sezione_stato_termico() {
+    // Bastia: Ora 0 begins at midnight, the sun is below the horizon, and the
+    // state is the initial one only for an Ora that has no past.
+    let bastia = giornale_di_bastia();
+    let stato = &bastia["stato_termico"];
+    assert_eq!(stato["ore_dallo_stato_iniziale"].as_integer(), Some(0));
+    assert_eq!(stato["iniziale"]["firstdaytime"].as_integer(), Some(1));
+    assert_eq!(numero(&stato["iniziale"]["timeadd"]), 0.0);
+    assert!(stato["iniziale"]["riga"]
+        .as_str()
+        .unwrap()
+        .contains("solweig@41840b7 "));
+    assert!(stato["criterio_di_notte"]
+        .as_str()
+        .unwrap()
+        .contains("computation.py:723-727"));
+    // The synthetic file has no evening before the first Ora: the fallback.
+    let clearness = &stato["clearness_della_prima_notte"];
+    assert_eq!(numero(&clearness["ripiego"]), 1.0);
+    assert!(clearness.get("da").is_none());
+    assert!(clearness["riga"]
+        .as_str()
+        .unwrap()
+        .contains("timeseries.py:138"));
+
+    // Midnight sun at Tromsø on 21 June: no Ora of night, the state is never
+    // reset, and every Ora is computed from the initial one.
+    let sole_di_mezzanotte = giornale_di_tromso(6, 21, 1.0, "tromso-giugno");
+    assert_eq!(
+        sole_di_mezzanotte["stato_termico"]["ore_dallo_stato_iniziale"].as_integer(),
+        Some(48)
+    );
+
+    // 26 July, time zone 0: Ora 0 has the sun up (0.5 degrees) and Ora 22 is the
+    // first below the horizon. That Ora is still computed from the state of the
+    // day, so the initial state reaches 23 Ore, not 22.
+    let altezza = |ora: u32| {
+        let data = ombra::dominio::Data {
+            anno: 2021,
+            mese: 7,
+            giorno: 26,
+        };
+        ombra::sole::posizione(data, f64::from(ora) + 0.5, 0.0, 69.65, 12.56, 213.0)
+            .unwrap()
+            .altezza_gradi
+    };
+    assert!((0..22).all(|ora| altezza(ora) > 0.0));
+    assert!(altezza(22) <= 0.0);
+    let comincia_di_giorno = giornale_di_tromso(7, 26, 0.0, "tromso-luglio");
+    assert_eq!(
+        comincia_di_giorno["stato_termico"]["ore_dallo_stato_iniziale"].as_integer(),
+        Some(23)
+    );
+}
+
+#[test]
+fn il_clearness_della_prima_notte_cita_il_record_di_monte() {
+    let righe: Vec<String> = (14..=15)
+        .flat_map(|g| (1..=24).map(move |o| riga_epw(7, g, o, "0", &[])))
+        .collect();
+    // The Periodo starts on the 15th: the evening of the 14th is in the file.
+    let progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 3)]);
+    let g = giornale_con_meteo(&progetto, &righe, "clearness-da");
+    let clearness = &g["stato_termico"]["clearness_della_prima_notte"];
+    assert!(clearness.get("ripiego").is_none());
+    let da = &clearness["da"];
+    assert_eq!(da["mese"].as_integer(), Some(7));
+    assert_eq!(da["giorno"].as_integer(), Some(14));
+    assert!(
+        (19..=21).contains(&da["ora"].as_integer().unwrap()),
+        "{da:?}"
+    );
+    assert!(numero(&clearness["valore"]) > 0.0);
+}
+
+#[test]
+fn la_sezione_utci() {
+    let progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 4)]);
+    // Ora 0 inside the fit, Ora 1 wind of 0.3 m/s, Ora 2 air of 55 degrees, Ora 3
+    // without wind at all: that one is no extrapolation, it is no value.
+    let righe: Vec<String> = (1..=4)
+        .map(|o| match o {
+            2 => riga_epw(7, 15, o, "0", &[(22, "0.3")]),
+            3 => riga_epw(7, 15, o, "0", &[(7, "55.0")]),
+            4 => riga_epw(7, 15, o, "0", &[(22, "999")]),
+            _ => riga_epw(7, 15, o, "0", &[]),
+        })
+        .collect();
+    let g = giornale_con_meteo(&progetto, &righe, "utci-sezione");
+    let utci = &g["utci"];
+    assert!(utci["fonte"].as_str().unwrap().contains("Bröde"));
+    assert_eq!(
+        utci["regola_del_vento"].as_str(),
+        Some("a 10 m, dal file, mai ritoccato")
+    );
+    let soglie = utci["soglie"].as_array().unwrap();
+    assert_eq!(soglie.len(), 9);
+    assert_eq!(soglie[0]["categoria"].as_str(), Some("caldo_estremo"));
+    assert_eq!(numero(&soglie[0]["oltre_c"]), 46.0);
+    assert_eq!(soglie[8]["categoria"].as_str(), Some("freddo_molto_forte"));
+    // Every cell of the Griglia, not only the Punti: 6 x 6 cells per Ora.
+    let estrapolate = &utci["celle_ora_estrapolate"];
+    assert_eq!(estrapolate["vento"].as_integer(), Some(36));
+    assert_eq!(estrapolate["temperatura_dell_aria"].as_integer(), Some(36));
+    assert_eq!(estrapolate["scarto_radiante"].as_integer(), Some(0));
+}
+
+/// The keys of `celle_ora_estrapolate` are the names `LimiteSuperato`
+/// serialises to: a rename of the enum that is not followed here breaks them.
+#[test]
+fn le_chiavi_delle_celle_estrapolate_sono_i_nomi_del_limite() {
+    use ombra::comfort::LimiteSuperato::{ScartoRadiante, TemperaturaDellAria, Vento};
+    #[derive(serde::Serialize)]
+    struct Avvolto(ombra::comfort::LimiteSuperato);
+    let nomi: Vec<String> = [TemperaturaDellAria, ScartoRadiante, Vento]
+        .map(|l| {
+            toml::Value::try_from(Avvolto(l))
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .into();
+    assert_eq!(nomi, ["temperatura_dell_aria", "scarto_radiante", "vento"]);
+    let progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 3)]);
+    let g = giornale_di_tre_ore(&progetto, "chiavi-estrapolate");
+    let chiavi: Vec<&String> = g["utci"]["celle_ora_estrapolate"]
+        .as_table()
+        .unwrap()
+        .keys()
+        .collect();
+    for nome in &nomi {
+        assert!(chiavi.contains(&nome), "{nome} manca fra {chiavi:?}");
     }
 }
