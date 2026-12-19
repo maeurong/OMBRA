@@ -1010,7 +1010,6 @@ fn il_file_di_perugia_si_legge_intero() {
 }
 
 #[test]
-#[ignore = "i file non ci sono ancora: si scrivono con `python -I strumenti/record/genera.py meteo-48-ore`"]
 fn i_meteo_sintetici_si_leggono() {
     for (nome, inizio) in [("estate", data(7, 15)), ("inverno", data(1, 15))] {
         let percorso = Path::new(env!("CARGO_MANIFEST_DIR"))

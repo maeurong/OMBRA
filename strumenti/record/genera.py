@@ -2,7 +2,7 @@
 
 Run by hand, never in CI:
 
-    python -I strumenti/record/genera.py <part>|tutto
+    ~/.cache/ombra-record/bin/python -I strumenti/record/genera.py <part>|tutto
 
 `S:<path>:<line>` cites the solweig repository at PIN. Every output value
 comes from a call into the wheel, or from upstream lines recomposed here and
