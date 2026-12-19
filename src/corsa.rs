@@ -538,11 +538,11 @@ const RIGA_DEL_RIPIEGO: &str = "solweig@41840b7 pysrc/solweig/timeseries.py:138"
 const NOTA_SULL_ACQUA: &str = "l'acqua resta alla classe 7 di monte senza una temperatura \
     sua: il passo la cerca alla classe 3. Una divergenza nota e dichiarata, non corretta: \
     https://github.com/umep-dev/umep-solweig/issues/4";
-const NOTA_DELLO_STATO_TERMICO: &str = "ore_dallo_stato_iniziale conta le Ore del Periodo che \
-    precedono il primo ritorno all'inizio. Vale 0 se l'Ora 0 è di notte. Se il Periodo \
+const NOTA_DELLO_STATO_TERMICO: &str = "ore_dallo_stato_iniziale ha tre casi. Vale 0 se l'Ora 0 è di notte: parte dallo \
+    stato iniziale, ma si conta zero perché il ritorno all'inizio la segue subito. Se il Periodo \
     comincia di giorno, vale l'indice della prima Ora di notte, contato da zero, più uno: \
     quell'Ora si calcola ancora con lo stato del giorno. Se nessuna Ora è di notte, vale le Ore \
-    del Periodo. Righe: docs/ricerca/01-passo-fuso.md:186 e docs/ricerca/04-stato-termico.md:257. \
+    del Periodo. Righe: docs/ricerca/01-passo-fuso.md:228-229 e docs/ricerca/04-stato-termico.md:257. \
     timestep_dec è 1/24 in f32, cioè 0.0416666679, il valore che il passo legge";
 const NOTA_DELLA_UTCI: &str = "una UTCI sopra una soglia sta nella Categoria di stress che \
     comincia lì; sotto l'ultima soglia sta la Categoria più fredda. Un valore fuori dal \
@@ -1228,7 +1228,7 @@ fn marcia(
         conteggio_suolo,
         clearness_della_prima_notte,
         // The first night Ora is still computed from the state of the day
-        // (`docs/ricerca/01-passo-fuso.md:186`), so the initial state reaches
+        // (`docs/ricerca/01-passo-fuso.md:228-229`), so the initial state reaches
         // one Ora past it; a Periodo with no night is never reset
         // (`docs/ricerca/04-stato-termico.md:257`).
         ore_dallo_stato_iniziale: prima_ora_di_notte.map_or(periodo.ore, |ora| {

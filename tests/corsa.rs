@@ -2418,7 +2418,10 @@ fn la_sezione_stato_termico() {
     assert_eq!(stato["ore_dallo_stato_iniziale"].as_integer(), Some(0));
     // The Giornale defines the count in prose: the three cases and the step.
     let nota = stato["nota"].as_str().unwrap();
-    assert!(nota.contains("l'Ora 0 è di notte"));
+    assert!(nota.contains(
+        "Vale 0 se l'Ora 0 è di notte: parte dallo stato iniziale, ma si conta zero \
+         perché il ritorno all'inizio la segue subito"
+    ));
     assert!(nota.contains("più uno"));
     assert!(nota.contains("nessuna Ora è di notte"));
     assert!(nota.contains("0.0416666679"));
