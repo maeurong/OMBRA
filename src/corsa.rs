@@ -8,20 +8,20 @@
 //! again. Should the budget ever be missed, that decision has to be reopened
 //! together with the budget: they are the same decision.
 
-use crate::derivazione::{
-    self, DerivazioneError, Raster, RasterDiScenario, Stagione, StratoDiChioma,
-};
+use crate::comfort::{self, LimiteSuperato};
+use crate::derivazione::{self, DerivazioneError, Raster, RasterDiScenario, Stagione};
 use crate::dominio::{
-    FonteAltezza, Griglia, Periodo, Progetto, PuntoDiOsservazione, ScelteDiProgetto, Scenario,
+    Data, FonteAltezza, Griglia, ModelloDiCielo, Periodo, Progetto, ScelteDiProgetto, Scenario,
 };
 use crate::giornale::{
     arrotonda, conta_provenienza, inviluppo, Giornale, GiornaleError, Impronta, Ingresso, Inviluppo,
 };
 use crate::meteo::{Epw, MeteoError, ValoriOrari};
-use crate::motore::{self, MotoreError, SkyViewFactor};
+use crate::motore::{self, IngressiDelloScenario, MotoreError, PassoDelloScenario, SkyViewFactor};
 use crate::ore;
 use crate::progetto::{self, ProgettoError};
 use crate::sole::{self, Luogo, PosizioneSolare};
+use crate::{scalari, stato_termico, suolo};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -174,6 +174,11 @@ pub struct Campi {
     /// for every hour of the Periodo. It is also the first quantity of the
     /// radiative chain this program can report on its own.
     pub sky_view_factor: SkyViewFactor,
+    /// The Temperatura media radiante of every cell, one raster per Ora.
+    pub temperatura_media_radiante: Vec<Raster>,
+    /// The UTCI of every cell, one raster per Ora: NaN in every cell of an Ora
+    /// whose record has no wind.
+    pub utci: Vec<Raster>,
     /// One series per Punto di osservazione inside the Griglia, hour by hour.
     ///
     /// The map answers "where", the series answers "when", and a mitigation
@@ -197,6 +202,21 @@ pub struct SerieDiPunto {
     /// How much of the sky this cell sees, canopies included. One number and
     /// not a series: it does not change with the hour.
     pub sky_view_factor: f64,
+    /// The series below have one value per Ora, like `frazione_illuminata`.
+    /// NaN is "no value", as in the rest of the Giornale: an `Option` would
+    /// not serialise to TOML.
+    pub temperatura_media_radiante: Vec<f64>,
+    /// NaN in an Ora whose record has no wind.
+    pub utci: Vec<f64>,
+    /// The four Flussi radiativi onto the person: shortwave down and up,
+    /// longwave down and up, W/m2.
+    pub k_giu: Vec<f64>,
+    pub k_su: Vec<f64>,
+    pub l_giu: Vec<f64>,
+    pub l_su: Vec<f64>,
+    /// The Ore, counted from zero, whose UTCI here is an extrapolation of the
+    /// polynomial, with the bound the inputs fall outside.
+    pub utci_estrapolata: Vec<(usize, LimiteSuperato)>,
 }
 
 /// One Corsa, done or failed.
@@ -595,38 +615,105 @@ struct Marcia {
     tempo_motore: Duration,
 }
 
-/// The hours of the Periodo, one call to the Motore each, with the sun at the
-/// centre of each: `ora + CENTRO_DELL_ORA_H`.
+/// What `marcia` reads besides the Derivazione: where, when, on which weather.
+struct Ingressi<'a> {
+    progetto: &'a Progetto,
+    periodo: &'a Periodo,
+    luogo: &'a Luogo,
+    epw: &'a Epw,
+    /// One per Ora, as [`record_delle_ore`] pairs them.
+    record: &'a [&'a ValoriOrari],
+}
+
+/// The hours of the Periodo, one fused step each, with the sun at the centre
+/// of each: `ora + CENTRO_DELL_ORA_H`.
+///
+/// What does not change with the Ora is built once: the sky pass, the Muri,
+/// the ground, the Trasmissività toward the sky, the person, the step of the
+/// Scenario. Then every Ora, night included, runs the step and hands its
+/// Stato termico to the next; the night rule is applied here, after the step
+/// (`docs/ricerca/01-passo-fuso.md:186`, `docs/ricerca/04-stato-termico.md:102`).
 ///
 /// `ora_locale_h` runs past 24 on purpose: `sole::posizione` carries the hours
 /// past 24 into the calendar date, so 30:30 of the first day *is* 06:30 of the
 /// second.
 fn marcia(
-    modello_di_superficie: &Raster,
+    raster: &RasterDiScenario,
     costruite: &Raster,
-    strati: &[StratoDiChioma],
-    griglia: &Griglia,
-    periodo: &Periodo,
-    punti: &[PuntoDiOsservazione],
-    luogo: &Luogo,
+    ingressi: &Ingressi<'_>,
 ) -> Result<Marcia, CorsaError> {
-    let mut ore_di_sole = Raster::zeros(modello_di_superficie.dim());
+    let Ingressi {
+        progetto,
+        periodo,
+        luogo,
+        epw,
+        record,
+    } = *ingressi;
+    let griglia = &progetto.griglia;
+    let scelte = &progetto.scelte;
+    let modello_di_superficie = &raster.modello_di_superficie;
+    // One binding for the canopy layers, so the sky pass, the shadows and the
+    // step cannot be handed layers of different Strati.
+    let strati = raster.strati_di_chioma.as_slice();
+    let forma = modello_di_superficie.dim();
+    let data_impossibile = || CorsaError::DataImpossibile {
+        periodo: periodo.nome.clone(),
+        giorno: format!(
+            "{}/{}/{}",
+            periodo.inizio.giorno, periodo.inizio.mese, periodo.inizio.anno
+        ),
+    };
+    let mut ore_di_sole = Raster::zeros(forma);
+    let mut tempo_motore = Duration::ZERO;
+    // Once, before the hours: geometry does not change with the sun. Inside the
+    // Motore's clock because it is the Motore doing it, and a reader comparing
+    // it with the hours needs to see it counted.
+    let inizio = Instant::now();
+    let cielo = motore::cielo(
+        modello_di_superficie,
+        griglia.passo_m,
+        strati,
+        scelte.modello_di_cielo == ModelloDiCielo::Anisotropo,
+    )
+    .map_err(CorsaError::Motore)?;
+    let (muri, _) = motore::muri(
+        modello_di_superficie,
+        costruite,
+        griglia.passo_m,
+        scelte.soglia_del_muro_m,
+    )
+    .map_err(CorsaError::Motore)?;
+    let (suolo, _) = suolo::proprieta_del_suolo(&raster.classi_di_superficie, costruite);
+    let svfalfa = derivazione::svfalfa(&cielo);
+    let verso_il_cielo = derivazione::trasmissivita_verso_il_cielo(&cielo);
+    let passo = PassoDelloScenario::nuovo(IngressiDelloScenario {
+        modello_di_superficie,
+        passo_m: griglia.passo_m,
+        strati,
+        costruite,
+        muri: &muri,
+        cielo: &cielo,
+        svfalfa: &svfalfa,
+        suolo: &suolo,
+        trasmissivita_verso_il_cielo: &verso_il_cielo,
+        persona: motore::persona(scelte.postura),
+        anisotropo: scelte.modello_di_cielo == ModelloDiCielo::Anisotropo,
+    })
+    .map_err(CorsaError::Motore)?;
+    tempo_motore += inizio.elapsed();
+    let sky_view_factor = &cielo.sky_view_factor;
+    let mut portato = scalari::clearness_della_prima_notte(epw, periodo.inizio, luogo);
+    let mut stato = stato_termico::iniziale(forma);
+    let mut altezza_massima: Option<(Data, f64)> = None;
+
     // A Punto with no cell gets no series rather than the series of the nearest
     // cell: a number attributed to a place nobody asked about is worse than no
     // number. `progetto::valida` refuses such a Punto at both the write and the
     // read, so this should never drop one — and the Giornale reports both counts
     // precisely so that "should never" is checked rather than trusted.
-    let mut tempo_motore = Duration::ZERO;
-    // Once, before the hours: geometry does not change with the sun. Inside the
-    // Motore's clock because it is the Motore doing it — on the reference case
-    // it costs about as much as a dozen hours of shadow, and a reader comparing
-    // the two needs to see it counted.
-    let inizio = Instant::now();
-    let sky_view_factor = motore::sky_view_factor(modello_di_superficie, griglia.passo_m, strati)
-        .map_err(CorsaError::Motore)?;
-    tempo_motore += inizio.elapsed();
-
-    let mut serie: Vec<SerieDiPunto> = punti
+    let per_ora = || Vec::with_capacity(periodo.ore as usize);
+    let mut serie: Vec<SerieDiPunto> = progetto
+        .punti
         .iter()
         .filter_map(|punto| {
             let (riga, colonna) = derivazione::cella_della_posizione(griglia, punto.posizione_m)?;
@@ -635,18 +722,27 @@ fn marcia(
                 etichetta: punto.etichetta.clone(),
                 riga,
                 colonna,
-                frazione_illuminata: Vec::with_capacity(periodo.ore as usize),
+                frazione_illuminata: per_ora(),
                 sky_view_factor: arrotonda(f64::from(
                     sky_view_factor.con_le_chiome[[riga, colonna]],
                 )),
+                temperatura_media_radiante: per_ora(),
+                utci: per_ora(),
+                k_giu: per_ora(),
+                k_su: per_ora(),
+                l_giu: per_ora(),
+                l_su: per_ora(),
+                utci_estrapolata: Vec::new(),
             })
         })
         .collect();
+    let mut temperatura_media_radiante = Vec::with_capacity(periodo.ore as usize);
+    let mut utci = Vec::with_capacity(periodo.ore as usize);
     let (mut ore_verificate, mut ore_notturne) = (0usize, 0usize);
     let (mut scarto_massimo, mut scarto_somma) = (0.0f64, 0.0f64);
     let mut notte_tutta_in_ombra = true;
 
-    for ora in 0..periodo.ore {
+    for (ora, &valori) in (0u32..periodo.ore).zip(record) {
         let sole = sole::posizione(
             periodo.inizio,
             f64::from(ora) + CENTRO_DELL_ORA_H,
@@ -655,16 +751,58 @@ fn marcia(
             luogo.longitudine,
             luogo.quota_m,
         )
-        .ok_or_else(|| CorsaError::DataImpossibile {
-            periodo: periodo.nome.clone(),
-            giorno: format!(
-                "{}/{}/{}",
-                periodo.inizio.giorno, periodo.inizio.mese, periodo.inizio.anno
-            ),
-        })?;
+        .ok_or_else(data_impossibile)?;
+        // The day of the record's label, which is the day after for Ora 23:
+        // `scalari_dell_ora` takes the `altmax` of that day.
+        let giorno =
+            scalari::data_dell_etichetta(periodo.inizio, ora).ok_or_else(data_impossibile)?;
+        let altmax = match altezza_massima {
+            Some((gia, altmax)) if gia == giorno => altmax,
+            _ => {
+                let altmax = sole::altezza_massima_del_giorno(
+                    giorno,
+                    luogo.fuso_ore,
+                    luogo.latitudine,
+                    luogo.longitudine,
+                    luogo.quota_m,
+                )
+                .ok_or_else(data_impossibile)?;
+                altezza_massima = Some((giorno, altmax));
+                altmax
+            }
+        };
+        let (meteo, portato_dopo) =
+            scalari::scalari_dell_ora(valori, periodo.inizio, ora, luogo, sole, altmax, &portato)
+                .ok_or_else(|| {
+                CorsaError::MeteoNonAbbinato(format!(
+                    "il record del {}/{} ore {} non è quello dell'Ora {ora} del Periodo «{}»",
+                    valori.giorno, valori.mese, valori.ora, periodo.nome
+                ))
+            })?;
+        portato = portato_dopo;
+
         let inizio = Instant::now();
-        let illuminata = motore::ombre(modello_di_superficie, griglia.passo_m, sole, strati);
+        let ombre = motore::ombre_per_strato(modello_di_superficie, griglia.passo_m, sole, strati);
+        let lungo_il_raggio =
+            derivazione::trasmissivita_lungo_il_raggio(forma, strati, &ombre.ombra_per_strato);
+        let uscita = passo
+            .ora(&meteo, &lungo_il_raggio, &stato)
+            .map_err(CorsaError::Motore)?;
         tempo_motore += inizio.elapsed();
+        let illuminata = ombre.illuminata;
+        stato = stato_termico::dopo_il_passo(uscita.stato, sole.altezza_gradi);
+        // The air of the record, the same over the whole Griglia: what
+        // `record_delle_ore` checked is there.
+        let (ta, ur) = (
+            valori.temperatura_c.unwrap_or(f64::NAN),
+            valori.umidita_relativa.unwrap_or(f64::NAN),
+        );
+        let utci_dell_ora = match valori.vento_ms {
+            Some(vento) => {
+                comfort::utci_sul_campo(&uscita.temperatura_media_radiante, ta, ur, vento)
+            }
+            None => Raster::from_elem(forma, f32::NAN),
+        };
 
         if sole.altezza_gradi <= 0.0 {
             ore_notturne += 1;
@@ -677,10 +815,29 @@ fn marcia(
             }
         }
         for una in &mut serie {
-            una.frazione_illuminata
-                .push(arrotonda(f64::from(illuminata[[una.riga, una.colonna]])));
+            let cella = [una.riga, una.colonna];
+            let al_punto = |raster: &Raster| arrotonda(f64::from(raster[cella]));
+            una.frazione_illuminata.push(al_punto(&illuminata));
+            una.temperatura_media_radiante
+                .push(al_punto(&uscita.temperatura_media_radiante));
+            una.utci.push(al_punto(&utci_dell_ora));
+            una.k_giu.push(al_punto(&uscita.k_giu));
+            una.k_su.push(al_punto(&uscita.k_su));
+            una.l_giu.push(al_punto(&uscita.l_giu));
+            una.l_su.push(al_punto(&uscita.l_su));
+            if let Some(limite) = valori.vento_ms.and_then(|vento| {
+                comfort::estrapolata(
+                    ta,
+                    f64::from(uscita.temperatura_media_radiante[cella]),
+                    vento,
+                )
+            }) {
+                una.utci_estrapolata.push((ora as usize, limite));
+            }
         }
         ore_di_sole += &illuminata;
+        temperatura_media_radiante.push(uscita.temperatura_media_radiante);
+        utci.push(utci_dell_ora);
     }
 
     let frazione_illuminata_media = ore_di_sole.mapv(|v| v / periodo.ore as f32);
@@ -688,7 +845,9 @@ fn marcia(
         campi: Campi {
             ore_di_sole,
             frazione_illuminata_media,
-            sky_view_factor,
+            sky_view_factor: cielo.sky_view_factor,
+            temperatura_media_radiante,
+            utci,
             serie,
         },
         verifica: VerificaOmbra {
@@ -952,9 +1111,7 @@ pub fn esegui(
         // nothing and its Giornale has no `[sole]`.
         Ok((luogo, epw)) => match record_delle_ore(epw, periodo) {
             Err(e) => Err(e),
-            // Not used yet: the hourly chain that will take them is still to
-            // be written, and until then the Corsa only checks them.
-            Ok(_record) => {
+            Ok(record) => {
                 giornale.annota(
                     "sole",
                     &SoleCitato {
@@ -969,13 +1126,15 @@ pub fn esegui(
                     },
                 )?;
                 marcia(
-                    &raster.modello_di_superficie,
+                    raster,
                     &costruite,
-                    &raster.strati_di_chioma,
-                    &progetto.griglia,
-                    periodo,
-                    &progetto.punti,
-                    &luogo,
+                    &Ingressi {
+                        progetto,
+                        periodo,
+                        luogo: &luogo,
+                        epw,
+                        record: &record,
+                    },
                 )
             }
         },

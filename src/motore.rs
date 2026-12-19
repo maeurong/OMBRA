@@ -118,8 +118,8 @@ impl fmt::Display for MotoreError {
 
 impl std::error::Error for MotoreError {}
 
-/// The person the Tmrt will be computed for: the Corsa will call this with the
-/// Postura of the Progetto (plan C, task 5a); nothing calls it yet.
+/// The person the Tmrt is computed for: the Corsa calls this with the Postura
+/// of the Progetto.
 ///
 /// `height` is the centre of gravity of the Postura, not the stature
 /// (`pipeline_scalars.rs:103-105`). 1.1 m standing is UMEP's; the 0.75 m seated

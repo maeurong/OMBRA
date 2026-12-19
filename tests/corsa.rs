@@ -8,6 +8,8 @@
 use ombra::giornale::{
     conta_provenienza, inviluppo, somma_di_controllo, Giornale, Impronta, Ingresso, ASSENTE,
 };
+mod comune;
+
 use ombra::motore;
 use std::collections::BTreeMap;
 use std::fs;
@@ -1417,6 +1419,171 @@ fn l_ora_k_prende_il_record_k() {
     let record = corsa::record_delle_ore(&epw, &periodo).unwrap();
     let temperature: Vec<Option<f64>> = record.iter().map(|v| v.temperatura_c).collect();
     assert_eq!(temperature, vec![Some(10.0), Some(11.0), Some(12.0)]);
+
+    // The UTCI of Ora k is computed on the air of record k: one degree apart
+    // per record, so a series one record late misses by about half a degree.
+    let mut progetto = progetto_di_prova(6, vec![periodo]);
+    progetto.punti = vec![punto(1, (1.5, 4.5))];
+    let esito = esegui_su(&progetto, &epw, "ora-k-record-k");
+    let serie = &esito.campi.as_ref().unwrap().serie[0];
+    for (k, t) in [10.0, 11.0, 12.0].into_iter().enumerate() {
+        let attesa = ombra::comfort::utci(t, 55.0, serie.temperatura_media_radiante[k], 4.0);
+        assert!(
+            (serie.utci[k] - attesa).abs() < TOLLERANZA_DELLA_SERIE,
+            "Ora {k}: la serie dice {} e il record {k} dà {attesa}",
+            serie.utci[k]
+        );
+    }
+}
+
+/// What the Giornale rounds a series to, 1e-4, carried through the UTCI.
+const TOLLERANZA_DELLA_SERIE: f64 = 1e-3;
+
+/// One Corsa of the first Scenario and the first Periodo of `progetto`, on
+/// `epw`, through `esegui`: the weather goes in as it is, without a file.
+fn esegui_su(progetto: &Progetto, epw: &ombra::meteo::Epw, nome: &str) -> corsa::Esito {
+    let raster = ombra::derivazione::deriva(
+        &progetto.griglia,
+        &progetto.scenari[0],
+        &progetto.periodi[0],
+    )
+    .unwrap();
+    let esito = corsa::esegui(
+        &tempdir_di_prova(nome),
+        progetto,
+        &progetto.scenari[0],
+        &progetto.periodi[0],
+        &raster,
+        Ok(epw),
+        &[],
+        nome,
+    )
+    .unwrap();
+    assert_eq!(esito.errore, None, "{nome}");
+    esito
+}
+
+/// The reference case on the synthetic summer weather, first Scenario, with
+/// the Periodo cut to `ore` and the record of Ora `senza_vento`, if any, without
+/// wind.
+fn esegui_bastia(nome: &str, ore: u32, senza_vento: Option<usize>) -> corsa::Esito {
+    let mut progetto = comune::caso_con_meteo_sintetico();
+    progetto.periodi.truncate(1);
+    assert_eq!(progetto.periodi[0].nome, "estate");
+    progetto.periodi[0].ore = ore;
+    let percorso = progetto.periodi[0].meteo.clone();
+    let mut testo = fs::read_to_string(&percorso).unwrap();
+    if let Some(ora) = senza_vento {
+        // Eight header lines, then one record per hour; the wind is column 22.
+        let mut righe: Vec<String> = testo.lines().map(str::to_owned).collect();
+        let mut campi: Vec<&str> = righe[8 + ora].split(',').collect();
+        campi[21] = "999";
+        righe[8 + ora] = campi.join(",");
+        testo = righe.join("\n") + "\n";
+    }
+    let epw = ombra::meteo::Epw::da_testo(&percorso, &testo).unwrap();
+    esegui_su(&progetto, &epw, nome)
+}
+
+/// The whole summer Periodo of the reference case, run once for the tests
+/// that only read it.
+fn bastia_estate() -> &'static corsa::Esito {
+    static ESITO: std::sync::OnceLock<corsa::Esito> = std::sync::OnceLock::new();
+    ESITO.get_or_init(|| esegui_bastia("bastia-estate", 48, None))
+}
+
+#[test]
+fn ogni_ora_ha_tmrt_e_utci() {
+    let esito = bastia_estate();
+    let campi = esito.campi.as_ref().unwrap();
+    let forma = campi.ore_di_sole.dim();
+    assert_eq!(forma, (50, 50));
+    for (nome, rasters) in [
+        ("Tmrt", &campi.temperatura_media_radiante),
+        ("UTCI", &campi.utci),
+    ] {
+        assert_eq!(rasters.len(), 48, "{nome}: un raster per Ora");
+        for (ora, raster) in rasters.iter().enumerate() {
+            assert_eq!(raster.dim(), forma, "{nome}, Ora {ora}");
+            assert!(
+                raster.iter().all(|v| v.is_finite()),
+                "{nome}, Ora {ora}: una cella senza valore"
+            );
+        }
+    }
+}
+
+#[test]
+fn la_utci_e_il_polinomio_sulla_tmrt() {
+    let progetto = comune::caso_con_meteo_sintetico();
+    let periodo = &progetto.periodi[0];
+    let epw = ombra::meteo::Epw::leggi(&periodo.meteo).unwrap();
+    let record = corsa::record_delle_ore(&epw, periodo).unwrap();
+    let serie = &bastia_estate().campi.as_ref().unwrap().serie;
+    assert!(!serie.is_empty(), "il caso di riferimento ha i suoi Punti");
+    for una in serie {
+        for (k, r) in record.iter().enumerate() {
+            let attesa = ombra::comfort::utci(
+                r.temperatura_c.unwrap(),
+                r.umidita_relativa.unwrap(),
+                una.temperatura_media_radiante[k],
+                r.vento_ms.unwrap(),
+            );
+            assert!(
+                (una.utci[k] - attesa).abs() < TOLLERANZA_DELLA_SERIE,
+                "Punto {}, Ora {k}: la serie dice {} e il polinomio {attesa}",
+                una.punto,
+                una.utci[k]
+            );
+        }
+    }
+}
+
+#[test]
+fn il_vento_mancante_lascia_senza_utci_solo_quell_ora() {
+    let esito = esegui_bastia("bastia-senza-vento", 4, Some(2));
+    let campi = esito.campi.as_ref().unwrap();
+    for (ora, (tmrt, utci)) in campi
+        .temperatura_media_radiante
+        .iter()
+        .zip(&campi.utci)
+        .enumerate()
+    {
+        assert!(tmrt.iter().all(|v| v.is_finite()), "Tmrt, Ora {ora}");
+        if ora == 2 {
+            assert!(utci.iter().all(|v| v.is_nan()), "UTCI dell'Ora senza vento");
+        } else {
+            assert!(utci.iter().all(|v| v.is_finite()), "UTCI, Ora {ora}");
+        }
+    }
+    for una in &campi.serie {
+        assert!(una.temperatura_media_radiante[2].is_finite());
+        assert!(una.utci[2].is_nan(), "Punto {}", una.punto);
+        assert!(una.utci_estrapolata.iter().all(|(ora, _)| *ora != 2));
+    }
+    // The Giornale writes the missing value as NaN and still reads back.
+    let tabella = rileggi(&esito.giornale);
+    let utci = tabella["serie"][0]["utci"].as_array().unwrap();
+    assert!(utci[2].as_float().unwrap().is_nan());
+}
+
+#[test]
+fn le_serie_hanno_i_quattro_flussi() {
+    for una in &bastia_estate().campi.as_ref().unwrap().serie {
+        for (nome, valori) in [
+            ("k_giu", &una.k_giu),
+            ("k_su", &una.k_su),
+            ("l_giu", &una.l_giu),
+            ("l_su", &una.l_su),
+        ] {
+            assert_eq!(valori.len(), 48, "Punto {}, {nome}", una.punto);
+            assert!(
+                valori.iter().all(|v| v.is_finite()),
+                "Punto {}, {nome}: {valori:?}",
+                una.punto
+            );
+        }
+    }
 }
 
 #[test]

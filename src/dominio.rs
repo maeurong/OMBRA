@@ -254,8 +254,7 @@ pub enum Postura {
 }
 
 /// The three modelling choices a Progetto takes, each with a default, each part
-/// of the Impronta of a Corsa. The Corsa will read them (plan C, task 5a); until
-/// then they are stored and hashed, not yet applied.
+/// of the Impronta of a Corsa, which applies them.
 ///
 /// A misspelled key is an error and not a silent default: the Corsa would run
 /// with the default and the Impronta would record it as the choice.
@@ -265,7 +264,7 @@ pub struct ScelteDiProgetto {
     pub modello_di_cielo: ModelloDiCielo,
     pub postura: Postura,
     /// The smallest step between two adjacent cells that will form a Muro.
-    /// `motore::muri` still uses its own constant; the Corsa will pass this one.
+    /// The Corsa passes it to `motore::muri`.
     pub soglia_del_muro_m: f64,
 }
 
