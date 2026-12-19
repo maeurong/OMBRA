@@ -7,8 +7,10 @@
 
 mod comune;
 
+use ombra::derivazione::Raster;
 use ombra::giornale::{
-    conta_provenienza, inviluppo, somma_di_controllo, Giornale, Impronta, Ingresso, ASSENTE,
+    conta_provenienza, inviluppo, inviluppo_per_ora, somma_di_controllo, Giornale, Impronta,
+    Ingresso, ASSENTE,
 };
 use ombra::motore;
 use std::collections::BTreeMap;
@@ -2552,5 +2554,233 @@ fn le_chiavi_delle_celle_estrapolate_sono_i_nomi_del_limite() {
         .collect();
     for nome in &nomi {
         assert!(chiavi.contains(&nome), "{nome} manca fra {chiavi:?}");
+    }
+}
+
+fn campo_del_giornale(tabella: &toml::Table, nome: &str) -> toml::Table {
+    tabella["campo"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["campo"].as_str() == Some(nome))
+        .unwrap_or_else(|| panic!("il Giornale non riporta il campo «{nome}»"))
+        .as_table()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn gli_inviluppi_di_tmrt_e_utci_hanno_ora_e_cella() {
+    let esito = bastia_estate();
+    let campi = esito.campi.as_ref().unwrap();
+    let tabella = rileggi(&esito.giornale);
+    let intervalli: Vec<&str> = tabella["ore"]["intervalli"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i.as_str().unwrap())
+        .collect();
+    for (nome, rasters) in [
+        (
+            "temperatura media radiante",
+            &campi.temperatura_media_radiante,
+        ),
+        ("UTCI", &campi.utci),
+    ] {
+        let campo = campo_del_giornale(&tabella, nome);
+        for (estremo, valore) in [("minimo", "minimo"), ("massimo", "massimo")] {
+            let ora = campo[&format!("ora_del_{estremo}")].as_str().unwrap();
+            let k = intervalli
+                .iter()
+                .position(|i| *i == ora)
+                .unwrap_or_else(|| panic!("{nome}: «{ora}» non è fra gli intervalli di [ore]"));
+            let cella = campo[&format!("cella_del_{estremo}")].as_array().unwrap();
+            let (riga, colonna) = (
+                usize::try_from(cella[0].as_integer().unwrap()).unwrap(),
+                usize::try_from(cella[1].as_integer().unwrap()).unwrap(),
+            );
+            assert!(
+                riga < 50 && colonna < 50,
+                "{nome}: cella fuori dalla Griglia"
+            );
+            let atteso = f64::from(rasters[k][[riga, colonna]]);
+            let scritto = campo[valore].as_float().unwrap();
+            assert!(
+                (atteso - scritto).abs() < 1e-3,
+                "{nome}, {estremo}: il raster dell'Ora {k} vale {atteso} nella cella \
+                 ({riga}, {colonna}) e il Giornale scrive {scritto}"
+            );
+        }
+    }
+    // A field with no Ora in it writes none.
+    let ore_di_sole = campo_del_giornale(&tabella, "ore di sole");
+    assert!(!ore_di_sole.contains_key("ora_del_minimo"));
+    assert!(!ore_di_sole.contains_key("cella_del_massimo"));
+}
+
+#[test]
+fn l_estremo_ripetuto_sta_alla_prima_ora_riga_e_colonna() {
+    let ore: Vec<String> = ["a", "b"].map(str::to_owned).to_vec();
+    let mut primo = Raster::from_elem((2, 2), 10.0);
+    let mut secondo = Raster::from_elem((2, 2), 10.0);
+    primo[[1, 0]] = 30.0;
+    primo[[1, 1]] = 30.0;
+    secondo[[0, 0]] = 30.0;
+    let inv = inviluppo_per_ora(
+        "x",
+        "°C",
+        &ore,
+        &[primo, secondo],
+        |_| (-100.0, 100.0),
+        |_, _| true,
+        (-100.0, 100.0),
+        "",
+    );
+    assert_eq!(inv.ora_del_massimo.as_deref(), Some("a"));
+    assert_eq!(inv.cella_del_massimo, Some((1, 0)));
+    assert_eq!(inv.ora_del_minimo.as_deref(), Some("a"));
+    assert_eq!(inv.cella_del_minimo, Some((0, 0)));
+}
+
+#[test]
+fn un_inviluppo_senza_celle_con_dato_non_ha_ora_ne_cella() {
+    let ore = vec!["a".to_owned()];
+    let inv = inviluppo_per_ora(
+        "x",
+        "°C",
+        &ore,
+        &[Raster::from_elem((2, 2), f32::NAN)],
+        |_| (-1.0, 1.0),
+        |_, _| false,
+        (-1.0, 1.0),
+        "",
+    );
+    assert_eq!(inv.frazione_senza_dato, 1.0);
+    assert!(inv.ora_del_minimo.is_none() && inv.cella_del_minimo.is_none());
+    assert!(inv.ora_del_massimo.is_none() && inv.cella_del_massimo.is_none());
+}
+
+#[test]
+fn la_bandiera_della_tmrt_si_alza_fuori_intervallo() {
+    let ore: Vec<String> = ["a", "b"].map(str::to_owned).to_vec();
+    let ta = [20.0_f64, 10.0];
+    let intervallo = |k: usize| (ta[k] - 30.0, ta[k] + 70.0);
+    let chiama = |valori: &[Raster], nan_e_difetto: bool| {
+        inviluppo_per_ora(
+            "Tmrt",
+            "°C",
+            &ore,
+            valori,
+            intervallo,
+            move |_, _| nan_e_difetto,
+            (-30.0, 70.0),
+            "",
+        )
+    };
+    let dentro = [
+        Raster::from_elem((2, 2), 20.0),
+        Raster::from_elem((2, 2), 10.0),
+    ];
+    assert!(!chiama(&dentro, true).fuori_intervallo);
+
+    // 81 is inside the range of Ora 0 (Ta 20, up to 90) and outside that of
+    // Ora 1 (Ta 10, up to 80): the range is decided Ora by Ora.
+    let mut ora_uno = Raster::from_elem((2, 2), 10.0);
+    ora_uno[[1, 1]] = 81.0;
+    let fuori = [Raster::from_elem((2, 2), 20.0), ora_uno.clone()];
+    assert!(chiama(&fuori, true).fuori_intervallo);
+    let mut ora_zero = Raster::from_elem((2, 2), 20.0);
+    ora_zero[[1, 1]] = 81.0;
+    assert!(
+        !chiama(&[ora_zero, Raster::from_elem((2, 2), 10.0)], true).fuori_intervallo,
+        "81 °C con Ta 20 è dentro"
+    );
+    // Below the lower bound of its own Ora.
+    let mut sotto = Raster::from_elem((2, 2), 10.0);
+    sotto[[0, 0]] = -21.0;
+    assert!(chiama(&[Raster::from_elem((2, 2), 20.0), sotto], true).fuori_intervallo);
+
+    // A NaN raises the flag where it is a defect, and only there.
+    let mut con_nan = Raster::from_elem((2, 2), 10.0);
+    con_nan[[0, 1]] = f32::NAN;
+    let con_nan = [Raster::from_elem((2, 2), 20.0), con_nan];
+    let difettoso = chiama(&con_nan, true);
+    assert!(difettoso.fuori_intervallo);
+    assert_eq!(difettoso.frazione_senza_dato, 0.125);
+    let atteso = chiama(&con_nan, false);
+    assert!(!atteso.fuori_intervallo);
+    assert_eq!(atteso.frazione_senza_dato, 0.125);
+}
+
+#[test]
+fn il_nan_e_un_difetto_solo_dove_lo_dice_la_chiusura() {
+    let ore = vec!["a".to_owned()];
+    let mut raster = Raster::from_elem((2, 2), 10.0);
+    raster[[1, 0]] = f32::NAN;
+    let chiama = |difetto: (usize, usize)| {
+        inviluppo_per_ora(
+            "UTCI",
+            "°C",
+            &ore,
+            std::slice::from_ref(&raster),
+            |_| (f64::NEG_INFINITY, f64::INFINITY),
+            move |_, cella| cella == difetto,
+            (f64::NEG_INFINITY, f64::INFINITY),
+            "",
+        )
+    };
+    assert!(chiama((1, 0)).fuori_intervallo);
+    assert!(!chiama((0, 0)).fuori_intervallo);
+}
+
+#[test]
+fn la_utci_senza_vento_non_alza_la_bandiera() {
+    let esito = esegui_bastia("bastia-senza-vento-inviluppo", 4, Some(2));
+    let tabella = rileggi(&esito.giornale);
+    let utci = campo_del_giornale(&tabella, "UTCI");
+    assert!(utci["frazione_senza_dato"].as_float().unwrap() > 0.0);
+    assert_eq!(utci["fuori_intervallo"].as_bool(), Some(false));
+    // The UTCI has no range, and the Giornale says so and still re-reads.
+    let intervallo = utci["intervallo_plausibile"].as_array().unwrap();
+    assert_eq!(intervallo[0].as_float(), Some(f64::NEG_INFINITY));
+    assert_eq!(intervallo[1].as_float(), Some(f64::INFINITY));
+    let tmrt = campo_del_giornale(&tabella, "temperatura media radiante");
+    assert_eq!(tmrt["frazione_senza_dato"].as_float(), Some(0.0));
+    assert_eq!(tmrt["fuori_intervallo"].as_bool(), Some(false));
+    assert_eq!(
+        tmrt["intervallo_plausibile"].as_array().unwrap()[1].as_float(),
+        Some(70.0)
+    );
+}
+
+#[test]
+fn i_flussi_sulle_serie_ai_punti() {
+    let esito = bastia_estate();
+    let tabella = rileggi(&esito.giornale);
+    let serie = &esito.campi.as_ref().unwrap().serie;
+    type Flusso = fn(&ombra::corsa::SerieDiPunto) -> &Vec<f64>;
+    let flussi: [(&str, f64, f64, Flusso); 4] = [
+        ("K↓ ai Punti", 0.0, 1410.0, |s| &s.k_giu),
+        ("K↑ ai Punti", 0.0, 1410.0, |s| &s.k_su),
+        ("L↓ ai Punti", 100.0, 900.0, |s| &s.l_giu),
+        ("L↑ ai Punti", 100.0, 900.0, |s| &s.l_su),
+    ];
+    for (nome, minimo, massimo, valori) in flussi {
+        let campo = campo_del_giornale(&tabella, nome);
+        let piu_alto = serie
+            .iter()
+            .flat_map(|s| valori(s).iter().copied())
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(
+            (campo["massimo"].as_float().unwrap() - piu_alto).abs() < 1e-3,
+            "{nome}: il massimo scritto non è quello delle serie"
+        );
+        let intervallo = campo["intervallo_plausibile"].as_array().unwrap();
+        assert_eq!(intervallo[0].as_float(), Some(minimo), "{nome}");
+        assert_eq!(intervallo[1].as_float(), Some(massimo), "{nome}");
+        assert_eq!(campo["unita"].as_str(), Some("W/m²"), "{nome}");
+        assert!(campo.contains_key("minimo"), "{nome}");
+        assert!(!campo.contains_key("ora_del_minimo"), "{nome}");
+        assert!(!campo.contains_key("cella_del_massimo"), "{nome}");
     }
 }

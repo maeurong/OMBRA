@@ -18,6 +18,7 @@
 //!   `Debug` of a struct holding a `String` injects unprotected quotes, and a
 //!   Giornale that does not re-read does not exist.
 
+use crate::derivazione::Raster;
 use crate::dominio::{FonteAltezza, Scenario};
 use crate::motore::VersioneMotore;
 use serde::Serialize;
@@ -207,6 +208,18 @@ pub struct Inviluppo {
     /// [`Inviluppo::nota`] is where each field says which of the two it is.
     pub frazione_senza_dato: f64,
     pub intervallo_plausibile: (f64, f64),
+    /// The Ora and the cell, `(riga, colonna)` with row zero northernmost, of the
+    /// first occurrence of the minimum and of the maximum, in order of Ora, then
+    /// row, then column. Written only by a field that has an Ora; a field with no
+    /// value has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ora_del_minimo: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cella_del_minimo: Option<(usize, usize)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ora_del_massimo: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cella_del_massimo: Option<(usize, usize)>,
     /// Raised when a value falls outside the plausible range. The value is
     /// reported all the same: a flag that hides the number it is about is worse
     /// than no flag.
@@ -261,6 +274,84 @@ pub fn inviluppo(
         media: media.map(arrotonda),
         frazione_senza_dato: arrotonda(frazione_senza_dato),
         intervallo_plausibile,
+        ora_del_minimo: None,
+        cella_del_minimo: None,
+        ora_del_massimo: None,
+        cella_del_massimo: None,
+        fuori_intervallo,
+        nota: nota.to_owned(),
+    }
+}
+
+/// The envelope over every cell and every Ora, with the range decided Ora by Ora
+/// by `intervallo_dell_ora` (the Tmrt of an Ora is judged against the air of that
+/// Ora) and the Ora and the cell of each extreme.
+///
+/// `intervallo_plausibile` is what the Giornale writes as the range; the flag is
+/// decided on the raw values against `intervallo_dell_ora`, and rounded figures
+/// go out, as in [`inviluppo`]. A `NaN` is no data and counts in
+/// `frazione_senza_dato`; it also raises the flag where
+/// `nan_e_difetto(ora, (riga, colonna))` says it is a defect and not a cell the
+/// field has nothing to say about.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the two closures and the written range are each a different decision of the caller"
+)]
+pub fn inviluppo_per_ora(
+    campo: &str,
+    unita: &str,
+    ore: &[String],
+    valori: &[Raster],
+    intervallo_dell_ora: impl Fn(usize) -> (f64, f64),
+    nan_e_difetto: impl Fn(usize, (usize, usize)) -> bool,
+    intervallo_plausibile: (f64, f64),
+    nota: &str,
+) -> Inviluppo {
+    // (value, Ora, cell) of the extremes, kept on the first occurrence only.
+    let mut minimo: Option<(f64, usize, (usize, usize))> = None;
+    let mut massimo: Option<(f64, usize, (usize, usize))> = None;
+    let (mut somma, mut con_dato, mut celle) = (0.0f64, 0usize, 0usize);
+    let mut fuori_intervallo = false;
+    for (k, raster) in valori.iter().enumerate() {
+        let (basso, alto) = intervallo_dell_ora(k);
+        for (cella, &valore) in raster.indexed_iter() {
+            celle += 1;
+            if valore.is_nan() {
+                fuori_intervallo |= nan_e_difetto(k, cella);
+                continue;
+            }
+            let valore = f64::from(valore);
+            con_dato += 1;
+            somma += valore;
+            fuori_intervallo |= valore < basso || valore > alto;
+            if minimo.is_none_or(|(m, ..)| valore < m) {
+                minimo = Some((valore, k, cella));
+            }
+            if massimo.is_none_or(|(m, ..)| valore > m) {
+                massimo = Some((valore, k, cella));
+            }
+        }
+    }
+    let frazione_senza_dato = if celle == 0 {
+        1.0
+    } else {
+        (celle - con_dato) as f64 / celle as f64
+    };
+    let ora = |estremo: Option<(f64, usize, (usize, usize))>| {
+        estremo.and_then(|(_, k, _)| ore.get(k).cloned())
+    };
+    Inviluppo {
+        campo: campo.to_owned(),
+        unita: unita.to_owned(),
+        minimo: minimo.map(|(m, ..)| arrotonda(m)),
+        massimo: massimo.map(|(m, ..)| arrotonda(m)),
+        media: (con_dato > 0).then(|| arrotonda(somma / con_dato as f64)),
+        frazione_senza_dato: arrotonda(frazione_senza_dato),
+        intervallo_plausibile,
+        ora_del_minimo: ora(minimo),
+        cella_del_minimo: minimo.map(|(_, _, c)| c),
+        ora_del_massimo: ora(massimo),
+        cella_del_massimo: massimo.map(|(_, _, c)| c),
         fuori_intervallo,
         nota: nota.to_owned(),
     }

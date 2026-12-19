@@ -15,7 +15,8 @@ use crate::dominio::{
     Scenario,
 };
 use crate::giornale::{
-    arrotonda, conta_provenienza, inviluppo, Giornale, GiornaleError, Impronta, Ingresso, Inviluppo,
+    arrotonda, conta_provenienza, inviluppo, inviluppo_per_ora, Giornale, GiornaleError, Impronta,
+    Ingresso, Inviluppo,
 };
 use crate::meteo::{Epw, MeteoError, ValoriOrari};
 use crate::motore::{
@@ -935,6 +936,10 @@ struct Marcia {
     clearness_della_prima_notte: ClearnessPortato,
     ore_dallo_stato_iniziale: u32,
     celle_ora_estrapolate: CelleEstrapolate,
+    /// The air temperature of each Ora's record, °C.
+    temperatura_dell_aria: Vec<f64>,
+    /// Whether each Ora's record has the wind.
+    con_vento: Vec<bool>,
 }
 
 /// What `marcia` reads besides the Derivazione: where, when, on which weather.
@@ -1239,6 +1244,11 @@ fn marcia(
             }
         }),
         celle_ora_estrapolate,
+        temperatura_dell_aria: record
+            .iter()
+            .map(|v| v.temperatura_c.unwrap_or(f64::NAN))
+            .collect(),
+        con_vento: record.iter().map(|v| v.vento_ms.is_some()).collect(),
     })
 }
 
@@ -1248,7 +1258,16 @@ fn marcia(
 /// Each field gets its own range. Giving canopy heights the range of terrain
 /// elevations would leave a flag that can never fire, which is worse than no
 /// flag: it looks like a check and is not one.
-fn inviluppi(campi: &Campi, raster: &RasterDiScenario, ore: u32) -> Vec<Inviluppo> {
+const TMRT_MENO_TA_C: (f64, f64) = (-30.0, 70.0);
+
+fn inviluppi(
+    campi: &Campi,
+    raster: &RasterDiScenario,
+    ore: u32,
+    intervalli: &[String],
+    temperatura_dell_aria: &[f64],
+    con_vento: &[bool],
+) -> Vec<Inviluppo> {
     const QUOTE_M: (f64, f64) = (-500.0, 9000.0);
     const CHIOME_M: (f64, f64) = (-500.0, 9150.0);
     let mut campi_citati = vec![inviluppo(
@@ -1315,6 +1334,63 @@ fn inviluppi(campi: &Campi, raster: &RasterDiScenario, ore: u32) -> Vec<Invilupp
          la trasmissività dello strato sotto una chioma, il prodotto delle due \
          sotto due chiome.",
     ));
+    // Tmrt - Ta is judged Ora by Ora, and the Giornale writes the range of the
+    // difference. A NaN Ta (never taken: `record_delle_ore` stops a Corsa
+    // without it) leaves the Ora with no bound.
+    campi_citati.push(inviluppo_per_ora(
+        "temperatura media radiante",
+        "°C",
+        intervalli,
+        &campi.temperatura_media_radiante,
+        |k| {
+            let ta = temperatura_dell_aria[k];
+            if ta.is_nan() {
+                (f64::NEG_INFINITY, f64::INFINITY)
+            } else {
+                (ta + TMRT_MENO_TA_C.0, ta + TMRT_MENO_TA_C.1)
+            }
+        },
+        |_, _| true,
+        TMRT_MENO_TA_C,
+        "Intervallo plausibile della differenza Tmrt − Ta, con la Ta dell'Ora: \
+         fuori da -30 … +70 °C una cella non è più una Tmrt credibile. Ogni cella di \
+         ogni Ora ha una Tmrt: un NaN è un difetto e alza la bandiera.",
+    ));
+    // The UTCI has no range: its extrapolation is counted in `[utci]` and does
+    // not raise this flag. A NaN is a defect only where the Ora has the wind and
+    // the cell has a Tmrt: an Ora without wind has no UTCI by construction.
+    campi_citati.push(inviluppo_per_ora(
+        "UTCI",
+        "°C",
+        intervalli,
+        &campi.utci,
+        |_| (f64::NEG_INFINITY, f64::INFINITY),
+        |k, cella| con_vento[k] && !campi.temperatura_media_radiante[k][cella].is_nan(),
+        (f64::NEG_INFINITY, f64::INFINITY),
+        "La UTCI non ha intervallo plausibile, e la sua estrapolazione fuori dal \
+         polinomio si conta in [utci], non qui. Un'Ora il cui record non ha il \
+         vento non ha UTCI: le sue celle valgono NaN, contano nella frazione senza \
+         dato e non alzano la bandiera.",
+    ));
+    // The four fluxes exist only at the Punti, one value per Ora: no Ora and no
+    // cell to name, so the plain envelope.
+    let ai_punti = |nome: &str, intervallo: (f64, f64), serie: fn(&SerieDiPunto) -> &Vec<f64>| {
+        inviluppo(
+            nome,
+            "W/m²",
+            campi
+                .serie
+                .iter()
+                .flat_map(|s| serie(s).iter().map(|&v| v as f32)),
+            intervallo,
+            "I valori ai Punti di osservazione, non sul campo: senza Punti il campo \
+             non ha valori.",
+        )
+    };
+    campi_citati.push(ai_punti("K↓ ai Punti", (0.0, 1410.0), |s| &s.k_giu));
+    campi_citati.push(ai_punti("K↑ ai Punti", (0.0, 1410.0), |s| &s.k_su));
+    campi_citati.push(ai_punti("L↓ ai Punti", (100.0, 900.0), |s| &s.l_giu));
+    campi_citati.push(ai_punti("L↑ ai Punti", (100.0, 900.0), |s| &s.l_su));
     campi_citati
 }
 
@@ -1508,7 +1584,7 @@ pub fn esegui(
             giornale.annota(
                 "ore",
                 &OreCitate {
-                    intervalli: fatto.intervalli,
+                    intervalli: fatto.intervalli.clone(),
                 },
             )?;
             giornale.annota(
@@ -1531,7 +1607,17 @@ pub fn esegui(
                 ),
             )?;
             giornale.annota("utci", &utci_citata(fatto.celle_ora_estrapolate))?;
-            giornale.annota("campo", &inviluppi(&fatto.campi, raster, periodo.ore))?;
+            giornale.annota(
+                "campo",
+                &inviluppi(
+                    &fatto.campi,
+                    raster,
+                    periodo.ore,
+                    &fatto.intervalli,
+                    &fatto.temperatura_dell_aria,
+                    &fatto.con_vento,
+                ),
+            )?;
             // The Punti left out are named by their count and not by silence: a
             // Progetto with three Punti and two series has lost one somewhere.
             giornale.annota(
