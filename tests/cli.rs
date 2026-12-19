@@ -348,6 +348,32 @@ fn esegui_e_interroga_lavorano_sullo_stesso_progetto() {
 }
 
 #[test]
+fn interroga_conta_tutte_le_verifiche() {
+    let dir = tempdir("cli-interroga-verifiche");
+    let file = dir.join("giornale.toml");
+    let sezioni = [
+        "verifica_ombra",
+        "verifica_due_ombre",
+        "verifica_notte_buia",
+        "verifica_cielo_aperto",
+    ];
+    for (alzate, atteso) in [
+        (4, "4 verifiche con la bandiera alzata"),
+        (1, "1 verifica con"),
+    ] {
+        let testo: String = sezioni
+            .iter()
+            .enumerate()
+            .map(|(i, s)| format!("[{s}]\nbandiera = {}\n", i < alzate))
+            .collect();
+        fs::write(&file, testo).unwrap();
+        let esito = ombra(&["--lingua", "it", "interroga", file.to_str().unwrap()]);
+        assert_eq!(codice(&esito), 0, "{}", errori(&esito));
+        assert!(uscita(&esito).contains(atteso), "{}", uscita(&esito));
+    }
+}
+
+#[test]
 fn interroga_su_un_file_che_non_e_un_giornale_fallisce_con_uno() {
     let dir = tempdir("cli-interroga-storto");
     let file = dir.join("non-un-giornale.toml");

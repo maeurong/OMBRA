@@ -2835,3 +2835,192 @@ fn un_nan_della_utci_con_il_vento_alza_la_bandiera() {
     assert!(utci["frazione_senza_dato"].as_float().unwrap() > 0.0);
     assert_eq!(utci["fuori_intervallo"].as_bool(), Some(true));
 }
+
+// --- The three checks beside the shadow ---------------------------------------
+
+/// The winter Periodo of the reference case on its synthetic weather, run once.
+fn giornale_di_bastia_inverno() -> &'static toml::Table {
+    static GIORNALE: std::sync::OnceLock<toml::Table> = std::sync::OnceLock::new();
+    GIORNALE.get_or_init(|| {
+        let mut progetto = comune::caso_con_meteo_sintetico();
+        progetto.periodi.swap(0, 1);
+        assert_eq!(progetto.periodi[0].nome, "inverno");
+        let percorso = progetto.periodi[0].meteo.clone();
+        let epw = ombra::meteo::Epw::da_testo(&percorso, &fs::read_to_string(&percorso).unwrap())
+            .unwrap();
+        rileggi(&esegui_su(&progetto, &epw, "bastia-inverno").giornale)
+    })
+}
+
+/// The Periodo of a Giornale of the reference case, by name.
+fn periodo_di_bastia(nome: &str) -> Periodo {
+    comune::caso_con_meteo_sintetico()
+        .periodi
+        .into_iter()
+        .find(|p| p.nome == nome)
+        .unwrap()
+}
+
+/// Height of the sun at `ora_h` hours from the start of `periodo`, with the
+/// place the Giornale itself declares.
+fn altezza_del_sole(tabella: &toml::Table, periodo: &Periodo, ora_h: f64) -> f64 {
+    let sole = &tabella["sole"];
+    ombra::sole::posizione(
+        periodo.inizio,
+        ora_h,
+        numero(&sole["fuso_ore"]),
+        numero(&sole["latitudine_gradi"]),
+        numero(&sole["longitudine_gradi"]),
+        numero(&sole["quota_m"]),
+    )
+    .unwrap()
+    .altezza_gradi
+}
+
+#[test]
+fn le_due_ombre_si_contano_sopra_tre_gradi() {
+    let celle = {
+        let g = comune::caso_con_meteo_sintetico().griglia;
+        (g.nx * g.ny) as f64
+    };
+    let mut fra_due_e_tre = 0;
+    for (nome, tabella) in [
+        ("estate", &giornale_di_bastia()),
+        ("inverno", giornale_di_bastia_inverno()),
+    ] {
+        let periodo = periodo_di_bastia(nome);
+        let altezze: Vec<f64> = (0..48)
+            .map(|ora| altezza_del_sole(tabella, &periodo, f64::from(ora) + 0.5))
+            .collect();
+        fra_due_e_tre += altezze.iter().filter(|&&h| h > 2.0 && h <= 3.0).count();
+        let v = tabella["verifica_due_ombre"].as_table().unwrap();
+        assert_eq!(
+            v["ore_verificate"].as_integer(),
+            Some(altezze.iter().filter(|&&h| h > 3.0).count() as i64),
+            "{nome}"
+        );
+        assert_eq!(
+            v["ore_sole_basso"].as_integer(),
+            Some(altezze.iter().filter(|&&h| h > 0.0 && h <= 3.0).count() as i64),
+            "{nome}"
+        );
+        let diverse = v["celle_ore_diverse"].as_integer().unwrap() as f64;
+        let ore = v["ore_verificate"].as_integer().unwrap() as f64;
+        assert!(
+            (numero(&v["frazione"]) - diverse / (celle * ore)).abs() < 1e-4,
+            "{nome}"
+        );
+        assert_eq!(
+            v["bandiera"].as_bool(),
+            Some(numero(&v["frazione"]) > numero(&v["soglia"])),
+            "{nome}"
+        );
+        let nota = v["nota"].as_str().unwrap();
+        assert!(nota.contains("3°") && nota.contains("2°"), "{nota}");
+    }
+    assert!(
+        fra_due_e_tre > 0,
+        "nessuna Ora fra 2° e 3°: i due Periodi non distinguono le due soglie"
+    );
+}
+
+#[test]
+fn la_notte_piena_e_buia() {
+    for (nome, tabella) in [
+        ("estate", &giornale_di_bastia()),
+        ("inverno", giornale_di_bastia_inverno()),
+    ] {
+        let periodo = periodo_di_bastia(nome);
+        let notti = (0..48)
+            .filter(|&ora| {
+                altezza_del_sole(tabella, &periodo, f64::from(ora)) <= 0.0
+                    && altezza_del_sole(tabella, &periodo, f64::from(ora) + 1.0) <= 0.0
+            })
+            .count();
+        let v = tabella["verifica_notte_buia"].as_table().unwrap();
+        assert_eq!(
+            v["ore_verificate"].as_integer(),
+            Some(notti as i64),
+            "{nome}"
+        );
+        assert!(notti > 0, "{nome}");
+        assert_eq!(v["celle_non_buie"].as_integer(), Some(0), "{nome}");
+        assert_eq!(v["bandiera"].as_bool(), Some(false), "{nome}");
+    }
+}
+
+#[test]
+fn una_notte_con_la_radiazione_nel_file_non_e_buia() {
+    // The weather helper of the other tests has 120 W/m2 of global radiation at
+    // midnight: the step carries it, and the check must say so.
+    let progetto = progetto_di_prova(6, vec![periodo("notte", 7, 15, 3)]);
+    let g = giornale_di_tre_ore(&progetto, "notte-con-radiazione");
+    let v = g["verifica_notte_buia"].as_table().unwrap();
+    assert_eq!(v["ore_verificate"].as_integer(), Some(3));
+    assert!(v["celle_non_buie"].as_integer().unwrap() > 0, "{v:?}");
+    assert_eq!(v["bandiera"].as_bool(), Some(true));
+}
+
+#[test]
+fn il_cielo_aperto_torna_col_file() {
+    let tabella = giornale_di_bastia();
+    let v = tabella["verifica_cielo_aperto"].as_table().unwrap();
+    assert!(v["ore_verificate"].as_integer().unwrap() > 0);
+    let ora = v["ora"].as_str().unwrap();
+    assert!(
+        tabella["ore"]["intervalli"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i.as_str() == Some(ora)),
+        "{ora}"
+    );
+    let cella: Vec<usize> = v["cella"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_integer().unwrap() as usize)
+        .collect();
+    let svf = &bastia_estate()
+        .campi
+        .as_ref()
+        .unwrap()
+        .sky_view_factor
+        .con_le_chiome;
+    let massimo = svf.iter().copied().fold(f32::MIN, f32::max);
+    // The cell is the lit one with most sky at its Ora, not the best of the
+    // whole Griglia (that one may be in shade then): close to the best, far
+    // from the cells beside the tower.
+    assert!(
+        svf[[cella[0], cella[1]]] >= massimo - 0.05,
+        "la cella scelta vede {} su un massimo di {massimo}",
+        svf[[cella[0], cella[1]]]
+    );
+    assert!(numero(&v["scarto_massimo_wm2"]) <= numero(&v["soglia_wm2"]));
+    assert_eq!(v["bandiera"].as_bool(), Some(false));
+}
+
+#[test]
+fn una_verifica_mai_eseguita_alza_la_bandiera_anche_per_le_tre_nuove() {
+    // Sole Ore notturne: Bastia, 15 dicembre, dalla mezzanotte alle sei.
+    let progetto = progetto_di_prova(6, vec![periodo("dicembre", 12, 15, 6)]);
+    let righe: Vec<String> = (1..=6).map(|o| riga_epw(12, 15, o, "0", &[])).collect();
+    let g = giornale_con_meteo(&progetto, &righe, "solo-notte");
+    for sezione in ["verifica_due_ombre", "verifica_cielo_aperto"] {
+        let v = g[sezione].as_table().unwrap();
+        assert_eq!(v["ore_verificate"].as_integer(), Some(0), "{sezione}");
+        assert_eq!(v["bandiera"].as_bool(), Some(true), "{sezione}");
+    }
+    let due = g["verifica_due_ombre"].as_table().unwrap();
+    assert!(
+        numero(&due["frazione"]).is_nan(),
+        "nessuna Ora, nessuna frazione"
+    );
+    assert!(g["verifica_cielo_aperto"].get("ora").is_none());
+
+    // Sole Ore diurne: Tromsø il 21 giugno, il sole non tramonta.
+    let g = giornale_di_tromso(6, 21, 1.0, "tromso-sole-di-mezzanotte");
+    let v = g["verifica_notte_buia"].as_table().unwrap();
+    assert_eq!(v["ore_verificate"].as_integer(), Some(0));
+    assert_eq!(v["bandiera"].as_bool(), Some(true));
+}

@@ -257,12 +257,21 @@ fn riassunto(tabella: &toml::Table, m: &Messaggi) -> String {
                 || c.get("bandiera").and_then(|v| v.as_bool()) == Some(true)
         })
         .count()
-        + tabella
-            .get("verifica_ombra")
-            .and_then(|v| v.get("bandiera"))
-            .and_then(|v| v.as_bool())
-            .map(usize::from)
-            .unwrap_or(0);
+        + [
+            "verifica_ombra",
+            "verifica_due_ombre",
+            "verifica_notte_buia",
+            "verifica_cielo_aperto",
+        ]
+        .iter()
+        .filter(|sezione| {
+            tabella
+                .get(**sezione)
+                .and_then(|v| v.get("bandiera"))
+                .and_then(|v| v.as_bool())
+                == Some(true)
+        })
+        .count();
     righe.push(if con_bandiera == 0 {
         m.nessuna_bandiera.to_owned()
     } else {
