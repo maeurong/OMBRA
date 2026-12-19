@@ -15,11 +15,38 @@ use ndarray::Array2;
 use ombra::derivazione::{deriva, ChiomeRiunite, Raster};
 use ombra::dominio::Progetto;
 use ombra::giornale::somma_di_controllo;
-use ombra::suolo::{classe_di_monte, SOTTO_EDIFICIO};
+use ombra::suolo::classi_di_monte;
 
 const SCENARIO: &str = "stato-di-fatto";
 const COMANDO: &str =
     "cargo test -p ombra --test bastia_registrata -- --ignored esporta_gli_ingressi_per_monte";
+
+/// The five rasters and what each holds, for the `nota` of its file.
+const DESCRIZIONI: [(&str, &str); 5] = [
+    (
+        "superficie",
+        "Surface model: absolute elevation of terrain plus Edifici, in metres.",
+    ),
+    (
+        "chiome",
+        "Canopy tops of the Chiome riunite (ChiomeRiunite::da_strati), absolute elevation in metres. NaN means no tree on that cell; the generator of task 7c will translate it into upstream's convention.",
+    ),
+    (
+        "zona-tronco",
+        "Tops of the trunk zone of the Chiome riunite (ChiomeRiunite::da_strati), absolute elevation in metres. NaN means no tree on that cell; the generator of task 7c will translate it into upstream's convention.",
+    ),
+    (
+        "classi-di-monte",
+        "Upstream ground class per cell: the code of ClasseDiMonte (table CLASSI_DI_MONTE in src/suolo.rs, function classi_di_monte), as f32. Code 2 (roofs) goes under every Edificio, whatever the cell's own class.",
+    ),
+    (
+        "costruite",
+        "Height above the terrain in metres (surface model minus terrain model), greater than 0 under an Edificio.",
+    ),
+];
+
+/// A raster per Periodo, with the name of the Periodo.
+type PerPeriodo = Vec<(String, Raster)>;
 
 /// One raster of one Periodo, with the name of its file under `ingressi/`.
 struct Ingresso {
@@ -41,17 +68,11 @@ fn ingressi() -> Vec<Ingresso> {
         .iter()
         .find(|s| s.nome == SCENARIO)
         .expect("lo Scenario com'e' c'e' nel caso di Bastia");
-    // (raster name, per-Periodo rasters)
-    let mut per_raster: Vec<(&str, Vec<(String, Raster)>)> = [
-        "superficie",
-        "chiome",
-        "zona-tronco",
-        "classi-di-monte",
-        "costruite",
-    ]
-    .iter()
-    .map(|n| (*n, Vec::new()))
-    .collect();
+    // (raster name, what it holds, per-Periodo rasters)
+    let mut per_raster: Vec<(&str, &str, PerPeriodo)> = DESCRIZIONI
+        .iter()
+        .map(|(n, d)| (*n, *d, Vec::new()))
+        .collect();
     for periodo in &progetto.periodi {
         let r = deriva(&progetto.griglia, scenario, periodo).expect("la Derivazione di Bastia");
         let costruite = &r.modello_di_superficie - &r.modello_di_terreno;
@@ -63,14 +84,8 @@ fn ingressi() -> Vec<Ingresso> {
                 Array2::from_elem(dim, f32::NAN),
             ),
         };
-        let classi = Array2::from_shape_fn(dim, |ix| {
-            let c = if costruite[ix] > 0.0 {
-                SOTTO_EDIFICIO
-            } else {
-                classe_di_monte(r.classi_di_superficie[ix])
-            };
-            f32::from(c.codice)
-        });
+        let classi =
+            classi_di_monte(&r.classi_di_superficie, &costruite).mapv(|c| f32::from(c.codice));
         let campi = [
             r.modello_di_superficie,
             chiome,
@@ -78,12 +93,12 @@ fn ingressi() -> Vec<Ingresso> {
             classi,
             costruite,
         ];
-        for ((_, lista), campo) in per_raster.iter_mut().zip(campi) {
+        for ((_, _, lista), campo) in per_raster.iter_mut().zip(campi) {
             lista.push((periodo.nome.clone(), campo));
         }
     }
     let mut fuori = Vec::new();
-    for (raster, lista) in per_raster {
+    for (raster, cosa, lista) in per_raster {
         let uguali = lista
             .windows(2)
             .all(|w| byte_di(&w[0].1) == byte_di(&w[1].1));
@@ -93,7 +108,7 @@ fn ingressi() -> Vec<Ingresso> {
             fuori.push(Ingresso {
                 nome: format!("ingressi/{raster}"),
                 nota: format!(
-                    "Identical bytes for every Periodo ({}), written once.",
+                    "{cosa} Identical bytes for every Periodo ({}), written once.",
                     nomi.join(", ")
                 ),
                 campo,
@@ -102,7 +117,7 @@ fn ingressi() -> Vec<Ingresso> {
             for (periodo, campo) in lista {
                 fuori.push(Ingresso {
                     nome: format!("ingressi/{raster}-{periodo}"),
-                    nota: format!("Periodo {periodo}."),
+                    nota: format!("{cosa} Periodo {periodo}."),
                     campo,
                 });
             }
@@ -123,7 +138,7 @@ fn esporta_gli_ingressi_per_monte() {
         let byte = byte_di(&i.campo);
         let (righe, colonne) = i.campo.dim();
         let nota = format!(
-            "Input of the upstream wheel, Scenario {SCENARIO} (the uniform variant has the same rasters: it differs only in the transmissivity, which is a scalar and not a raster). {} Rows run from north: row 0 is the northernmost. NaN means no tree on that cell, and upstream wants its own convention for it.",
+            "Input of the upstream wheel, Scenario {SCENARIO}. {} The uniform variant is not another Scenario: it is the same Corsa on {SCENARIO} with one scalar transmissivity, so it takes these same rasters. Rows run from north: row 0 is the northernmost.",
             i.nota
         );
         let toml = format!(
@@ -153,4 +168,30 @@ fn gli_ingressi_registrati_sono_quelli_che_la_derivazione_da_adesso() {
             i.nome
         );
     }
+}
+
+#[test]
+fn la_cartella_degli_ingressi_non_ha_file_in_piu_ne_in_meno() {
+    let mut attesi: Vec<String> = ingressi()
+        .iter()
+        .flat_map(|i| {
+            let base = i.nome.trim_start_matches("ingressi/").to_owned();
+            [format!("{base}.f32"), format!("{base}.toml")]
+        })
+        .collect();
+    attesi.sort();
+    let mut trovati: Vec<String> = std::fs::read_dir(comune::cartella().join("ingressi"))
+        .expect("tests/record/ingressi manca")
+        .map(|e| {
+            e.expect("voce della cartella")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    trovati.sort();
+    assert_eq!(
+        trovati, attesi,
+        "file in piu' o in meno in tests/record/ingressi: togli i file rimasti e rigenera con: {COMANDO}"
+    );
 }

@@ -1,4 +1,4 @@
 comando = "cargo test -p ombra --test bastia_registrata -- --ignored esporta_gli_ingressi_per_monte"
-nota = "Input of the upstream wheel, Scenario stato-di-fatto (the uniform variant has the same rasters: it differs only in the transmissivity, which is a scalar and not a raster). Identical bytes for every Periodo (estate, inverno), written once. Rows run from north: row 0 is the northernmost. NaN means no tree on that cell, and upstream wants its own convention for it."
+nota = "Input of the upstream wheel, Scenario stato-di-fatto. Upstream ground class per cell: the code of ClasseDiMonte (table CLASSI_DI_MONTE in src/suolo.rs, function classi_di_monte), as f32. Code 2 (roofs) goes under every Edificio, whatever the cell's own class. Identical bytes for every Periodo (estate, inverno), written once. The uniform variant is not another Scenario: it is the same Corsa on stato-di-fatto with one scalar transmissivity, so it takes these same rasters. Rows run from north: row 0 is the northernmost."
 forma = [50, 50]
 sha256 = "80d345e559c8169772c4f57a73363e8a089fc2cb46d2d138ae4fedbbbde1595a"
