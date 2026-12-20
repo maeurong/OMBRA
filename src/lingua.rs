@@ -114,6 +114,15 @@ pub struct Messaggi {
     /// The label of a Punto, its hours in the sun, the hours of the Periodo,
     /// and the per cent of the sky it sees.
     pub punto_sole_e_cielo: fn(&str, f64, usize, f64) -> String,
+    /// The heading of a Punto's hourly table: its label, the Periodo, the year
+    /// of `Periodo.inizio`, and the offset the Ore are written in, "UTC+1".
+    pub serie_del_punto: fn(&str, &str, &str, &str) -> String,
+    /// The columns of a Punto's hourly table: day, Ora, Tmrt, UTCI, Categoria.
+    pub colonne_della_serie: [&'static str; 5],
+    /// The columns of a field's table: value, day, Ora, row, column.
+    pub colonne_degli_estremi: [&'static str; 5],
+    /// The rows of a field's table: minimum, maximum, mean.
+    pub righe_degli_estremi: [&'static str; 3],
 
     /// The ten Categorie di stress, in the order of `CategoriaDiStress`.
     pub categorie_di_stress: [&'static str; 10],
@@ -237,6 +246,12 @@ pub const ITALIANO: Messaggi = Messaggi {
     punto_sole_e_cielo: |etichetta, ore, su, cielo| {
         format!("  {etichetta}: {ore:.1} h di sole su {su}, vede il {cielo:.0}% del cielo")
     },
+    serie_del_punto: |punto, periodo, anno, fuso| {
+        format!("  {punto} — Periodo «{periodo}» {anno}, ora solare, {fuso}")
+    },
+    colonne_della_serie: ["giorno", "Ora", "Tmrt °C", "UTCI °C", "Categoria di stress"],
+    colonne_degli_estremi: ["valore", "giorno", "Ora", "riga", "colonna"],
+    righe_degli_estremi: ["minimo", "massimo", "media"],
 
     categorie_di_stress: [
         "stress da caldo estremo",
@@ -328,6 +343,12 @@ pub const INGLESE: Messaggi = Messaggi {
     punto_sole_e_cielo: |etichetta, ore, su, cielo| {
         format!("  {etichetta}: {ore:.1} h of sun out of {su}, sees {cielo:.0}% of the sky")
     },
+    serie_del_punto: |punto, periodo, anno, fuso| {
+        format!("  {punto} — Periodo \"{periodo}\" {anno}, solar time, {fuso}")
+    },
+    colonne_della_serie: ["day", "Ora", "Tmrt °C", "UTCI °C", "Categoria di stress"],
+    colonne_degli_estremi: ["value", "day", "Ora", "row", "column"],
+    righe_degli_estremi: ["minimum", "maximum", "mean"],
 
     categorie_di_stress: [
         "extreme heat stress",

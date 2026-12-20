@@ -373,6 +373,171 @@ fn interroga_conta_tutte_le_verifiche() {
     }
 }
 
+/// Runs the Progetto of `scrivi_progetto` in `nome` and returns the path of its
+/// Giornale.
+fn giornale_del_progetto(nome: &str) -> PathBuf {
+    let dir = tempdir(nome);
+    scrivi_progetto(&dir);
+    let esito = ombra(&["--lingua", "it", "esegui", dir.to_str().unwrap()]);
+    assert_eq!(codice(&esito), 0, "{}", errori(&esito));
+    let detto = uscita(&esito);
+    PathBuf::from(
+        detto
+            .lines()
+            .find_map(|r| r.trim().strip_prefix("giornale: "))
+            .expect("il rapporto porta il percorso del Giornale"),
+    )
+}
+
+fn rileggi(giornale: &Path) -> toml::Table {
+    toml::from_str(&fs::read_to_string(giornale).unwrap()).unwrap()
+}
+
+fn inizio_del_periodo(tabella: &toml::Table) -> ombra::dominio::Data {
+    tabella["periodo"]["inizio"].clone().try_into().unwrap()
+}
+
+fn numeri(valore: &toml::Value) -> Vec<f64> {
+    valore
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_float().unwrap())
+        .collect()
+}
+
+#[test]
+fn interroga_mostra_le_serie_in_tabella() {
+    let giornale = giornale_del_progetto("cli-serie-in-tabella");
+    let tabella = rileggi(&giornale);
+    let serie = &tabella["serie"][0];
+    let tmrt = numeri(&serie["temperatura_media_radiante"]);
+    let utci = numeri(&serie["utci"]);
+    assert_eq!(tmrt.len(), 14);
+    let inizio = inizio_del_periodo(&tabella);
+    let m = &ombra::lingua::ITALIANO;
+
+    let esito = ombra(&["--lingua", "it", "interroga", giornale.to_str().unwrap()]);
+    assert_eq!(codice(&esito), 0, "{}", errori(&esito));
+    let detto = uscita(&esito);
+    // The view declares the offset of the Giornale and does not convert to the
+    // clock: in July the Ora 12–13 of Bastia is 13–14 on the wall.
+    assert!(detto.contains("ora solare, UTC+1"), "{detto}");
+    assert!(
+        detto.contains("2021"),
+        "l'anno sta nell'intestazione: {detto}"
+    );
+    for colonna in ["giorno", "Ora", "Tmrt", "UTCI", "Categoria di stress"] {
+        assert!(
+            detto.contains(colonna),
+            "manca la colonna {colonna}: {detto}"
+        );
+    }
+
+    let righe: Vec<&str> = detto
+        .lines()
+        .filter(|r| r.trim_start().starts_with("15 lug"))
+        .collect();
+    assert_eq!(righe.len(), 14, "una riga per Ora: {detto}");
+    for (ora, riga) in righe.iter().enumerate() {
+        let (giorno, intervallo) = ombra::ore::vista(inizio, ora as u32, m).unwrap();
+        let celle: Vec<&str> = riga
+            .split("  ")
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .collect();
+        assert_eq!(celle[0], giorno, "{riga}");
+        assert_eq!(celle[1], intervallo, "{riga}");
+        assert_eq!(celle[2], format!("{:.1}", tmrt[ora]), "{riga}");
+        assert_eq!(celle[3], format!("{:.1}", utci[ora]), "{riga}");
+        let categoria = ombra::comfort::categoria_di_stress(utci[ora]);
+        assert_eq!(
+            celle[4], m.categorie_di_stress[categoria as usize],
+            "{riga}"
+        );
+    }
+    assert!(righe[0].contains("0–1"), "{}", righe[0]);
+    assert!(righe[13].contains("13–14"), "{}", righe[13]);
+}
+
+#[test]
+fn interroga_ha_una_vista_tabellare_per_ogni_campo() {
+    let giornale = giornale_del_progetto("cli-vista-dei-campi");
+    let tabella = rileggi(&giornale);
+    let inizio = inizio_del_periodo(&tabella);
+    let intervalli: Vec<&str> = tabella["ore"]["intervalli"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let m = &ombra::lingua::ITALIANO;
+
+    let esito = ombra(&["--lingua", "it", "interroga", giornale.to_str().unwrap()]);
+    assert_eq!(codice(&esito), 0, "{}", errori(&esito));
+    let detto = uscita(&esito);
+    let righe: Vec<&str> = detto.lines().collect();
+
+    for nome in ["temperatura media radiante", "UTCI"] {
+        let campo = tabella["campo"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["campo"].as_str() == Some(nome))
+            .unwrap();
+        let testa = righe
+            .iter()
+            .position(|r| r.trim() == format!("{nome} (°C):"))
+            .unwrap_or_else(|| panic!("il campo «{nome}» non ha la sua tabella: {detto}"));
+        for (scarto, estremo) in [(2, "minimo"), (3, "massimo")] {
+            let riga = righe[testa + scarto];
+            let celle: Vec<&str> = riga.split_whitespace().collect();
+            let ora = intervalli
+                .iter()
+                .position(|i| Some(*i) == campo[&format!("ora_del_{estremo}")].as_str())
+                .unwrap();
+            let (giorno, intervallo) = ombra::ore::vista(inizio, ora as u32, m).unwrap();
+            let cella = campo[&format!("cella_del_{estremo}")].as_array().unwrap();
+            let attese = [
+                estremo.to_owned(),
+                campo[estremo].as_float().unwrap().to_string(),
+                giorno.split(' ').next().unwrap().to_owned(),
+                giorno.split(' ').nth(1).unwrap().to_owned(),
+                intervallo,
+                cella[0].as_integer().unwrap().to_string(),
+                cella[1].as_integer().unwrap().to_string(),
+            ];
+            assert_eq!(celle, attese, "{riga}");
+        }
+        let media: Vec<&str> = righe[testa + 4].split_whitespace().collect();
+        assert_eq!(
+            media,
+            [
+                "media".to_owned(),
+                campo["media"].as_float().unwrap().to_string()
+            ]
+        );
+    }
+}
+
+#[test]
+fn interroga_in_inglese() {
+    let giornale = giornale_del_progetto("cli-interroga-in-inglese");
+    // The command is typed with its Italian name whatever the language.
+    let esito = ombra(&["--lingua", "en", "interroga", giornale.to_str().unwrap()]);
+    assert_eq!(codice(&esito), 0, "{}", errori(&esito));
+    let detto = uscita(&esito);
+    assert!(detto.contains("solar time, UTC+1"), "{detto}");
+    assert!(detto.contains("15 Jul"), "{detto}");
+    assert!(!detto.contains("15 lug"), "{detto}");
+    // UTCI between 17 and 25 °C all Periodo long: no thermal stress, in English.
+    assert!(detto.contains("no thermal stress"), "{detto}");
+    assert!(!detto.contains("nessuno stress termico"), "{detto}");
+    for parola in ["minimum", "maximum", "mean"] {
+        assert!(detto.contains(parola), "{detto}");
+    }
+}
+
 #[test]
 fn interroga_su_un_file_che_non_e_un_giornale_fallisce_con_uno() {
     let dir = tempdir("cli-interroga-storto");

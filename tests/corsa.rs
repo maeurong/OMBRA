@@ -694,8 +694,9 @@ fn il_giornale_registra_ingressi_versioni_scelte_e_inviluppi() {
     // Written out and not read from the build: the Impronta takes the version
     // and not the way a field is computed, so each version that changes a
     // field is a number this test has to name. 0.3.0 stopped counting twice
-    // the sky two canopy layers share; 0.4.0 took the sun from upstream's SPA.
-    assert_eq!(tabella["binario"]["versione"].as_str(), Some("0.4.0"));
+    // the sky two canopy layers share; 0.4.0 took the sun from upstream's SPA;
+    // 0.5.0 carried the chain to Tmrt and UTCI.
+    assert_eq!(tabella["binario"]["versione"].as_str(), Some("0.5.0"));
     assert_eq!(tabella["griglia"]["nx"].as_integer(), Some(6));
     assert_eq!(
         tabella["derivazione"]["celle_costruite"].as_integer(),
@@ -762,7 +763,25 @@ fn il_giornale_dichiara_ogni_strato_di_chioma_con_la_sua_trasmissivita() {
             nota.contains(&format!("{per_cento} per cento")),
             "la nota di «{campo}» non dice quanto lascia passare: {nota}"
         );
+        assert!(
+            nota.contains("monte ne tiene uno") && nota.contains("17,03 °C"),
+            "con due Strati la nota di «{campo}» dichiara la divergenza da monte: {nota}"
+        );
     }
+}
+
+#[test]
+fn con_uno_strato_solo_la_nota_non_parla_di_due() {
+    let tabella = giornale_di_bastia();
+    let nota = tabella["campo"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["campo"].as_str() == Some("chiome"))
+        .expect("Bastia d'estate ha uno Strato di chioma")["nota"]
+        .as_str()
+        .unwrap();
+    assert!(!nota.contains("monte ne tiene uno"), "{nota}");
 }
 
 /// The fields of a record from column 6 on, all present: 24.0 degrees, 55 per
@@ -2052,10 +2071,14 @@ fn l_ombra_cade_dalla_parte_opposta_al_sole_calcolato_a_parte() {
 }
 
 #[test]
-#[ignore = "il cancello dei 60 secondi: legge il caso di riferimento versionato e va misurato in release"]
+#[ignore = "il cancello dei 60 secondi, sul meteo sintetico: va misurato in release"]
 fn il_caso_di_riferimento_sta_sotto_i_sessanta_secondi() {
+    // The versioned Progetto points its Periodi at a weather file that is not
+    // in the repository: a copy of it on the synthetic weather is what runs.
+    let dir = tempdir_di_prova("cancello-sessanta-secondi");
+    ombra::progetto::scrivi(&dir, &comune::caso_con_meteo_sintetico()).unwrap();
     let inizio = std::time::Instant::now();
-    let rapporto = corsa::esegui_caso_di_riferimento().unwrap();
+    let rapporto = corsa::esegui_progetto(&dir).unwrap();
     let totale = inizio.elapsed();
 
     println!("--- cancello del caso di riferimento ---");
@@ -2080,6 +2103,54 @@ fn il_caso_di_riferimento_sta_sotto_i_sessanta_secondi() {
     assert!(
         totale < std::time::Duration::from_secs(60),
         "il caso di riferimento ha impiegato {totale:?}"
+    );
+}
+
+/// The ceiling of the project: 200 × 200 m at 2 m for 24 Ore, anisotropic
+/// sky, in ten minutes. A synthetic district of 36 blocks of different heights
+/// with an evergreen and a deciduous tree between each four.
+#[test]
+#[ignore = "il tetto di progetto, 10 minuti: va misurato in release"]
+fn il_tetto_di_progetto_sta_sotto_i_dieci_minuti() {
+    let mut progetto = progetto_di_prova(100, vec![periodo("estate", 7, 15, 24)]);
+    progetto.griglia.passo_m = 2.0;
+    assert_eq!(progetto.scelte.modello_di_cielo, ModelloDiCielo::Anisotropo);
+    let scenario = &mut progetto.scenari[0];
+    scenario.edifici.clear();
+    for i in 0..6 {
+        for j in 0..6 {
+            let (x, y) = (10.0 + 32.0 * i as f64, 10.0 + 32.0 * j as f64);
+            scenario.edifici.push(Edificio {
+                altezza_m: 6.0 + 3.0 * ((i + j) % 5) as f32,
+                provenienza: None,
+                impronta: vec![Rettangolo {
+                    x_min_m: x,
+                    y_min_m: y,
+                    x_max_m: x + 12.0,
+                    y_max_m: y + 12.0,
+                }],
+            });
+            let specie = if (i + j) % 2 == 0 { "020027" } else { "020060" };
+            scenario
+                .alberi
+                .push(albero_di_prova(specie, (x + 22.0, y + 22.0)));
+        }
+    }
+
+    let inizio = std::time::Instant::now();
+    let (_, rapporto) = scrivi_ed_esegui("tetto-di-progetto", &progetto);
+    let totale = inizio.elapsed();
+
+    println!("--- tetto di progetto ---");
+    println!("totale ............ {:?}", totale);
+    println!("  Derivazione ..... {:?}", rapporto.tempo_derivazione);
+    println!("  Motore .......... {:?}", rapporto.tempo_motore);
+    println!("  scrittura ....... {:?}", rapporto.tempo_scrittura);
+    assert_eq!(rapporto.corse.len(), 1);
+    assert_eq!(rapporto.corse[0].errore, None);
+    assert!(
+        totale < std::time::Duration::from_secs(600),
+        "il tetto di progetto ha impiegato {totale:?}"
     );
 }
 
@@ -2375,6 +2446,9 @@ fn la_sezione_suolo() {
         .as_str()
         .unwrap()
         .contains("umep-solweig/issues/4"));
+    let sotto = suolo["nota_sotto_edificio"].as_str().unwrap();
+    assert!(sotto.contains("src/suolo.rs:"), "{sotto}");
+    assert!(sotto.contains("5,25 °C"), "{sotto}");
 }
 
 #[test]

@@ -483,6 +483,7 @@ struct SuoloCitato {
     /// Cells no class of the table matched, which got upstream's fill values.
     celle_col_predefinito: usize,
     nota_sull_acqua: &'static str,
+    nota_sotto_edificio: &'static str,
     /// One table per upstream class present in the Scenario.
     classi: Vec<ClasseCitata>,
 }
@@ -596,6 +597,17 @@ const RIGA_DEL_RIPIEGO: &str = "solweig@41840b7 pysrc/solweig/timeseries.py:138"
 const NOTA_SULL_ACQUA: &str = "l'acqua resta alla classe 7 di monte senza una temperatura \
     sua: il passo la cerca alla classe 3. Una divergenza nota e dichiarata, non corretta: \
     https://github.com/umep-dev/umep-solweig/issues/4";
+const NOTA_SOTTO_EDIFICIO: &str = "sotto gli Edifici il suolo prende la classe 2 di monte, \
+    i tetti, qualunque sia la classe della cella (src/suolo.rs:163-171). Misura a mano del \
+    2026-12-20 su Bastia d'estate, Corse registrate contro monte: dando invece a quelle celle \
+    la loro classe, la Tmrt fuori dagli Edifici non cambia (scarto massimo 0 °C) e sotto cambia \
+    fino a 5,25 °C";
+/// Appended to the note of each Strato di chioma when there are more than one.
+const NOTA_SUI_DUE_STRATI: &str = " OMBRA tiene due Strati di chioma dove monte ne tiene uno \
+    solo. Misura a mano del 2026-12-20 su Bastia d'inverno, Corse registrate contro monte: due \
+    Strati contro uno, raggio e cielo insieme, spostano la Tmrt fino a 17,03 °C in una cella, \
+    0,18 °C al 95° percentile, con 46579 celle × Ore oltre 1e-3 °C su 120000. Con uno Strato \
+    solo OMBRA e monte stanno entro 3,1e-5 °C.";
 const NOTA_DELLO_STATO_TERMICO: &str = "ore_dallo_stato_iniziale ha tre casi. Vale 0 se l'Ora 0 è di notte: parte dallo \
     stato iniziale, ma si conta zero perché il ritorno all'inizio la segue subito. Se il Periodo \
     comincia di giorno, vale l'indice della prima Ora di notte, contato da zero, più uno: \
@@ -636,6 +648,7 @@ fn suolo_citato(conteggio: &ConteggioDelSuolo) -> SuoloCitato {
     SuoloCitato {
         celle_col_predefinito: conteggio.per_classe.get(RIEMPIMENTO).copied().unwrap_or(0),
         nota_sull_acqua: NOTA_SULL_ACQUA,
+        nota_sotto_edificio: NOTA_SOTTO_EDIFICIO,
         classi,
     }
 }
@@ -1519,6 +1532,11 @@ fn inviluppi(
         "Terreno più Edifici. Le chiome non ne fanno parte: stanno nei loro raster, \
          perché una chioma non è opaca e un edificio sì.",
     )];
+    let sui_due_strati = if raster.strati_di_chioma.len() > 1 {
+        NOTA_SUI_DUE_STRATI
+    } else {
+        ""
+    };
     for strato in &raster.strati_di_chioma {
         campi_citati.push(inviluppo(
             strato.nome,
@@ -1529,7 +1547,7 @@ fn inviluppi(
                 "Quota assoluta della cima della chioma. Le celle senza chioma valgono NaN e \
                  contano nella frazione senza dato: qui \"senza dato\" vuol dire \"senza \
                  albero\", non \"dato mancante\". Questo strato lascia passare il {} per \
-                 cento della radiazione diretta.",
+                 cento della radiazione diretta.{sui_due_strati}",
                 arrotonda(f64::from(strato.trasmissivita) * 100.0)
             ),
         ));
