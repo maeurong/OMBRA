@@ -58,20 +58,19 @@ disco con il suo modello a oggetti; la Derivazione da oggetti a raster; il
 [motore radiativo vendorato](vendor/solweig/) e collegato; l'ombra degli
 Edifici e quella degli Alberi, con le chiome che attenuano invece di spegnere;
 lo **sky view factor**, con e senza le chiome; il lettore dei file meteo EPW;
-l'indice di comfort UTCI; il Giornale della Corsa; e la riga di comando, in
-italiano e in inglese.
+le quattro componenti di radiazione, la **temperatura media radiante** e la
+**UTCI** in ogni cella e in ogni Ora; il Giornale della Corsa; e la riga di
+comando, in italiano e in inglese. Come la catena radiativa è cucita al motore
+di monte sta nell'[ADR 0003](docs/adr/0003-catena-radiativa-e-cucitura-a-monte.md).
 
-**Il caso di riferimento completo gira in mezzo secondo**, contro un budget di
-sessanta: due Scenari per due Periodi, 50 × 50 celle a un metro, 48 ore, su sola
-CPU.
+**Il caso di riferimento completo gira in circa due secondi e mezzo**, contro un
+budget di sessanta: due Scenari per due Periodi, 50 × 50 celle a un metro, 48
+ore, su sola CPU. Misure del 20 dicembre 2026, in release su un Mac: 2,53 s con i
+file meteo sintetici, 2,63 s con il file EPW di Perugia. Il tetto di progetto,
+200 × 200 m a 2 m per 24 Ore, gira in 1,19 s contro un budget di dieci minuti.
 
-Non esiste ancora **la parte centrale della catena radiativa**: le quattro
-componenti di radiazione, e quindi la temperatura media radiante. UTCI è in casa
-ma non ha ancora niente da cui partire. Perché quel pezzo sia più duro
-degli altri, e cosa si fa, sta nell'[ADR 0003](docs/adr/0003-catena-radiativa-e-cucitura-a-monte.md).
-
-Non esistono ancora nemmeno la pagina nel browser e la validazione contro le
-misure di campo. L'ordine in cui arrivano è nella [spec](docs/spec.md).
+Non esistono ancora la pagina nel browser e la validazione contro le misure di
+campo. L'ordine in cui arrivano è nella [spec](docs/spec.md).
 
 Il caso di riferimento è la Casa Evolutiva di Renzo Piano a Bastia Umbra: 50 × 50
 celle a un metro, 616 alberi di cinque specie, due scenari, due stagioni. Il
@@ -88,6 +87,22 @@ ombra interroga progetto/corse/…/giornale.toml
 
 `--lingua it` o `--lingua en`; senza, la decide l'ambiente. Il codice di uscita
 distingue un comando scritto male (2) da un comando giusto che non è riuscito (1).
+
+Il percorso `meteo` di un Periodo, se relativo, parte dalla cartella da cui si
+lancia `ombra`, non da quella del Progetto.
+
+I due Periodi del caso di riferimento leggono il file EPW di Perugia in
+`materiale università/`, che non è nel repository. Da un clone il caso gira con i
+due file meteo sintetici di 48 ore, `casi/bastia/meteo-48-ore-estate.epw` e
+`casi/bastia/meteo-48-ore-inverno.epw`: si copia il Progetto e nella copia si
+cambia il percorso `meteo` dei due Periodi. Dalla radice del repository:
+
+```bash
+cp -R casi/bastia/progetto /tmp/bastia
+# in /tmp/bastia/periodi/estate.toml:  meteo = "casi/bastia/meteo-48-ore-estate.epw"
+# in /tmp/bastia/periodi/inverno.toml: meteo = "casi/bastia/meteo-48-ore-inverno.epw"
+ombra esegui /tmp/bastia
+```
 
 ## Verifica
 
