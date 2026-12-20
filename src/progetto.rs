@@ -95,7 +95,8 @@ impl fmt::Display for ProgettoError {
                 f,
                 "la soglia del muro di {soglia} m non è valida: dev'essere un numero di almeno \
                  0,5 m. Sotto 0,5 m l'orientamento del muro resta a nord \
-                 (solweig@41840b7 rust/src/wall_aspect.rs:156)"
+                 (solweig@41840b7 rust/src/wall_aspect.rs:156). Correggi \
+                 «soglia_del_muro_m» nella sezione [scelte] di progetto.toml"
             ),
         }
     }

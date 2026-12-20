@@ -1301,6 +1301,15 @@ fn un_valore_fuori_dall_intervallo_di_monte_ferma_la_corsa() {
             }
             altro => panic!("{campo} = {valore}: {altro:?}"),
         }
+        let testo = errore.to_string();
+        assert!(
+            testo.contains("che il Weather di monte accetta: "),
+            "{testo}"
+        );
+        assert!(
+            !testo.contains("in Pa"),
+            "solo la pressione parla di unità: {testo}"
+        );
     }
     for (colonna, valore) in [
         (9, "0"),
@@ -1408,12 +1417,20 @@ fn senza_file_meteo_la_corsa_si_ferma() {
     let esito = &rapporto.corse[0];
     let errore = esito.errore.as_deref().expect("la Corsa deve fermarsi");
     // The variant, through its text: `esegui` hands the error back as a string.
+    let file = dir.join("questo-file-non-esiste.epw");
+    let motivo = ombra::meteo::Epw::leggi(&file).unwrap_err().to_string();
     assert_eq!(
         errore,
-        CorsaError::SenzaMeteo(dir.join("questo-file-non-esiste.epw")).to_string()
+        CorsaError::SenzaMeteo {
+            file,
+            assente: true,
+            motivo: motivo.clone(),
+        }
+        .to_string()
     );
-    assert!(errore.contains("non c'è o non si legge"), "{errore}");
+    assert!(errore.contains("non c'è:"), "{errore}");
     assert!(errore.contains("controlla il percorso"), "{errore}");
+    assert!(errore.contains(&motivo), "{errore}");
     assert!(esito.campi.is_none(), "niente è stato calcolato");
 
     let tabella = rileggi(&esito.giornale);
@@ -1423,6 +1440,29 @@ fn senza_file_meteo_la_corsa_si_ferma() {
     for sezione in ["sole", "cielo", "campo", "serie", "verifica_ombra"] {
         assert!(!tabella.contains_key(sezione), "{sezione}");
     }
+}
+
+#[test]
+fn un_file_meteo_che_non_si_legge_dice_perche() {
+    // The file is there: the message must not send the user to the path, and
+    // must carry the reader's own reason.
+    let dir = tempdir_di_prova("meteo-illeggibile");
+    let file = dir.join("illeggibile.epw");
+    fs::write(&file, "questo non è un EPW\n").unwrap();
+    let mut progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 2)]);
+    progetto.periodi[0].meteo = file.clone();
+    ombra::progetto::scrivi(&dir, &progetto).unwrap();
+    let rapporto = corsa::esegui_progetto(&dir).unwrap();
+
+    let errore = rapporto.corse[0]
+        .errore
+        .as_deref()
+        .expect("la Corsa deve fermarsi");
+    let motivo = ombra::meteo::Epw::leggi(&file).unwrap_err().to_string();
+    assert!(motivo.contains("LOCATION"), "{motivo}");
+    assert!(errore.contains("c'è ma non si legge"), "{errore}");
+    assert!(errore.contains(&motivo), "{errore}");
+    assert!(!errore.contains("controlla il percorso"), "{errore}");
 }
 
 /// An hourly EPW of 15 July whose record of hour `h` carries `temperature[h-1]`
@@ -1924,7 +1964,10 @@ fn una_pressione_fuori_dall_intervallo_ferma_la_corsa_e_dice_ora_e_valore() {
         let testo = errore.to_string();
         assert!(testo.contains("2021-07-15T02:00+01:00/PT1H"), "{testo}");
         assert!(testo.contains(hpa), "{testo}");
-        assert!(testo.contains("Pa") && testo.contains("Motore"), "{testo}");
+        assert!(
+            testo.contains("in Pa") && testo.contains("di monte"),
+            "{testo}"
+        );
     }
     // The edges are inside.
     for pascal in ["30000", "110000"] {
@@ -2834,8 +2877,9 @@ fn i_flussi_sulle_serie_ai_punti() {
     let serie = &esito.campi.as_ref().unwrap().serie;
     type Flusso = fn(&ombra::corsa::SerieDiPunto) -> &Vec<f64>;
     let flussi: [(&str, f64, f64, Flusso); 4] = [
-        ("K↓ ai Punti", 0.0, 1410.0, |s| &s.k_giu),
-        ("K↑ ai Punti", 0.0, 1410.0, |s| &s.k_su),
+        // -0.1: upstream gives values just below zero at dawn.
+        ("K↓ ai Punti", -0.1, 1410.0, |s| &s.k_giu),
+        ("K↑ ai Punti", -0.1, 1410.0, |s| &s.k_su),
         ("L↓ ai Punti", 100.0, 900.0, |s| &s.l_giu),
         ("L↑ ai Punti", 100.0, 900.0, |s| &s.l_su),
     ];

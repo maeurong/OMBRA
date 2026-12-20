@@ -569,10 +569,10 @@ def stato():
 
 # --- meteo-48-ore ----------------------------------------------------------
 
-# The two synthetic weather files of the reference case, which this part will
-# write to casi/bastia/ (not to tests/record/) once it is run by hand. The Corsa
-# tests of plan C, tasks 5a, 6 and 7d, will run on them in CI, where the real file (materiale università/, not redistributable) is
-# missing. Each is 48 EPW hours from hour 1 of the first day, as its Periodo asks
+# The two synthetic weather files of the reference case, which this part writes
+# to casi/bastia/ (not to tests/record/) when it is run by hand. The Corsa tests
+# of plan C run on them in CI, where the real file (materiale università/, not
+# redistributable) is missing. Each is 48 EPW hours from hour 1 of the first day, as its Periodo asks
 # (casi/bastia/progetto/periodi/estate.toml and inverno.toml).
 #
 # estate, 15 and 16 July 2021 (hours 1-24 of each day):

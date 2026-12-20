@@ -461,7 +461,7 @@ fn interroga_mostra_le_serie_in_tabella() {
 }
 
 #[test]
-fn interroga_ha_una_vista_tabellare_per_ogni_campo() {
+fn interroga_ha_una_vista_tabellare_per_tmrt_e_utci() {
     let giornale = giornale_del_progetto("cli-vista-dei-campi");
     let tabella = rileggi(&giornale);
     let inizio = inizio_del_periodo(&tabella);

@@ -440,7 +440,7 @@ fn tabella_del_campo(
     let mut righe = vec![
         format!("  {nome} ({unita}):"),
         format!(
-            "    {:<8}  {valore:>10}  {giorno:<8}  {ora:<6}  {riga:>4}  {colonna:>7}",
+            "    {:<8}  {valore:>10}  {giorno:<8}  {ora:<6}  {riga:>16}  {colonna:>7}",
             ""
         ),
     ];
@@ -467,7 +467,7 @@ fn tabella_del_campo(
             _ => ("—", "—"),
         };
         righe.push(format!(
-            "    {etichetta:<8}  {numero:>10}  {giorno:<8}  {ora:<6}  {riga:>4}  {colonna:>7}"
+            "    {etichetta:<8}  {numero:>10}  {giorno:<8}  {ora:<6}  {riga:>16}  {colonna:>7}"
         ));
     }
     righe

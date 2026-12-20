@@ -16,7 +16,7 @@ mod comune;
 use std::path::PathBuf;
 
 use ndarray::{Array2, ArrayD};
-use ombra::corsa;
+use ombra::corsa::{self, Campi};
 use ombra::derivazione::{deriva, ChiomeRiunite, Raster, StratoDiChioma};
 use ombra::dominio::{Postura, Progetto};
 use ombra::giornale::somma_di_controllo;
@@ -35,11 +35,11 @@ const DESCRIZIONI: [(&str, &str); 5] = [
     ),
     (
         "chiome",
-        "Canopy tops of the Chiome riunite (ChiomeRiunite::da_strati), absolute elevation in metres. NaN means no tree on that cell; the generator of task 7c will translate it into upstream's convention.",
+        "Canopy tops of the Chiome riunite (ChiomeRiunite::da_strati), absolute elevation in metres. NaN means no tree on that cell; strumenti/record/genera.py translates it into upstream's convention.",
     ),
     (
         "zona-tronco",
-        "Tops of the trunk zone of the Chiome riunite (ChiomeRiunite::da_strati), absolute elevation in metres. NaN means no tree on that cell; the generator of task 7c will translate it into upstream's convention.",
+        "Tops of the trunk zone of the Chiome riunite (ChiomeRiunite::da_strati), absolute elevation in metres. NaN means no tree on that cell; strumenti/record/genera.py translates it into upstream's convention.",
     ),
     (
         "classi-di-monte",
@@ -194,6 +194,8 @@ fn la_cartella_degli_ingressi_non_ha_file_in_piu_ne_in_meno() {
                 .to_string_lossy()
                 .into_owned()
         })
+        // Hidden files, `.DS_Store` among them, are the system's, not the export's.
+        .filter(|nome| !nome.starts_with('.'))
         .collect();
     trovati.sort();
     assert_eq!(
@@ -202,18 +204,18 @@ fn la_cartella_degli_ingressi_non_ha_file_in_piu_ne_in_meno() {
     );
 }
 
-/// The Tmrt of a Corsa of the Bastia case on `periodo`, one raster per Ora,
+/// The fields of a Corsa of the Bastia case on `periodo`, one raster per Ora,
 /// with the canopies of the Derivazione (`uniforme` = `None`) or with all of
 /// them in one layer of transmissivity `uniforme`, the way upstream takes them.
 ///
 /// Before running, checks that the weather of the Periodo is the file `record`
 /// read: if not, the record does not speak of this Corsa.
-fn tmrt_di_bastia(
+fn campi_di_bastia(
     periodo: &str,
     postura: Postura,
     uniforme: Option<f32>,
     record: &toml::Table,
-) -> Vec<Raster> {
+) -> Campi {
     let mut progetto = comune::caso_con_meteo_sintetico();
     progetto.scelte.postura = postura;
     let scenario = progetto
@@ -271,10 +273,7 @@ fn tmrt_di_bastia(
     )
     .expect("il Giornale si scrive");
     assert_eq!(esito.errore, None, "{etichetta}");
-    esito
-        .campi
-        .expect("una Corsa riuscita ha i campi")
-        .temperatura_media_radiante
+    esito.campi.expect("una Corsa riuscita ha i campi")
 }
 
 /// How far a Corsa's Tmrt lies from a record, over every cell of every Ora.
@@ -329,6 +328,10 @@ fn scarto(tmrt: &[Raster], record: &ArrayD<f32>) -> Scarto {
 /// cells: summer standing 3.0517578e-5 °C (Ora 6, row 8, column 28), summer
 /// sitting 3.0517578e-5 °C (Ora 5, row 39, column 21), winter standing
 /// 3.0517578e-5 °C (Ora 8, row 34, column 31).
+///
+/// The UTCI at the Punti, against the `[[punto]] utci` of the record, over 3
+/// Punti × 48 Ore, measured on 2026-12-20 in release: summer standing and
+/// winter standing 0 °C, summer sitting 2.2888184e-5 °C (Punto 2, Ora 36).
 #[test]
 fn bastia_uniforme_riproduce_monte_entro_un_millesimo() {
     for (periodo, postura, nome) in [
@@ -338,10 +341,8 @@ fn bastia_uniforme_riproduce_monte_entro_un_millesimo() {
     ] {
         let (intestazione, record) = comune::leggi_campo(nome);
         let psi = intestazione["psi"].as_float().expect("`psi` nel record") as f32;
-        let s = scarto(
-            &tmrt_di_bastia(periodo, postura, Some(psi), &intestazione),
-            &record,
-        );
+        let campi = campi_di_bastia(periodo, postura, Some(psi), &intestazione);
+        let s = scarto(&campi.temperatura_media_radiante, &record);
         assert!(
             s.massimo <= 1e-3,
             "{nome}: scarto massimo {} °C all'Ora {}, riga {}, colonna {}; {} celle × Ore oltre 1e-3",
@@ -351,6 +352,26 @@ fn bastia_uniforme_riproduce_monte_entro_un_millesimo() {
             s.dove.2,
             s.oltre_un_millesimo
         );
+        for punto in intestazione["punto"]
+            .as_array()
+            .expect("[[punto]] nel record")
+        {
+            let cella = [
+                punto["riga"].as_integer().expect("riga") as usize,
+                punto["colonna"].as_integer().expect("colonna") as usize,
+            ];
+            let utci = punto["utci"].as_array().expect("utci del punto");
+            assert_eq!(utci.len(), campi.utci.len(), "{nome}: una UTCI per Ora");
+            for (ora, (atteso, raster)) in utci.iter().zip(&campi.utci).enumerate() {
+                let atteso = atteso.as_float().expect("UTCI numerica");
+                let trovato = f64::from(raster[cella]);
+                assert!(
+                    (atteso.is_nan() && trovato.is_nan()) || (trovato - atteso).abs() <= 1e-3,
+                    "{nome}: UTCI al Punto {}, cella {cella:?}, Ora {ora}: {trovato} contro {atteso} di monte",
+                    punto["id"]
+                );
+            }
+        }
     }
 }
 
@@ -409,7 +430,8 @@ fn bastia_com_e_d_inverno_sta_entro_la_soglia_misurata() {
     let nome = "bastia-inverno-in-piedi";
     let (intestazione, campo) = comune::leggi_campo(nome);
     let s = scarto(
-        &tmrt_di_bastia("inverno", Postura::InPiedi, None, &intestazione),
+        &campi_di_bastia("inverno", Postura::InPiedi, None, &intestazione)
+            .temperatura_media_radiante,
         &campo,
     );
     assert!(

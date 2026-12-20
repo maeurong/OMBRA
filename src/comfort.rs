@@ -100,7 +100,7 @@ pub fn estrapolata(
 ///
 /// A number without its Categoria is a number a reader has to look up, and the
 /// Categorie are what a mitigation study actually argues about: moving a
-/// courtyard out of *forte stress da caldo* is the claim, not moving it by
+/// courtyard out of *stress da caldo forte* is the claim, not moving it by
 /// 2,3 gradi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

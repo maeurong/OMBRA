@@ -129,7 +129,7 @@ impl std::error::Error for MotoreError {}
 /// `abs_k` 0.70 and `abs_l` 0.97 are the upstream defaults
 /// (`pysrc/solweig/models/config.py:289-290`). `abs_l` departs from UMEP-QGIS,
 /// whose parameter file carries 0.95 (`tests/tests_data/solweig_parameters.json:311`
-/// in umep-solweig@ff5bc5c): about 0.4 K of Tmrt at 40 °C.
+/// in umep-solweig@ff5bc5c).
 pub fn persona(postura: Postura) -> HumanScalars {
     HumanScalars {
         height: match postura {

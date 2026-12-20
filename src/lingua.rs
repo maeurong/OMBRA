@@ -250,7 +250,7 @@ pub const ITALIANO: Messaggi = Messaggi {
         format!("  {punto} — Periodo «{periodo}» {anno}, ora solare, {fuso}")
     },
     colonne_della_serie: ["giorno", "Ora", "Tmrt °C", "UTCI °C", "Categoria di stress"],
-    colonne_degli_estremi: ["valore", "giorno", "Ora", "riga", "colonna"],
+    colonne_degli_estremi: ["valore", "giorno", "Ora", "riga (da nord)", "colonna"],
     righe_degli_estremi: ["minimo", "massimo", "media"],
 
     categorie_di_stress: [
@@ -274,8 +274,8 @@ pub const ITALIANO: Messaggi = Messaggi {
     motore_troppi_strati: |n| {
         format!(
             "sono arrivati {n} Strati di chioma, e lo sky view factor con le chiome ne regge al \
-             più due: quanta volta copre ciascuno si ricava per differenza fra tre campi, e \
-             con un terzo Strato non bastano"
+             più due: la parte di cielo che ciascuno copre si ricava per differenza fra tre \
+             campi, e con un terzo Strato tre campi non bastano"
         )
     },
     motore_forma_diversa: |nome, trovata, attesa| {
@@ -347,7 +347,7 @@ pub const INGLESE: Messaggi = Messaggi {
         format!("  {punto} — Periodo \"{periodo}\" {anno}, standard time, {fuso}")
     },
     colonne_della_serie: ["day", "Ora", "Tmrt °C", "UTCI °C", "Categoria di stress"],
-    colonne_degli_estremi: ["value", "day", "Ora", "row", "column"],
+    colonne_degli_estremi: ["value", "day", "Ora", "row (from north)", "column"],
     righe_degli_estremi: ["minimum", "maximum", "mean"],
 
     categorie_di_stress: [

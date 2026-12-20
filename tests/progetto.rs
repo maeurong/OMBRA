@@ -718,6 +718,10 @@ fn il_messaggio_della_soglia_cita_monte_e_dice_cosa_succede_sotto_mezzo_metro() 
         "{messaggio}"
     );
     assert!(messaggio.contains("nord"), "{messaggio}");
+    assert!(
+        messaggio.contains("[scelte] di progetto.toml"),
+        "{messaggio}"
+    );
 }
 
 #[test]

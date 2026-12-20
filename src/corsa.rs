@@ -34,9 +34,6 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// The reference case, relative to the working directory.
-pub const CASO_DI_RIFERIMENTO: &str = "casi/bastia/progetto";
-
 /// The tolerance the reproducibility contract promises on continuous
 /// quantities. Discrete outcomes — which cells are in shadow, the counts, the
 /// order of anything — are identical on any machine instead, and a discrete
@@ -67,14 +64,33 @@ const ALTEZZA_DEL_PASSO_GRADI: f64 = 3.0;
 const SOGLIA_DUE_OMBRE: f64 = 0.01;
 
 /// Largest gap between the step's K↓ and `DNI · sin h + DHI`, W/m². Measured
-/// on the synthetic weather of Bastia (`casi/bastia/meteo-48-ore-*.epw`): 16.89
-/// in summer, 5.46 in winter; on `materiale università/ITA_Perugia.161810_IGDG.epw`:
-/// 31.65 in summer, 8.37 in winter. The gap is not the step's error alone: the
-/// chosen cell has a sky view factor below 1 (0.92541 at cell (48,1)), so it
-/// holds `(1 − svf) · DHI` and what the surroundings reflect. 35 clears the four
-/// measures and still separates a broken chain: choosing the cell of least sky
-/// gives 145.16 and 87.87 on the real file.
-const SOGLIA_CIELO_APERTO_WM2: f64 = 35.0;
+/// on 2026-12-20 on the eight Corse of Bastia, as (row, column) and Ora of the
+/// maximum. Synthetic weather (`casi/bastia/meteo-48-ore-*.epw`):
+/// stato-di-fatto summer 16.89 at (40,0), 2021-07-16T07:00; interventi summer
+/// 18.85 at (49,0), 2021-07-15T15:00; stato-di-fatto winter 5.46 at (48,1),
+/// 2021-01-16T12:00; interventi winter 7.11 at (49,1), 2021-01-16T12:00. On
+/// `materiale università/ITA_Perugia.161810_IGDG.epw`: stato-di-fatto summer
+/// 31.65 at (48,1), 2021-07-16T08:00; interventi summer 35.70 at (49,0),
+/// 2021-07-16T08:00; stato-di-fatto winter 8.37 at (48,1), 2021-01-15T11:00;
+/// interventi winter 9.61 at (49,1), 2021-01-15T11:00. Every maximum sits on
+/// the edge of the 50 × 50 Griglia (row 49 or column 0) or one cell inside it.
+/// The gap is not the step's error alone: the chosen cell has a sky view
+/// factor below 1 (0.92541 at cell (48,1)), so it holds `(1 − svf) · DHI` and
+/// what the surroundings reflect. 40 is the largest measure, 35.70, times 1.1
+/// and rounded up to the whole W/m², and still separates a broken chain:
+/// choosing the cell of least sky gives 145.16 and 87.87 on the real file.
+const SOGLIA_CIELO_APERTO_WM2: f64 = 40.0;
+
+/// How far below zero K↓ and K↑ at the Punti may go before the flag rises,
+/// W/m². Measured on 2026-12-20 on `materiale università/ITA_Perugia.161810_IGDG.epw`,
+/// both summer Corse of Bastia: K↓ −0.0434 and K↑ −0.0101 at worst, at Ora
+/// 2021-07-15T04:00, with the sun about the horizon; the synthetic weather
+/// and both winter Corse never go below 0. 0.1 is a margin chosen above the
+/// measure, not derived from it.
+const TOLLERANZA_K_ALL_ALBA_WM2: f64 = 0.1;
+
+/// The plausible range of K↓ and K↑ at the Punti, W/m².
+const INTERVALLO_K_AI_PUNTI_WM2: (f64, f64) = (-TOLLERANZA_K_ALL_ALBA_WM2, 1410.0);
 
 #[derive(Debug)]
 pub enum CorsaError {
@@ -96,10 +112,15 @@ pub enum CorsaError {
     /// `MeteoError::non_orario` answers yes to. The Corsa stops before the
     /// Motore is called.
     MeteoNonOrario(String),
-    /// The Periodo's weather file is not there or does not read. Without it
-    /// there is no time zone and no weather, and the Corsa stops: nothing
-    /// stands in for either.
-    SenzaMeteo(PathBuf),
+    /// The Periodo's weather file is not there (`assente`) or does not read.
+    /// Without it there is no time zone and no weather, and the Corsa stops:
+    /// nothing stands in for either. `motivo` is the reader's error, in its
+    /// words.
+    SenzaMeteo {
+        file: PathBuf,
+        assente: bool,
+        motivo: String,
+    },
     /// The weather file was read and does not fit the Periodo: a day it lacks
     /// or has only in part, a Periodo longer than a file that is not a whole
     /// year, a time zone an Ora cannot be written against. The text is the
@@ -113,9 +134,9 @@ pub enum CorsaError {
         campo: &'static str,
     },
     /// A value outside the range upstream accepts for it: humidity, pressure
-    /// or one of the radiations. `ammesso` says the range. The pressure is in
-    /// hPa and the file writes pascal, so one of the wrong unit lands far
-    /// outside.
+    /// or one of the radiations. `ammesso` says the range, and for the pressure
+    /// also the unit: the pressure is in hPa and the file writes pascal, so one
+    /// of the wrong unit lands far outside.
     ValoreFuoriIntervallo {
         ora: String,
         campo: &'static str,
@@ -145,11 +166,25 @@ impl fmt::Display for CorsaError {
                 origine.0, origine.1
             ),
             Self::MeteoNonOrario(e) => write!(f, "file meteo: {e}"),
-            Self::SenzaMeteo(file) => write!(
+            Self::SenzaMeteo {
+                file,
+                assente: true,
+                motivo,
+            } => write!(
                 f,
-                "il file meteo {} non c'è o non si legge: controlla il percorso «meteo» del \
-                 Periodo. Senza fuso orario e senza valori meteorologici la Corsa non \
-                 calcola niente",
+                "il file meteo {} non c'è: controlla il percorso «meteo» del Periodo, che, \
+                 se relativo, parte dalla cartella da cui si lancia ombra ({motivo}). Senza \
+                 fuso orario e senza valori meteorologici la Corsa non calcola niente",
+                file.display()
+            ),
+            Self::SenzaMeteo {
+                file,
+                assente: false,
+                motivo,
+            } => write!(
+                f,
+                "il file meteo {} c'è ma non si legge: {motivo}. Senza fuso orario e senza \
+                 valori meteorologici la Corsa non calcola niente",
                 file.display()
             ),
             Self::MeteoNonAbbinato(motivo) => write!(f, "file meteo: {motivo}"),
@@ -165,14 +200,8 @@ impl fmt::Display for CorsaError {
                 ammesso,
             } => write!(
                 f,
-                "file meteo: il valore «{campo}» dell'Ora {ora} è {valore}, fuori dai {ammesso} \
-                 che il Motore accetta{}",
-                if *campo == "pressione" {
-                    ": il file scrive la pressione in Pa e qui è letta in hPa, dopo la divisione \
-                     per 100"
-                } else {
-                    ""
-                }
+                "file meteo: il valore «{campo}» dell'Ora {ora} è {valore}, fuori \
+                 dall'intervallo che il Weather di monte accetta: {ammesso}"
             ),
             Self::Derivazione(e) => write!(f, "derivazione: {e}"),
             Self::Progetto(e) => write!(f, "progetto: {e}"),
@@ -612,7 +641,7 @@ const NOTA_DELLO_STATO_TERMICO: &str = "ore_dallo_stato_iniziale ha tre casi. Va
     stato iniziale, ma si conta zero perché il ritorno all'inizio la segue subito. Se il Periodo \
     comincia di giorno, vale l'indice della prima Ora di notte, contato da zero, più uno: \
     quell'Ora si calcola ancora con lo stato del giorno. Se nessuna Ora è di notte, vale le Ore \
-    del Periodo. Righe: docs/ricerca/01-passo-fuso.md:228-229 e docs/ricerca/04-stato-termico.md:257. \
+    del Periodo. Righe: docs/ricerca/01-passo-fuso.md:228-229 e docs/ricerca/04-stato-termico.md:259. \
     timestep_dec è 1/24 in f32, cioè 0.0416666679, il valore che il passo legge";
 const NOTA_DELLA_UTCI: &str = "una UTCI sopra una soglia sta nella Categoria di stress che \
     comincia lì; sotto l'ultima soglia sta la Categoria più fredda. Un valore fuori dal \
@@ -790,7 +819,13 @@ fn coordinate<'a>(
     let epw = match meteo {
         Ok(epw) => epw,
         Err(e) if e.non_orario() => return Err(CorsaError::MeteoNonOrario(e.to_string())),
-        Err(_) => return Err(CorsaError::SenzaMeteo(file.to_path_buf())),
+        Err(e) => {
+            return Err(CorsaError::SenzaMeteo {
+                file: file.to_path_buf(),
+                assente: !file.exists(),
+                motivo: e.to_string(),
+            })
+        }
     };
     // The weather file states its time zone, and the hours it carries are
     // written against that zone. Deriving one from the longitude instead was a
@@ -884,25 +919,26 @@ pub fn record_delle_ore<'a>(
                 valori.pressione_hpa,
                 "pressione",
                 300.0..=1100.0,
-                "300–1100 hPa",
+                "300–1100 hPa. Il file scrive la pressione in Pa, e qui è letta in hPa dopo \
+                 la divisione per 100",
             ),
             (
                 valori.globale_orizzontale_wm2,
                 "globale",
                 0.0..=f64::INFINITY,
-                "0 W/m2 o più",
+                "0 W/m² o più",
             ),
             (
                 valori.diretta_normale_wm2,
                 "diretta",
                 0.0..=f64::INFINITY,
-                "0 W/m2 o più",
+                "0 W/m² o più",
             ),
             (
                 valori.diffusa_orizzontale_wm2,
                 "diffusa",
                 0.0..=f64::INFINITY,
-                "0 W/m2 o più",
+                "0 W/m² o più",
             ),
         ];
         // A value that is not a finite number is as missing as a sentinel: the
@@ -1091,10 +1127,21 @@ impl ScartoDelCielo {
                    eseguita non è una verifica passata. Lo scarto non è solo l'errore \
                    del passo: la cella ha uno Sky view factor sotto 1 (0,92541 nella \
                    cella (48,1)), quindi contiene (1 − svf) · DHI e ciò che riflette \
-                   l'intorno. Misure: meteo sintetico di Bastia 16,89 W/m² d'estate e \
-                   5,46 d'inverno, file ITA_Perugia.161810_IGDG.epw 31,65 d'estate e \
-                   8,37 d'inverno; 35 W/m² le include tutte e separa una catena \
-                   rotta (cella di minor cielo: 145,16 e 87,87 sul file vero)",
+                   l'intorno. Misure del 2026-12-20 sulle otto Corse di Bastia, con \
+                   cella (riga, colonna) e Ora del massimo. Meteo sintetico: \
+                   stato-di-fatto estate 16,89 W/m² in (40,0) alle 2021-07-16T07:00, \
+                   interventi estate 18,85 in (49,0) alle 2021-07-15T15:00, \
+                   stato-di-fatto inverno 5,46 in (48,1) alle 2021-01-16T12:00, \
+                   interventi inverno 7,11 in (49,1) alle 2021-01-16T12:00. File \
+                   ITA_Perugia.161810_IGDG.epw: stato-di-fatto estate 31,65 in (48,1) \
+                   alle 2021-07-16T08:00, interventi estate 35,70 in (49,0) alle \
+                   2021-07-16T08:00, stato-di-fatto inverno 8,37 in (48,1) alle \
+                   2021-01-15T11:00, interventi inverno 9,61 in (49,1) alle \
+                   2021-01-15T11:00. Tutti i massimi stanno sul bordo della Griglia \
+                   (riga 49 o colonna 0) o a una cella da esso. La soglia di 40 W/m² è \
+                   il massimo, 35,70, per 1,1, arrotondato per eccesso al W/m² intero, \
+                   e separa ancora una catena rotta (cella di minor cielo: 145,16 e \
+                   87,87 sul file vero)",
         }
     }
 }
@@ -1487,7 +1534,7 @@ fn marcia(
         // The first night Ora is still computed from the state of the day
         // (`docs/ricerca/01-passo-fuso.md:228-229`), so the initial state reaches
         // one Ora past it; a Periodo with no night is never reset
-        // (`docs/ricerca/04-stato-termico.md:257`).
+        // (`docs/ricerca/04-stato-termico.md:259`).
         ore_dallo_stato_iniziale: prima_ora_di_notte.map_or(periodo.ore, |ora| {
             if ora == 0 {
                 0
@@ -1634,7 +1681,10 @@ fn inviluppi(
     ));
     // The four fluxes exist only at the Punti, one value per Ora: no Ora and no
     // cell to name, so the plain envelope.
-    let ai_punti = |nome: &str, intervallo: (f64, f64), serie: fn(&SerieDiPunto) -> &Vec<f64>| {
+    let ai_punti = |nome: &str,
+                    intervallo: (f64, f64),
+                    serie: fn(&SerieDiPunto) -> &Vec<f64>,
+                    nota_in_piu: &str| {
         inviluppo(
             nome,
             "W/m²",
@@ -1643,14 +1693,33 @@ fn inviluppi(
                 .iter()
                 .flat_map(|s| serie(s).iter().map(|&v| v as f32)),
             intervallo,
-            "I valori ai Punti di osservazione, non sul campo: senza Punti il campo \
-             non ha valori.",
+            &format!(
+                "I valori ai Punti di osservazione, non sul campo: senza Punti il campo \
+                 non ha valori.{nota_in_piu}"
+            ),
         )
     };
-    campi_citati.push(ai_punti("K↓ ai Punti", (0.0, 1410.0), |s| &s.k_giu));
-    campi_citati.push(ai_punti("K↑ ai Punti", (0.0, 1410.0), |s| &s.k_su));
-    campi_citati.push(ai_punti("L↓ ai Punti", (100.0, 900.0), |s| &s.l_giu));
-    campi_citati.push(ai_punti("L↑ ai Punti", (100.0, 900.0), |s| &s.l_su));
+    let nota_k = format!(
+        " Il limite inferiore è -{TOLLERANZA_K_ALL_ALBA_WM2} W/m² e non 0: all'alba, col \
+         sole appena sopra o sotto l'orizzonte, il Motore di monte dà valori appena \
+         negativi. Misura del 2026-12-20 sulle due Corse estive di Bastia col file \
+         ITA_Perugia.161810_IGDG.epw: K↓ -0,0434 e K↑ -0,0101 W/m² all'Ora \
+         2021-07-15T04:00."
+    );
+    campi_citati.push(ai_punti(
+        "K↓ ai Punti",
+        INTERVALLO_K_AI_PUNTI_WM2,
+        |s| &s.k_giu,
+        &nota_k,
+    ));
+    campi_citati.push(ai_punti(
+        "K↑ ai Punti",
+        INTERVALLO_K_AI_PUNTI_WM2,
+        |s| &s.k_su,
+        &nota_k,
+    ));
+    campi_citati.push(ai_punti("L↓ ai Punti", (100.0, 900.0), |s| &s.l_giu, ""));
+    campi_citati.push(ai_punti("L↑ ai Punti", (100.0, 900.0), |s| &s.l_su, ""));
     campi_citati
 }
 
@@ -1941,9 +2010,10 @@ pub fn esegui_progetto(dir: impl AsRef<Path>) -> Result<Rapporto, CorsaError> {
     //
     // A file that will not read does not end the Progetto. It is already an
     // Ingresso, so the Giornale records that it was missing or unreadable, and
-    // the Corsa that names it stops with `SenzaMeteo`, as one whose file reads
-    // and is not hourly stops with `MeteoNonOrario`: the error is kept and not
-    // dropped so that `coordinate` can tell the two apart.
+    // the Corsa that names it stops with `SenzaMeteo`, which carries the
+    // reader's reason, as one whose file reads and is not hourly stops with
+    // `MeteoNonOrario`: the error is kept and not dropped so that `coordinate`
+    // can tell the two apart and say why.
     let mut meteo: BTreeMap<&Path, Result<Epw, MeteoError>> = BTreeMap::new();
     for periodo in &progetto.periodi {
         meteo
@@ -1997,12 +2067,6 @@ pub fn esegui_progetto(dir: impl AsRef<Path>) -> Result<Rapporto, CorsaError> {
         tempo_totale: inizio.elapsed(),
         corse,
     })
-}
-
-/// The reference case: Casa Evolutiva, Bastia Umbra, two Scenari for two
-/// Periodi. The path is relative to the working directory.
-pub fn esegui_caso_di_riferimento() -> Result<Rapporto, CorsaError> {
-    esegui_progetto(CASO_DI_RIFERIMENTO)
 }
 
 #[cfg(test)]
@@ -2093,6 +2157,13 @@ mod prove {
         assert!(v.scarto_massimo_wm2.is_nan());
         assert_eq!(v.ora.as_deref(), Some("ora 1"));
         assert!(v.bandiera);
+    }
+
+    #[test]
+    fn k_appena_negativo_ai_punti_non_alza_la_bandiera() {
+        let k = |v: f32| inviluppo("K↓ ai Punti", "W/m²", [v], INTERVALLO_K_AI_PUNTI_WM2, "");
+        assert!(!k(-0.05).fuori_intervallo);
+        assert!(k(-0.2).fuori_intervallo);
     }
 
     #[test]

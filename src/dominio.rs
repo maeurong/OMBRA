@@ -275,7 +275,7 @@ impl Default for ScelteDiProgetto {
         Self {
             modello_di_cielo: ModelloDiCielo::default(),
             postura: Postura::default(),
-            soglia_del_muro_m: 1.0,
+            soglia_del_muro_m: crate::motore::SOGLIA_DEL_MURO_M,
         }
     }
 }

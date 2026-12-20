@@ -315,7 +315,7 @@ impl std::error::Error for MeteoError {}
 impl MeteoError {
     /// Whether the file was read and found not to be hourly, as opposed to not
     /// read at all. The Corsa stops on both and says which: `SenzaMeteo` for a
-    /// file that is not there, `MeteoNonOrario` for one that is not hourly,
+    /// file that is not there or does not read, `MeteoNonOrario` for one that is not hourly,
     /// which would pair every Ora with the wrong record. Not hourly is a minute
     /// that is not 0 or 60, a month, day or hour outside the calendar, an hour written twice, an hour missing or out of
     /// order. `GiornoAssente` and `GiornoMonco` answer no: they come from
