@@ -6,6 +6,10 @@
 //! is not ignored reads every file back and compares it with what the
 //! Derivazione gives now: if the Derivazione changes, it goes red and says to
 //! export again.
+//!
+//! The same file holds the Corse registered against upstream: the Tmrt of the
+//! Bastia Corse compared, cell by cell and Ora by Ora, with the records
+//! `tests/record/bastia-*` that the generator wrote from those inputs.
 
 mod comune;
 
@@ -316,16 +320,26 @@ fn scarto(tmrt: &[Raster], record: &ArrayD<f32>) -> Scarto {
 /// Upstream takes one transmissivity for every canopy: with the canopies in one
 /// layer of that transmissivity, OMBRA is the same computation, and must give
 /// the same Tmrt to the third decimal.
+///
+/// Winter is the case where the layer swap changes something: there the
+/// Derivazione gives two layers, and without the swap the gap is the 17 °C of
+/// the as-is winter test below.
+///
+/// Largest gaps measured on 2026-12-20 at commit 69cf09a, over 48 Ore × 50 × 50
+/// cells: summer standing 3.0517578e-5 °C (Ora 6, row 8, column 28), summer
+/// sitting 3.0517578e-5 °C (Ora 5, row 39, column 21), winter standing
+/// 3.0517578e-5 °C (Ora 8, row 34, column 31).
 #[test]
 fn bastia_uniforme_riproduce_monte_entro_un_millesimo() {
-    for (postura, nome) in [
-        (Postura::InPiedi, "bastia-estate-in-piedi"),
-        (Postura::Seduta, "bastia-estate-seduta"),
+    for (periodo, postura, nome) in [
+        ("estate", Postura::InPiedi, "bastia-estate-in-piedi"),
+        ("estate", Postura::Seduta, "bastia-estate-seduta"),
+        ("inverno", Postura::InPiedi, "bastia-inverno-in-piedi"),
     ] {
         let (intestazione, record) = comune::leggi_campo(nome);
         let psi = intestazione["psi"].as_float().expect("`psi` nel record") as f32;
         let s = scarto(
-            &tmrt_di_bastia("estate", postura, Some(psi), &intestazione),
+            &tmrt_di_bastia(periodo, postura, Some(psi), &intestazione),
             &record,
         );
         assert!(
@@ -340,40 +354,39 @@ fn bastia_uniforme_riproduce_monte_entro_un_millesimo() {
     }
 }
 
-fn com_e_contro_monte(periodo: &str, record: &str, massimo: f32, p95: f32) {
-    let (intestazione, campo) = comune::leggi_campo(record);
-    let s = scarto(
-        &tmrt_di_bastia(periodo, Postura::InPiedi, None, &intestazione),
-        &campo,
-    );
-    assert!(
-        s.massimo <= massimo && s.p95 <= p95,
-        "{record}: scarto massimo {} °C (Ora {}, riga {}, colonna {}), p95 {} °C, contro le soglie {massimo} e {p95}",
-        s.massimo,
-        s.dove.0,
-        s.dove.1,
-        s.dove.2,
-        s.p95
-    );
-}
-
-/// In summer every tree is in leaf, so the Derivazione gives one layer and the
-/// Corsa as it is takes upstream's own canopy: the gap is rounding.
+/// In summer every tree is in leaf: the Derivazione gives one layer, at the
+/// `psi` upstream takes, and `ChiomeRiunite::da_strati` on one layer is a copy
+/// of it. The Corsa as it is in summer is therefore the uniform Corsa standing,
+/// already held within 1e-3 °C of the record above, and is not run again.
 ///
-/// Thresholds: the measure × 1.1, rounded up to the hundredth of a degree.
-/// Measured on 2026-12-20 at commit 3c2f376: largest gap 3.0517578e-5 °C
-/// (Ora 6, row 8, column 28), p95 0 °C, over 48 Ore × 50 × 50 cells.
-///
-/// What class 2 under the roofs moves, measured the same day on this Corsa:
+/// What class 2 under the roofs moves, measured on 2026-12-20 on that Corsa:
 /// with `suolo::classi_di_monte` patched for the measure to give a cell under an
 /// Edificio `classe_di_monte(classi[ix])` instead of `SOTTO_EDIFICIO`, the Tmrt
 /// outside the Edifici is unchanged in every cell of every Ora (largest gap 0
 /// °C); under the Edifici it moves by up to 5.25 °C.
 #[test]
 fn bastia_com_e_d_estate_sta_entro_la_soglia_misurata() {
-    const MASSIMO: f32 = 0.01;
-    const P95: f32 = 0.0;
-    com_e_contro_monte("estate", "bastia-estate-in-piedi", MASSIMO, P95);
+    let (intestazione, _) = comune::leggi_campo("bastia-estate-in-piedi");
+    let psi = intestazione["psi"].as_float().expect("`psi` nel record") as f32;
+    let progetto = comune::caso_con_meteo_sintetico();
+    let scenario = progetto
+        .scenari
+        .iter()
+        .find(|s| s.nome == SCENARIO)
+        .expect("lo Scenario com'e' c'e' nel caso di Bastia");
+    let periodo = progetto
+        .periodi
+        .iter()
+        .find(|p| p.nome == "estate")
+        .expect("il Periodo estate c'e' nel caso di Bastia");
+    let strati = deriva(&progetto.griglia, scenario, periodo)
+        .expect("la Derivazione di Bastia")
+        .strati_di_chioma;
+    assert_eq!(strati.len(), 1, "d'estate uno Strato solo");
+    assert_eq!(
+        strati[0].trasmissivita, psi,
+        "lo Strato d'estate ha la trasmissivita' di monte"
+    );
 }
 
 /// In winter the Derivazione gives two layers, evergreens at 0.03 and bare
@@ -384,13 +397,28 @@ fn bastia_com_e_d_estate_sta_entro_la_soglia_misurata() {
 /// Measured on 2026-12-20 at commit 3c2f376: largest gap 17.025024 °C (Ora 12,
 /// row 30, column 27), p95 0.17654419 °C, over 48 Ore × 50 × 50 cells.
 ///
-/// The weight of the single transmissivity, measured the same day: the winter
-/// Corsa with every canopy in one layer at `psi` = 0.5 stays within 3.0517578e-5
-/// °C of the record, and lies from this Corsa by the same largest gap and p95 as
-/// above, with 46579 of the 120000 cells × Ore beyond a millesimo of a degree.
+/// Two layers against one, beam and sky together, measured again on 2026-12-20
+/// at commit 69cf09a: this Corsa differs from the uniform winter Corsa by the
+/// same largest gap and p95 as above, with 46579 of the 120000 cells × Ore
+/// beyond a millesimo of a degree; the uniform one stays within 3.0517578e-5 °C
+/// of the record.
 #[test]
 fn bastia_com_e_d_inverno_sta_entro_la_soglia_misurata() {
     const MASSIMO: f32 = 18.73;
     const P95: f32 = 0.2;
-    com_e_contro_monte("inverno", "bastia-inverno-in-piedi", MASSIMO, P95);
+    let nome = "bastia-inverno-in-piedi";
+    let (intestazione, campo) = comune::leggi_campo(nome);
+    let s = scarto(
+        &tmrt_di_bastia("inverno", Postura::InPiedi, None, &intestazione),
+        &campo,
+    );
+    assert!(
+        s.massimo <= MASSIMO && s.p95 <= P95,
+        "{nome}: scarto massimo {} °C (Ora {}, riga {}, colonna {}), p95 {} °C, contro le soglie {MASSIMO} e {P95}",
+        s.massimo,
+        s.dove.0,
+        s.dove.1,
+        s.dove.2,
+        s.p95
+    );
 }
