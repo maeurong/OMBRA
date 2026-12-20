@@ -3,7 +3,7 @@
 
 use ombra::dominio::Data;
 use ombra::lingua::{INGLESE, ITALIANO};
-use ombra::ore::{giorno_dell_ora, intervallo_iso, vista};
+use ombra::ore::{fuso_utc, giorno_dell_ora, intervallo_iso, vista};
 
 fn d(anno: i32, mese: u32, giorno: u32) -> Data {
     Data { anno, mese, giorno }
@@ -113,6 +113,35 @@ fn un_fuso_che_non_e_un_fuso_non_ha_scrittura() {
         assert_eq!(intervallo_iso(inizio, 0, fuso), None, "fuso {fuso}");
     }
     assert_eq!(iso(inizio, 0, 24.0), "2026-06-21T00:00+24:00/PT1H");
+}
+
+#[test]
+fn il_fuso_di_una_vista_ha_i_minuti_solo_quando_ci_sono() {
+    for (fuso, atteso) in [
+        (1.0, "UTC+1"),
+        (0.0, "UTC+0"),
+        (-3.0, "UTC-3"),
+        (5.5, "UTC+5:30"),
+        (5.75, "UTC+5:45"),
+        (-9.5, "UTC-9:30"),
+        (-0.5, "UTC-0:30"),
+    ] {
+        assert_eq!(fuso_utc(fuso).as_deref(), Some(atteso), "fuso {fuso}");
+    }
+}
+
+#[test]
+fn un_fuso_che_non_e_un_fuso_non_ha_scrittura_nella_vista() {
+    for fuso in [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        24.5,
+        -24.5,
+        f64::MIN,
+    ] {
+        assert_eq!(fuso_utc(fuso), None, "fuso {fuso}");
+    }
 }
 
 #[test]

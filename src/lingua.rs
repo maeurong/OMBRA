@@ -344,7 +344,7 @@ pub const INGLESE: Messaggi = Messaggi {
         format!("  {etichetta}: {ore:.1} h of sun out of {su}, sees {cielo:.0}% of the sky")
     },
     serie_del_punto: |punto, periodo, anno, fuso| {
-        format!("  {punto} — Periodo \"{periodo}\" {anno}, solar time, {fuso}")
+        format!("  {punto} — Periodo \"{periodo}\" {anno}, standard time, {fuso}")
     },
     colonne_della_serie: ["day", "Ora", "Tmrt °C", "UTCI °C", "Categoria di stress"],
     colonne_degli_estremi: ["value", "day", "Ora", "row", "column"],

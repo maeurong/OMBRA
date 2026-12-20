@@ -367,19 +367,6 @@ fn vista_dell_ora(inizio: Option<Data>, ora: usize, m: &Messaggi) -> (String, St
         .unwrap_or_else(|| ("—".to_owned(), "—".to_owned()))
 }
 
-/// `UTC+1`, `UTC+5:30`, `UTC-3`: the offset of the Giornale, as the view
-/// declares it.
-fn utc(fuso_ore: f64) -> String {
-    let minuti = (fuso_ore * 60.0).round() as i64;
-    let segno = if minuti < 0 { '-' } else { '+' };
-    let (intere, minuti) = (minuti.abs() / 60, minuti.abs() % 60);
-    if minuti == 0 {
-        format!("UTC{segno}{intere}")
-    } else {
-        format!("UTC{segno}{intere}:{minuti:02}")
-    }
-}
-
 /// A Punto's Tmrt and UTCI Ora by Ora, with the Categoria di stress beside the
 /// UTCI: the tabular view of the series the Giornale keeps as arrays. Nothing
 /// when the series has no Tmrt, as a Giornale written before the chain has not.
@@ -410,7 +397,8 @@ fn tabella_della_serie(
         .unwrap_or("—");
     let fuso = testo("sole", "fuso_ore")
         .and_then(|v| v.as_float())
-        .map_or_else(|| "—".to_owned(), utc);
+        .and_then(ore::fuso_utc)
+        .unwrap_or_else(|| "—".to_owned());
     let anno = inizio.map_or_else(|| "—".to_owned(), |d| d.anno.to_string());
     // A UTCI with no wind is NaN: it gets a dash and no Categoria, because the
     // Categoria of a NaN would be the coldest one, which is a lie.
@@ -483,19 +471,4 @@ fn tabella_del_campo(
         ));
     }
     righe
-}
-
-#[cfg(test)]
-mod tests {
-    use super::utc;
-
-    #[test]
-    fn il_fuso_si_scrive_con_i_minuti_solo_quando_ci_sono() {
-        assert_eq!(utc(1.0), "UTC+1");
-        assert_eq!(utc(0.0), "UTC+0");
-        assert_eq!(utc(-3.0), "UTC-3");
-        assert_eq!(utc(5.5), "UTC+5:30");
-        assert_eq!(utc(5.75), "UTC+5:45");
-        assert_eq!(utc(-9.5), "UTC-9:30");
-    }
 }

@@ -21,24 +21,37 @@ pub fn giorno_dell_ora(inizio: Data, ora: u32) -> Option<Data> {
     Some(giorno_e_ora(inizio, ora)?.0)
 }
 
-/// `2026-06-21T12:00+01:00/PT1H`: the start with the offset, then the duration.
-///
-/// The offset is rounded to the minute, which is all ISO 8601 can hold.
-pub fn intervallo_iso(inizio: Data, ora: u32, fuso_ore: f64) -> Option<String> {
+/// The sign, the hours and the minutes of an offset, rounded to the minute,
+/// which is all ISO 8601 can hold. `None` for one that is not finite or lies
+/// beyond 24 hours.
+fn scostamento(fuso_ore: f64) -> Option<(char, i64, i64)> {
     if !fuso_ore.is_finite() || fuso_ore.abs() > 24.0 {
         return None;
     }
-    let (giorno, ora) = giorno_e_ora(inizio, ora)?;
     let minuti = (fuso_ore * 60.0).round() as i64;
     let segno = if minuti < 0 { '-' } else { '+' };
+    Some((segno, minuti.abs() / 60, minuti.abs() % 60))
+}
+
+/// `2026-06-21T12:00+01:00/PT1H`: the start with the offset, then the duration.
+pub fn intervallo_iso(inizio: Data, ora: u32, fuso_ore: f64) -> Option<String> {
+    let (segno, ore, minuti) = scostamento(fuso_ore)?;
+    let (giorno, ora) = giorno_e_ora(inizio, ora)?;
     Some(format!(
-        "{:04}-{:02}-{:02}T{ora:02}:00{segno}{:02}:{:02}/PT1H",
-        giorno.anno,
-        giorno.mese,
-        giorno.giorno,
-        minuti.abs() / 60,
-        minuti.abs() % 60,
+        "{:04}-{:02}-{:02}T{ora:02}:00{segno}{ore:02}:{minuti:02}/PT1H",
+        giorno.anno, giorno.mese, giorno.giorno,
     ))
+}
+
+/// `UTC+1`, `UTC+5:30`, `UTC-3`: the offset as a view declares it, with the
+/// minutes only when there are some.
+pub fn fuso_utc(fuso_ore: f64) -> Option<String> {
+    let (segno, ore, minuti) = scostamento(fuso_ore)?;
+    Some(if minuti == 0 {
+        format!("UTC{segno}{ore}")
+    } else {
+        format!("UTC{segno}{ore}:{minuti:02}")
+    })
 }
 
 /// The day column and the hour column of a view: ("21 giu", "12–13").

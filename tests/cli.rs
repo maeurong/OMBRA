@@ -527,7 +527,8 @@ fn interroga_in_inglese() {
     let esito = ombra(&["--lingua", "en", "interroga", giornale.to_str().unwrap()]);
     assert_eq!(codice(&esito), 0, "{}", errori(&esito));
     let detto = uscita(&esito);
-    assert!(detto.contains("solar time, UTC+1"), "{detto}");
+    // Standard time: the offset of the zone all year, not the true solar time.
+    assert!(detto.contains("standard time, UTC+1"), "{detto}");
     assert!(detto.contains("15 Jul"), "{detto}");
     assert!(!detto.contains("15 lug"), "{detto}");
     // UTCI between 17 and 25 °C all Periodo long: no thermal stress, in English.
@@ -536,6 +537,85 @@ fn interroga_in_inglese() {
     for parola in ["minimum", "maximum", "mean"] {
         assert!(detto.contains(parola), "{detto}");
     }
+}
+
+#[test]
+fn interroga_su_un_giornale_monco_mette_un_trattino_e_non_inventa() {
+    let dir = tempdir("cli-interroga-monco");
+    let file = dir.join("giornale.toml");
+    // No `[periodo] inizio`, no `[ore]`, an offset that is not one, a UTCI with
+    // no wind in the first Ora, and the extremes of a field pointing nowhere.
+    fs::write(
+        &file,
+        "[periodo]\nnome = \"estate\"\n\n\
+         [sole]\nfuso_ore = -inf\n\n\
+         [[serie]]\netichetta = \"angolo\"\nfrazione_illuminata = [0.0, 1.0]\n\
+         temperatura_media_radiante = [20.0, 30.0]\nutci = [nan, 50.0]\n\n\
+         [[campo]]\ncampo = \"UTCI\"\nunita = \"°C\"\nminimo = 50.0\nmassimo = 50.0\n\
+         media = 50.0\nfrazione_senza_dato = 0.5\nfuori_intervallo = false\n\
+         ora_del_minimo = \"2021-07-15T01:00+01:00/PT1H\"\n\
+         ora_del_massimo = \"2021-07-15T01:00+01:00/PT1H\"\n\
+         cella_del_minimo = [2]\ncella_del_massimo = \"storta\"\n",
+    )
+    .unwrap();
+    let esito = ombra(&["--lingua", "it", "interroga", file.to_str().unwrap()]);
+    assert_eq!(codice(&esito), 0, "{}", errori(&esito));
+    assert!(!errori(&esito).contains("panicked"), "{}", errori(&esito));
+    let detto = uscita(&esito);
+    assert!(detto.contains("ora solare, —"), "{detto}");
+    assert!(
+        !detto.contains("UTC+") && !detto.contains("UTC-"),
+        "un fuso che non è un fuso: {detto}"
+    );
+
+    let celle = |riga: &str| -> Vec<String> {
+        riga.split("  ")
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let ore: Vec<Vec<String>> = detto
+        .lines()
+        .filter(|r| r.trim_start().starts_with('—'))
+        .map(celle)
+        .collect();
+    assert_eq!(ore.len(), 2, "una riga per Ora: {detto}");
+    // A UTCI of NaN is not the coldest Categoria: it is no Categoria at all.
+    assert_eq!(ore[0], ["—", "—", "20.0", "—", "—"], "{detto}");
+    for nome in ombra::lingua::ITALIANO.categorie_di_stress {
+        assert!(!ore[0].iter().any(|c| c == nome), "{nome}: {detto}");
+    }
+    assert_eq!(
+        ore[1],
+        ["—", "—", "30.0", "50.0", "stress da caldo estremo"],
+        "{detto}"
+    );
+
+    for estremo in ["minimo", "massimo"] {
+        let riga = detto
+            .lines()
+            .find(|r| r.trim_start().starts_with(estremo))
+            .unwrap_or_else(|| panic!("manca la riga del {estremo}: {detto}"));
+        assert_eq!(
+            riga.split_whitespace().collect::<Vec<_>>(),
+            [estremo, "50", "—", "—", "—", "—"],
+            "{detto}"
+        );
+    }
+
+    // A Giornale written before the chain: a series with no Tmrt has no table.
+    fs::write(
+        &file,
+        "[[serie]]\netichetta = \"angolo\"\nfrazione_illuminata = [0.0, 1.0]\n",
+    )
+    .unwrap();
+    let esito = ombra(&["--lingua", "it", "interroga", file.to_str().unwrap()]);
+    assert_eq!(codice(&esito), 0, "{}", errori(&esito));
+    let detto = uscita(&esito);
+    assert!(detto.contains("angolo:"), "{detto}");
+    assert!(!detto.contains("Categoria di stress"), "{detto}");
+    assert!(!detto.contains("ora solare"), "{detto}");
 }
 
 #[test]
