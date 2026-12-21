@@ -261,6 +261,7 @@ fn riassunto(tabella: &toml::Table, m: &Messaggi) -> String {
         .count()
         + [
             "verifica_ombra",
+            "verifica_lunghezza_ombra",
             "verifica_due_ombre",
             "verifica_notte_buia",
             "verifica_cielo_aperto",

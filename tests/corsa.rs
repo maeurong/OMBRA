@@ -2095,7 +2095,7 @@ fn l_ombra_cade_dalla_parte_opposta_al_sole_calcolato_a_parte() {
     let tabella = rileggi(&rapporto.corse[0].giornale);
 
     let verifica = tabella["verifica_ombra"].as_table().unwrap();
-    let ore = verifica["ore_verificate"].as_integer().unwrap();
+    let ore = verifica["coppie_verificate"].as_integer().unwrap();
     assert!(
         ore >= 6,
         "il controllo deve avere ore da controllare, non {ore}"
@@ -2110,6 +2110,474 @@ fn l_ombra_cade_dalla_parte_opposta_al_sole_calcolato_a_parte() {
         verifica["notte_tutta_in_ombra"].as_bool(),
         Some(true),
         "col sole sotto l'orizzonte non c'è nessuna cella illuminata"
+    );
+}
+
+/// The shadow of the canopies does not count: three trees east of the Edificio
+/// cast a shadow that would drag the centroid away from the Edificio's own
+/// (#71).
+#[test]
+fn l_ombra_delle_chiome_non_sposta_il_verso() {
+    let mut progetto = progetto_di_prova(21, vec![periodo("estate", 7, 15, 24)]);
+    progetto.scenari[0].alberi = [4.5, 10.5, 16.5]
+        .map(|y| albero_di_prova("020027", (18.5, y)))
+        .to_vec();
+    let (_, rapporto) = scrivi_ed_esegui("verso-con-chiome", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let verifica = tabella["verifica_ombra"].as_table().unwrap();
+    let scarto = verifica["scarto_massimo_gradi"].as_float().unwrap();
+    assert!(scarto < 45.0, "scarto {scarto}°");
+    assert_eq!(verifica["bandiera"].as_bool(), Some(false));
+}
+
+/// The shadow of each Edificio alone, against the height of the object.
+#[test]
+fn la_lunghezza_dell_ombra_torna_con_l_altezza_dell_edificio() {
+    let progetto = progetto_di_prova(21, vec![periodo("estate", 7, 15, 24)]);
+    let (_, rapporto) = scrivi_ed_esegui("lunghezza-ombra", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let v = tabella["verifica_lunghezza_ombra"].as_table().unwrap();
+    assert!(v["coppie_verificate"].as_integer().unwrap() > 0);
+    let (minimo, massimo) = (
+        v["rapporto_minimo"].as_float().unwrap(),
+        v["rapporto_massimo"].as_float().unwrap(),
+    );
+    assert!(0.65 <= minimo && massimo <= 1.15, "{minimo} … {massimo}");
+    assert_eq!(v["bandiera"].as_bool(), Some(false));
+    assert!(v.get("edificio").is_none() && v.get("ora").is_none());
+}
+
+/// The Ore with the sun at the centre of the Ora at 10° or more, from the sun
+/// the Giornale cites.
+fn ore_col_sole_alto(tabella: &toml::Table, periodo: &Periodo) -> i64 {
+    let sole = tabella["sole"].as_table().unwrap();
+    let numero = |chiave: &str| sole[chiave].as_float().unwrap();
+    (0..periodo.ore)
+        .filter(|&ora| {
+            ombra::sole::posizione(
+                periodo.inizio,
+                f64::from(ora) + 0.5,
+                numero("fuso_ore"),
+                numero("latitudine_gradi"),
+                numero("longitudine_gradi"),
+                numero("quota_m"),
+            )
+            .unwrap()
+            .altezza_gradi
+                >= 10.0
+        })
+        .count() as i64
+}
+
+/// The length check casts each Edificio alone on ideal flat ground, so the
+/// expected length holds on a slope too: both Edifici are measured in every
+/// Ora, the one on the flat and the one on the slope, and the flag stays down.
+#[test]
+fn su_terreno_in_pendio_si_misurano_tutti_gli_edifici() {
+    let lato = 81;
+    // January: 3 m cast between 6 and 17 m, never under four cells and never
+    // to the edge of the Griglia.
+    let mut progetto = progetto_di_prova(lato, vec![periodo("inverno", 1, 15, 24)]);
+    let scenario = &mut progetto.scenari[0];
+    // Flat up to x = 55 m, then rising east half a metre per metre.
+    scenario.terreno_m = (0..lato * lato)
+        .map(|i| ((i % lato) as f32 - 55.0).max(0.0) * 0.5)
+        .collect();
+    let rettangolo = |x_min_m: f64| Rettangolo {
+        x_min_m,
+        y_min_m: 28.0,
+        x_max_m: x_min_m + 4.0,
+        y_max_m: 32.0,
+    };
+    scenario.edifici[0].altezza_m = 3.0;
+    let mut sul_pendio = scenario.edifici[0].clone();
+    sul_pendio.impronta = vec![rettangolo(60.0)];
+    scenario.edifici[0].impronta = vec![rettangolo(18.0)];
+    scenario.edifici.push(sul_pendio);
+    let (_, rapporto) = scrivi_ed_esegui("lunghezza-in-pendio", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let v = tabella["verifica_lunghezza_ombra"].as_table().unwrap();
+    let ore = ore_col_sole_alto(&tabella, &progetto.periodi[0]);
+    assert!(ore > 0);
+    assert_eq!(v["coppie_corte"].as_integer(), Some(0), "{v}");
+    assert_eq!(v["coppie_al_bordo"].as_integer(), Some(0), "{v}");
+    assert_eq!(v["coppie_verificate"].as_integer(), Some(2 * ore), "{v}");
+    assert_eq!(v["bandiera"].as_bool(), Some(false), "{v}");
+    // The direction too, Edificio by Edificio: the shadow on the slope is
+    // shorter, and it no longer pulls a centroid shared with the other.
+    let verso = tabella["verifica_ombra"].as_table().unwrap();
+    let scarto = verso["scarto_massimo_gradi"].as_float().unwrap();
+    assert!(scarto < 45.0, "{verso}");
+    assert_eq!(verso["bandiera"].as_bool(), Some(false), "{verso}");
+    let contate: i64 = [
+        "verificate",
+        "corte",
+        "al_bordo",
+        "senza_impronta",
+        "sovrapposte",
+        "nel_rilievo",
+        "coperte",
+    ]
+    .iter()
+    .map(|c| verso[&format!("coppie_{c}")].as_integer().unwrap())
+    .sum();
+    assert_eq!(contate, 2 * ore, "{verso}");
+    assert!(
+        verso["coppie_nel_rilievo"].as_integer().unwrap() > 0,
+        "{verso}"
+    );
+    assert!(
+        verso["coppie_verificate"].as_integer().unwrap() > ore,
+        "{verso}"
+    );
+}
+
+/// Two Edifici of very different heights on flat ground: each shadow is
+/// measured from its own Edificio, and the longer one does not drag the
+/// direction of the shorter.
+#[test]
+fn edifici_di_altezze_diverse_hanno_ciascuno_il_proprio_verso() {
+    let lato = 81;
+    let mut progetto = progetto_di_prova(lato, vec![periodo("inverno", 1, 15, 24)]);
+    let scenario = &mut progetto.scenari[0];
+    let rettangolo = |x_min_m: f64| Rettangolo {
+        x_min_m,
+        y_min_m: 28.0,
+        x_max_m: x_min_m + 4.0,
+        y_max_m: 32.0,
+    };
+    scenario.edifici[0].altezza_m = 3.0;
+    scenario.edifici[0].impronta = vec![rettangolo(18.0)];
+    let mut alto = scenario.edifici[0].clone();
+    alto.altezza_m = 12.0;
+    alto.impronta = vec![rettangolo(58.0)];
+    scenario.edifici.push(alto);
+    let (_, rapporto) = scrivi_ed_esegui("verso-altezze-diverse", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let verso = tabella["verifica_ombra"].as_table().unwrap();
+    let scarto = verso["scarto_massimo_gradi"].as_float().unwrap();
+    assert!(scarto < 45.0, "{verso}");
+    assert_eq!(verso["bandiera"].as_bool(), Some(false), "{verso}");
+    assert!(
+        verso["coppie_verificate"].as_integer().unwrap() > 0,
+        "{verso}"
+    );
+}
+
+/// A tower with a low, wide Edificio just north of it: most of the tower's
+/// shadow falls on the other roof, and it is the tower's shadow all the same.
+#[test]
+fn l_ombra_sul_tetto_di_un_altro_edificio_conta() {
+    let lato = 41;
+    let mut progetto = progetto_di_prova(lato, vec![periodo("estate", 7, 15, 24)]);
+    let scenario = &mut progetto.scenari[0];
+    scenario.edifici[0].altezza_m = 18.0;
+    scenario.edifici[0].impronta = vec![Rettangolo {
+        x_min_m: 18.0,
+        y_min_m: 6.0,
+        x_max_m: 22.0,
+        y_max_m: 10.0,
+    }];
+    let mut basso = scenario.edifici[0].clone();
+    basso.altezza_m = 2.0;
+    basso.impronta = vec![Rettangolo {
+        x_min_m: 4.0,
+        y_min_m: 10.0,
+        x_max_m: 37.0,
+        y_max_m: 33.0,
+    }];
+    scenario.edifici.push(basso);
+    let (_, rapporto) = scrivi_ed_esegui("ombra-sul-tetto", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let verso = tabella["verifica_ombra"].as_table().unwrap();
+    let scarto = verso["scarto_massimo_gradi"].as_float().unwrap();
+    assert!(scarto < 45.0, "{verso}");
+    assert_eq!(verso["coppie_coperte"].as_integer(), Some(0), "{verso}");
+    assert_eq!(verso["bandiera"].as_bool(), Some(false), "{verso}");
+    assert!(
+        verso["coppie_verificate"].as_integer().unwrap() > 0,
+        "{verso}"
+    );
+}
+
+/// The `[verifica_ombra]` table of a one-day Corsa on a Griglia `lato` cells
+/// of 1 m, with Edifici given as `(x_min, y_min, x_max, y_max, altezza)`.
+fn verso_con(
+    nome: &str,
+    lato: usize,
+    mese: u32,
+    quota_m: f32,
+    edifici: &[(f64, f64, f64, f64, f32)],
+) -> toml::Table {
+    let mut progetto = progetto_di_prova(lato, vec![periodo("giorno", mese, 15, 24)]);
+    progetto.scenari[0].terreno_m = vec![quota_m; lato * lato];
+    let modello = progetto.scenari[0].edifici[0].clone();
+    progetto.scenari[0].edifici = edifici
+        .iter()
+        .map(
+            |&(x_min_m, y_min_m, x_max_m, y_max_m, altezza_m)| Edificio {
+                altezza_m,
+                impronta: vec![Rettangolo {
+                    x_min_m,
+                    y_min_m,
+                    x_max_m,
+                    y_max_m,
+                }],
+                ..modello.clone()
+            },
+        )
+        .collect();
+    let (_, rapporto) = scrivi_ed_esegui(nome, &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    tabella["verifica_ombra"].as_table().unwrap().clone()
+}
+
+/// A low Edificio next to a tall one: in some Ore the tall one's expected
+/// shadow covers the low one's, or the low one's falls on the tall roof.
+/// Those pairs are counted apart, not scored 180°.
+#[test]
+fn un_edificio_nell_ombra_di_uno_piu_alto_si_conta_a_parte() {
+    let alto = (38.0, 38.0, 42.0, 42.0, 12.0);
+    for (nome, mese, alto, basso) in [
+        ("coperto-inverno", 1, alto, (40.0, 44.0, 42.0, 46.0, 3.0)),
+        ("coperto-estate", 7, alto, (46.0, 38.0, 48.0, 40.0, 3.0)),
+        (
+            "sotto-il-tetto",
+            1,
+            (30.0, 40.0, 50.0, 50.0, 12.0),
+            (39.0, 38.0, 41.0, 40.0, 3.0),
+        ),
+    ] {
+        let verso = verso_con(nome, 81, mese, 0.0, &[alto, basso]);
+        assert!(verso["coppie_coperte"].as_integer().unwrap() > 0, "{verso}");
+        let scarto = verso["scarto_massimo_gradi"].as_float().unwrap();
+        assert!(scarto < 45.0, "{nome}: {verso}");
+        assert_eq!(verso["bandiera"].as_bool(), Some(false), "{nome}: {verso}");
+    }
+}
+
+/// The `sotto-il-tetto` geometry with a neighbouring roof as high, a little
+/// lower or a metre lower: the shadow does not reach that roof, or reaches
+/// only its edge, and the pairs it leaves without shadow are counted apart.
+/// On terrain at 213.37 m too, where the heights are told apart in `f32`.
+#[test]
+fn un_tetto_vicino_alto_quasi_uguale_non_riceve_l_ombra_attesa() {
+    for (quota, tetto, basso) in [(213.37, 12.4, 12.4), (0.0, 12.3, 12.4), (0.0, 11.4, 12.4)] {
+        for mese in [1, 7] {
+            let nome = format!("tetto-{quota}-{tetto}-{mese}");
+            let verso = verso_con(
+                &nome,
+                81,
+                mese,
+                quota,
+                &[
+                    (30.0, 40.0, 50.0, 50.0, tetto),
+                    (39.0, 38.0, 41.0, 40.0, basso),
+                ],
+            );
+            let scarto = verso["scarto_massimo_gradi"].as_float().unwrap();
+            assert!(scarto < 45.0, "{nome}: {verso}");
+            assert_eq!(verso["bandiera"].as_bool(), Some(false), "{nome}: {verso}");
+        }
+    }
+}
+
+/// An 8 × 4 m Edificio at 12.4 m inside a ring 42 cm lower, one Edificio of
+/// four rectangles, in January: its shadow reaches the ring's roof only where
+/// the Motore's ray does. A rule on the distance from the footprint, before
+/// the ray, scored it 180° here.
+#[test]
+fn un_edificio_dentro_un_anello_appena_piu_basso_non_alza_la_bandiera() {
+    let r = |x_min_m, y_min_m, x_max_m, y_max_m| Rettangolo {
+        x_min_m,
+        y_min_m,
+        x_max_m,
+        y_max_m,
+    };
+    let mut progetto = progetto_di_prova(81, vec![periodo("giorno", 1, 15, 24)]);
+    let modello = progetto.scenari[0].edifici[0].clone();
+    progetto.scenari[0].edifici = vec![
+        Edificio {
+            altezza_m: 12.4,
+            impronta: vec![r(36.0, 38.0, 44.0, 42.0)],
+            ..modello.clone()
+        },
+        Edificio {
+            altezza_m: 11.98,
+            impronta: vec![
+                r(26.0, 28.0, 54.0, 38.0),
+                r(26.0, 42.0, 54.0, 52.0),
+                r(26.0, 38.0, 36.0, 42.0),
+                r(44.0, 38.0, 54.0, 42.0),
+            ],
+            ..modello
+        },
+    ];
+    let (_, rapporto) = scrivi_ed_esegui("anello", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let verso = tabella["verifica_ombra"].as_table().unwrap();
+    assert_eq!(verso["bandiera"].as_bool(), Some(false), "{verso}");
+}
+
+/// The same block as four separate, adjacent Edifici as high as each other,
+/// the normal urban case. The southern one's expected shadow falls mostly on
+/// roofs it does not reach or where others expect theirs, and what is left is
+/// a strip on one side: its centroid is not the shadow's direction, and the
+/// pair must not be scored as if it were.
+#[test]
+fn un_isolato_di_edifici_separati_non_alza_la_bandiera() {
+    let mut progetto = progetto_di_prova(41, vec![periodo("giorno", 7, 15, 13)]);
+    let modello = progetto.scenari[0].edifici[0].clone();
+    progetto.scenari[0].edifici = [
+        (16.0, 18.0, 24.0, 22.0, 12.4),
+        (6.0, 8.0, 34.0, 18.0, 12.0),
+        (6.0, 22.0, 34.0, 32.0, 12.0),
+        (6.0, 18.0, 16.0, 22.0, 12.0),
+        (24.0, 18.0, 34.0, 22.0, 12.0),
+    ]
+    .map(|(x_min_m, y_min_m, x_max_m, y_max_m, altezza_m)| Edificio {
+        altezza_m,
+        impronta: vec![Rettangolo {
+            x_min_m,
+            y_min_m,
+            x_max_m,
+            y_max_m,
+        }],
+        ..modello.clone()
+    })
+    .to_vec();
+    let (_, rapporto) = scrivi_ed_esegui("isolato-separato", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let verso = tabella["verifica_ombra"].as_table().unwrap();
+    assert!(
+        verso["coppie_verificate"].as_integer().unwrap() > 0,
+        "{verso}"
+    );
+    let scarto = verso["scarto_massimo_gradi"].as_float().unwrap();
+    assert!(scarto < 45.0, "{verso}");
+    assert_eq!(verso["bandiera"].as_bool(), Some(false), "{verso}");
+}
+
+/// An Edificio on the northern edge in winter, and one inside: the first's
+/// shadow leaves the Griglia in some Ore and is cut by its edge in the
+/// others, and all those pairs are counted apart, by the length check's rule.
+/// Measured, what the edge leaves of the shadow pulled the direction 47° off.
+#[test]
+fn un_ombra_al_bordo_della_griglia_si_conta_a_parte() {
+    let verso = verso_con(
+        "al-bordo-della-griglia",
+        41,
+        1,
+        0.0,
+        &[
+            (18.0, 37.0, 22.0, 41.0, 10.0),
+            (18.0, 10.0, 22.0, 14.0, 10.0),
+        ],
+    );
+    assert!(
+        verso["coppie_verificate"].as_integer().unwrap() > 0,
+        "{verso}"
+    );
+    assert!(
+        verso["coppie_al_bordo"].as_integer().unwrap() > 0,
+        "{verso}"
+    );
+    assert_eq!(verso["coppie_coperte"].as_integer(), Some(0), "{verso}");
+    let scarto = verso["scarto_massimo_gradi"].as_float().unwrap();
+    assert!(scarto < 45.0, "{verso}");
+    assert_eq!(verso["bandiera"].as_bool(), Some(false), "{verso}");
+}
+
+/// A low Edificio, 0.5 m, on a plateau at the top of a cliff, on a Griglia
+/// of 0.1 m: its shadow falls in the cliff's, and the pass on the terrain runs.
+#[test]
+fn un_edificio_basso_sul_rilievo_esce_dal_verso() {
+    let lato = 41;
+    let mut progetto = progetto_di_prova(lato, vec![periodo("inverno", 1, 15, 24)]);
+    progetto.griglia.passo_m = 0.1;
+    // 2 m of terrain over the southern rows, none to the north.
+    progetto.scenari[0].terreno_m = (0..lato * lato)
+        .map(|i| if i / lato >= 25 { 2.0 } else { 0.0 })
+        .collect();
+    let edificio = &mut progetto.scenari[0].edifici[0];
+    edificio.altezza_m = 0.5;
+    edificio.impronta = vec![Rettangolo {
+        x_min_m: 1.9,
+        y_min_m: 1.3,
+        x_max_m: 2.2,
+        y_max_m: 1.6,
+    }];
+    let (_, rapporto) = scrivi_ed_esegui("basso-sul-rilievo", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let verso = tabella["verifica_ombra"].as_table().unwrap();
+    assert!(
+        verso["coppie_nel_rilievo"].as_integer().unwrap() > 0,
+        "{verso}"
+    );
+}
+
+/// One Edificio on flat ground and a ridge to its east that shades the
+/// Griglia on its own: the ridge's shadow is not the Edificio's.
+#[test]
+fn una_cresta_che_fa_ombra_da_sola_non_sposta_il_verso() {
+    let lato = 41;
+    let mut progetto = progetto_di_prova(lato, vec![periodo("estate", 7, 15, 24)]);
+    // 15 m of terrain in the four easternmost columns, for the southern half.
+    progetto.scenari[0].terreno_m = (0..lato * lato)
+        .map(|i| {
+            let (riga, colonna) = (i / lato, i % lato);
+            if colonna >= 37 && riga >= 20 {
+                15.0
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let (_, rapporto) = scrivi_ed_esegui("verso-con-cresta", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let verso = tabella["verifica_ombra"].as_table().unwrap();
+    assert!(
+        verso["coppie_verificate"].as_integer().unwrap() > 0,
+        "{verso}"
+    );
+    let scarto = verso["scarto_massimo_gradi"].as_float().unwrap();
+    assert!(scarto < 45.0, "{verso}");
+    assert_eq!(verso["bandiera"].as_bool(), Some(false), "{verso}");
+}
+
+/// A podium with a tower in the middle, as two Edifici: the Derivazione keeps
+/// the taller, so the podium alone would cast the tower's shadow. Neither is
+/// measured, both are counted, and the Edificio standing apart keeps the
+/// check running.
+#[test]
+fn gli_edifici_sovrapposti_si_contano_e_non_si_misurano() {
+    let mut progetto = progetto_di_prova(31, vec![periodo("estate", 7, 15, 24)]);
+    let scenario = &mut progetto.scenari[0];
+    let quadrato = |da_m: f64, a_m: f64| Rettangolo {
+        x_min_m: da_m,
+        y_min_m: da_m,
+        x_max_m: a_m,
+        y_max_m: a_m,
+    };
+    let mut podio = scenario.edifici[0].clone();
+    podio.altezza_m = 4.0;
+    podio.impronta = vec![quadrato(2.0, 8.0)];
+    let mut torre = scenario.edifici[0].clone();
+    torre.altezza_m = 30.0;
+    torre.impronta = vec![quadrato(4.0, 6.0)];
+    scenario.edifici.extend([podio, torre]);
+    let (_, rapporto) = scrivi_ed_esegui("lunghezza-sovrapposti", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let v = tabella["verifica_lunghezza_ombra"].as_table().unwrap();
+    let ore = ore_col_sole_alto(&tabella, &progetto.periodi[0]);
+    assert_eq!(v["coppie_sovrapposte"].as_integer(), Some(2 * ore), "{v}");
+    assert!(v["coppie_verificate"].as_integer().unwrap() > 0, "{v}");
+    assert_eq!(v["bandiera"].as_bool(), Some(false), "{v}");
+    let verso = tabella["verifica_ombra"].as_table().unwrap();
+    assert_eq!(
+        verso["coppie_sovrapposte"].as_integer(),
+        Some(2 * ore),
+        "{verso}"
     );
 }
 
@@ -2215,7 +2683,7 @@ fn una_verifica_mai_eseguita_alza_la_bandiera() {
     );
     let v = giornale["verifica_ombra"].as_table().unwrap();
     assert_eq!(
-        v["ore_verificate"].as_integer(),
+        v["coppie_verificate"].as_integer(),
         Some(0),
         "senza Edifici non c'è niente da verificare"
     );

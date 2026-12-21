@@ -353,12 +353,13 @@ fn interroga_conta_tutte_le_verifiche() {
     let file = dir.join("giornale.toml");
     let sezioni = [
         "verifica_ombra",
+        "verifica_lunghezza_ombra",
         "verifica_due_ombre",
         "verifica_notte_buia",
         "verifica_cielo_aperto",
     ];
     for (alzate, atteso) in [
-        (4, "4 verifiche con la bandiera alzata"),
+        (5, "5 verifiche con la bandiera alzata"),
         (1, "1 verifica con"),
     ] {
         let testo: String = sezioni
