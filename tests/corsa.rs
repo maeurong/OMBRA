@@ -2876,10 +2876,7 @@ fn i_flussi_sulle_serie_ai_punti() {
     let tabella = rileggi(&esito.giornale);
     let serie = &esito.campi.as_ref().unwrap().serie;
     type Flusso = fn(&ombra::corsa::SerieDiPunto) -> &Vec<f64>;
-    let flussi: [(&str, f64, f64, Flusso); 4] = [
-        // -0.1: upstream gives values just below zero at dawn.
-        ("K↓ ai Punti", -0.1, 1410.0, |s| &s.k_giu),
-        ("K↑ ai Punti", -0.1, 1410.0, |s| &s.k_su),
+    let flussi: [(&str, f64, f64, Flusso); 2] = [
         ("L↓ ai Punti", 100.0, 900.0, |s| &s.l_giu),
         ("L↑ ai Punti", 100.0, 900.0, |s| &s.l_su),
     ];
@@ -2901,6 +2898,68 @@ fn i_flussi_sulle_serie_ai_punti() {
         assert!(!campo.contains_key("ora_del_minimo"), "{nome}");
         assert!(!campo.contains_key("cella_del_massimo"), "{nome}");
     }
+}
+
+/// K↓ and K↑ are checked on the whole field, every cell of every Ora, and no
+/// longer at the Punti alone: the field holds the Punti, so its maximum is at
+/// least theirs. The lower bound is 0 (#70).
+#[test]
+fn k_giu_e_k_su_si_controllano_su_tutto_il_campo() {
+    let esito = bastia_estate();
+    let tabella = rileggi(&esito.giornale);
+    let serie = &esito.campi.as_ref().unwrap().serie;
+    type Flusso = fn(&ombra::corsa::SerieDiPunto) -> &Vec<f64>;
+    let flussi: [(&str, Flusso); 2] = [("K↓", |s| &s.k_giu), ("K↑", |s| &s.k_su)];
+    for (nome, valori) in flussi {
+        assert!(
+            !tabella["campo"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["campo"].as_str() == Some(&format!("{nome} ai Punti"))),
+            "{nome}: il controllo ai soli Punti non c'è più"
+        );
+        let campo = campo_del_giornale(&tabella, nome);
+        let intervallo = campo["intervallo_plausibile"].as_array().unwrap();
+        assert_eq!(intervallo[0].as_float(), Some(0.0), "{nome}");
+        assert_eq!(intervallo[1].as_float(), Some(1410.0), "{nome}");
+        assert_eq!(campo["fuori_intervallo"].as_bool(), Some(false), "{nome}");
+        assert!(campo["minimo"].as_float().unwrap() >= 0.0, "{nome}");
+        assert!(campo.contains_key("ora_del_minimo"), "{nome}");
+        assert!(campo.contains_key("cella_del_massimo"), "{nome}");
+        let ai_punti = serie
+            .iter()
+            .flat_map(|s| valori(s).iter().copied())
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(
+            campo["massimo"].as_float().unwrap() >= ai_punti - 1e-3,
+            "{nome}: il massimo del campo sta sotto quello dei Punti"
+        );
+    }
+}
+
+/// 5000 W/m² of direct normal at noon: K↓ leaves 0..1410 somewhere in the
+/// field, the flag rises, and the Giornale names the Ora.
+#[test]
+fn un_k_fuori_intervallo_nel_campo_alza_la_bandiera() {
+    let esito = esegui_bastia_con_colonna("bastia-diretta-enorme", 13, 14, &[(12, "5000")]);
+    let tabella = rileggi(&esito.giornale);
+    let k = campo_del_giornale(&tabella, "K↓");
+    assert_eq!(k["fuori_intervallo"].as_bool(), Some(true));
+    assert!(k["massimo"].as_float().unwrap() > 1410.0);
+    let ore = tabella["ore"]["intervalli"].as_array().unwrap();
+    assert_eq!(k["ora_del_massimo"].as_str(), ore[12].as_str());
+}
+
+/// The synthetic summer has 30 W/m² of direct normal at hour 5 of both days,
+/// with the sun at about -2.5° at the centre of the Ora: two Ore whose direct
+/// goes to zero before the step, and the Giornale counts them (#70).
+#[test]
+fn le_ore_con_la_diretta_portata_a_zero_si_contano() {
+    let tabella = rileggi(&bastia_estate().giornale);
+    let v = tabella["diretta_sotto_l_orizzonte"].as_table().unwrap();
+    assert_eq!(v["ore_portate_a_zero"].as_integer(), Some(2));
+    assert!(v["nota"].as_str().unwrap().contains("#70"));
 }
 
 /// The reference case on the synthetic summer weather with column `colonna` of

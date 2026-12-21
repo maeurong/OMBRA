@@ -276,7 +276,30 @@ fn campi_di_bastia(
     esito.campi.expect("una Corsa riuscita ha i campi")
 }
 
-/// How far a Corsa's Tmrt lies from a record, over every cell of every Ora.
+/// The Ore of the synthetic weather whose record has direct radiation with the
+/// sun at the centre of the Ora at or under the horizon: hour 5 of 15 and of 16
+/// July, 30 W/m² of direct normal with the sun at -2.50° and -2.68° (the same
+/// records as in `tests/scalari.rs`). The winter file has none. Pinned against
+/// the Giornale by `le_ore_con_la_diretta_portata_a_zero_si_contano` in
+/// `tests/corsa.rs`, which counts two in summer.
+fn ore_senza_diretta(periodo: &str) -> &'static [usize] {
+    match periodo {
+        "estate" => &[4, 28],
+        _ => &[],
+    }
+}
+
+/// How far above upstream the Tmrt may lie in the Ore of `senza_diretta`, K.
+/// Measured on 2026-12-21 on both summer Corse: 0.0121 to 0.0396 over the 5000
+/// cell-Ore of each Corsa; 1.5 times the largest.
+const SOPRA_MONTE_TMRT_K: f32 = 0.06;
+
+/// The same for the UTCI at the Punti, °C. Measured on the same day: 0.0040
+/// to 0.0125 over 12 Punto-Ore; 1.5 times the largest, rounded up.
+const SOPRA_MONTE_UTCI_C: f64 = 0.02;
+
+/// How far a Corsa's Tmrt lies from a record, over every cell of every Ora but
+/// the Ore of `senza_diretta`.
 struct Scarto {
     massimo: f32,
     p95: f32,
@@ -286,11 +309,29 @@ struct Scarto {
     oltre_un_millesimo: usize,
 }
 
-fn scarto(tmrt: &[Raster], record: &ArrayD<f32>) -> Scarto {
+/// In the Ore of `senza_diretta` OMBRA has set the direct to zero and upstream
+/// has not (maeurong/OMBRA#70): there the Tmrt is not compared with the record
+/// within a millesimo, it is asserted above it in every cell, by no more than
+/// [`SOPRA_MONTE_TMRT_K`], because what OMBRA leaves out is upstream's small
+/// negative direct term.
+fn scarto(tmrt: &[Raster], record: &ArrayD<f32>, senza_diretta: &[usize]) -> Scarto {
     assert_eq!(record.shape()[0], tmrt.len(), "un raster per Ora");
     let mut scarti = Vec::new();
     let mut massimo = (0.0_f32, (0, 0, 0));
     for (ora, raster) in tmrt.iter().enumerate() {
+        if senza_diretta.contains(&ora) {
+            for ((riga, colonna), &t) in raster.indexed_iter() {
+                let sopra = t - record[[ora, riga, colonna]];
+                assert!(
+                    sopra > 0.0 && sopra <= SOPRA_MONTE_TMRT_K,
+                    "Ora {ora}, cella ({riga}, {colonna}): senza la diretta negativa la Tmrt \
+                     {t} non sta sopra quella di monte {} di più di 0 e al più di \
+                     {SOPRA_MONTE_TMRT_K}",
+                    record[[ora, riga, colonna]]
+                );
+            }
+            continue;
+        }
         assert_eq!(
             [raster.nrows(), raster.ncols()],
             record.shape()[1..],
@@ -325,13 +366,16 @@ fn scarto(tmrt: &[Raster], record: &ArrayD<f32>) -> Scarto {
 /// the as-is winter test below.
 ///
 /// Largest gaps measured on 2026-12-20 at commit 69cf09a, over 48 Ore × 50 × 50
-/// cells: summer standing 3.0517578e-5 °C (Ora 6, row 8, column 28), summer
+/// cells; none falls in the Ore of `senza_diretta`, so they hold over the 46
+/// Ore summer now compares: summer standing 3.0517578e-5 °C (Ora 6, row 8, column 28), summer
 /// sitting 3.0517578e-5 °C (Ora 5, row 39, column 21), winter standing
 /// 3.0517578e-5 °C (Ora 8, row 34, column 31).
 ///
 /// The UTCI at the Punti, against the `[[punto]] utci` of the record, over 3
 /// Punti × 48 Ore, measured on 2026-12-20 in release: summer standing and
-/// winter standing 0 °C, summer sitting 2.2888184e-5 °C (Punto 2, Ora 36).
+/// winter standing 0 °C, summer sitting 2.2888184e-5 °C (Punto 2, Ora 36). In
+/// summer the 1e-3 bound now covers 46 Ore: the Ore of `senza_diretta` have
+/// their own.
 #[test]
 fn bastia_uniforme_riproduce_monte_entro_un_millesimo() {
     for (periodo, postura, nome) in [
@@ -342,7 +386,8 @@ fn bastia_uniforme_riproduce_monte_entro_un_millesimo() {
         let (intestazione, record) = comune::leggi_campo(nome);
         let psi = intestazione["psi"].as_float().expect("`psi` nel record") as f32;
         let campi = campi_di_bastia(periodo, postura, Some(psi), &intestazione);
-        let s = scarto(&campi.temperatura_media_radiante, &record);
+        let senza_diretta = ore_senza_diretta(periodo);
+        let s = scarto(&campi.temperatura_media_radiante, &record, senza_diretta);
         assert!(
             s.massimo <= 1e-3,
             "{nome}: scarto massimo {} °C all'Ora {}, riga {}, colonna {}; {} celle × Ore oltre 1e-3",
@@ -365,6 +410,18 @@ fn bastia_uniforme_riproduce_monte_entro_un_millesimo() {
             for (ora, (atteso, raster)) in utci.iter().zip(&campi.utci).enumerate() {
                 let atteso = atteso.as_float().expect("UTCI numerica");
                 let trovato = f64::from(raster[cella]);
+                if senza_diretta.contains(&ora) {
+                    let sopra = trovato - atteso;
+                    assert!(
+                        (atteso.is_nan() && trovato.is_nan())
+                            || (sopra > 0.0 && sopra <= SOPRA_MONTE_UTCI_C),
+                        "{nome}: UTCI al Punto {}, Ora {ora} senza la diretta: {trovato} \
+                         contro {atteso} di monte, atteso sopra di più di 0 e al più di \
+                         {SOPRA_MONTE_UTCI_C}",
+                        punto["id"]
+                    );
+                    continue;
+                }
                 assert!(
                     (atteso.is_nan() && trovato.is_nan()) || (trovato - atteso).abs() <= 1e-3,
                     "{nome}: UTCI al Punto {}, cella {cella:?}, Ora {ora}: {trovato} contro {atteso} di monte",
@@ -433,6 +490,7 @@ fn bastia_com_e_d_inverno_sta_entro_la_soglia_misurata() {
         &campi_di_bastia("inverno", Postura::InPiedi, None, &intestazione)
             .temperatura_media_radiante,
         &campo,
+        ore_senza_diretta("inverno"),
     );
     assert!(
         s.massimo <= MASSIMO && s.p95 <= P95,

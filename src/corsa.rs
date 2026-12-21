@@ -81,16 +81,11 @@ const SOGLIA_DUE_OMBRE: f64 = 0.01;
 /// choosing the cell of least sky gives 145.16 and 87.87 on the real file.
 const SOGLIA_CIELO_APERTO_WM2: f64 = 40.0;
 
-/// How far below zero K↓ and K↑ at the Punti may go before the flag rises,
-/// W/m². Measured on 2026-12-20 on `materiale università/ITA_Perugia.161810_IGDG.epw`,
-/// both summer Corse of Bastia: K↓ −0.0434 and K↑ −0.0101 at worst, at Ora
-/// 2021-07-15T04:00, with the sun about the horizon; the synthetic weather
-/// and both winter Corse never go below 0. 0.1 is a margin chosen above the
-/// measure, not derived from it.
-const TOLLERANZA_K_ALL_ALBA_WM2: f64 = 0.1;
-
-/// The plausible range of K↓ and K↑ at the Punti, W/m².
-const INTERVALLO_K_AI_PUNTI_WM2: (f64, f64) = (-TOLLERANZA_K_ALL_ALBA_WM2, 1410.0);
+/// The plausible range of K↓ and K↑ in every cell of every Ora, W/m². The lower
+/// bound is 0 with no margin: the direct goes to zero with the sun at or under
+/// the horizon (`scalari::scalari_dell_ora`, maeurong/OMBRA#70), which is where
+/// the step gave negative shortwave.
+const INTERVALLO_K_WM2: (f64, f64) = (0.0, 1410.0);
 
 #[derive(Debug)]
 pub enum CorsaError {
@@ -436,6 +431,14 @@ struct VerificaDueOmbre {
     frazione: f64,
     soglia: f64,
     bandiera: bool,
+    nota: &'static str,
+}
+
+/// The Ore whose record has direct radiation while the sun at the centre is at
+/// or under the horizon: the direct goes to zero before the step.
+#[derive(Serialize)]
+struct DirettaSottoLOrizzonte {
+    ore_portate_a_zero: usize,
     nota: &'static str,
 }
 
@@ -1152,6 +1155,11 @@ struct Marcia {
     due_ombre: VerificaDueOmbre,
     notte_buia: VerificaNotteBuia,
     cielo_aperto: VerificaCieloAperto,
+    diretta_sotto_l_orizzonte: DirettaSottoLOrizzonte,
+    /// The step's K↓ and K↑ per Ora, for the envelope of the field only: they
+    /// are not kept past the Giornale.
+    k_giu: Vec<Raster>,
+    k_su: Vec<Raster>,
     tempo_motore: Duration,
     /// One ISO 8601 interval per Ora.
     intervalli: Vec<String>,
@@ -1297,6 +1305,9 @@ fn marcia(
         .collect();
     let mut temperatura_media_radiante = Vec::with_capacity(periodo.ore as usize);
     let mut utci = Vec::with_capacity(periodo.ore as usize);
+    let mut k_giu = Vec::with_capacity(periodo.ore as usize);
+    let mut k_su = Vec::with_capacity(periodo.ore as usize);
+    let mut ore_diretta_a_zero = 0usize;
     let (mut ore_verificate, mut ore_notturne) = (0usize, 0usize);
     let (mut scarto_massimo, mut scarto_somma) = (0.0f64, 0.0f64);
     let mut notte_tutta_in_ombra = true;
@@ -1345,6 +1356,9 @@ fn marcia(
                 ))
             })?;
         portato = portato_dopo;
+        if scalari::diretta_a_zero(sole) && valori.diretta_normale_wm2.is_some_and(|d| d > 0.0) {
+            ore_diretta_a_zero += 1;
+        }
 
         let inizio = Instant::now();
         let ombre = motore::ombre_per_strato(modello_di_superficie, griglia.passo_m, sole, strati);
@@ -1466,6 +1480,8 @@ fn marcia(
         ore_di_sole += &illuminata;
         temperatura_media_radiante.push(uscita.temperatura_media_radiante);
         utci.push(utci_dell_ora);
+        k_giu.push(uscita.k_giu);
+        k_su.push(uscita.k_su);
     }
 
     let frazione_illuminata_media = ore_di_sole.mapv(|v| v / periodo.ore as f32);
@@ -1526,6 +1542,18 @@ fn marcia(
                    verifica passata",
         },
         cielo_aperto: cielo_aperto.verifica(&intervalli),
+        diretta_sotto_l_orizzonte: DirettaSottoLOrizzonte {
+            ore_portate_a_zero: ore_diretta_a_zero,
+            nota: "Ore in cui il record ha radiazione diretta (DNI maggiore di 0) e il \
+                   sole al centro dell'Ora è a 0° o sotto l'orizzonte: la diretta si porta \
+                   a zero prima del passo, la diffusa e la globale restano quelle del \
+                   file. Il passo moltiplica la diretta per il seno dell'altezza del sole \
+                   senza guardarne il segno, e col sole sotto l'orizzonte darebbe K↓ e K↑ \
+                   negativi. Il Motore di monte la passa così com'è: qui OMBRA se ne \
+                   discosta. Decisione su maeurong/OMBRA#70",
+        },
+        k_giu,
+        k_su,
         tempo_motore,
         intervalli,
         conteggio_muri,
@@ -1568,6 +1596,7 @@ fn inviluppi(
     intervalli: &[String],
     temperatura_dell_aria: &[f64],
     con_vento: &[bool],
+    (k_giu, k_su): (&[Raster], &[Raster]),
 ) -> Vec<Inviluppo> {
     const QUOTE_M: (f64, f64) = (-500.0, 9000.0);
     const CHIOME_M: (f64, f64) = (-500.0, 9150.0);
@@ -1679,12 +1708,26 @@ fn inviluppi(
          vento non ha UTCI: le sue celle valgono NaN, contano nella frazione senza \
          dato e non alzano la bandiera.",
     ));
-    // The four fluxes exist only at the Punti, one value per Ora: no Ora and no
-    // cell to name, so the plain envelope.
-    let ai_punti = |nome: &str,
-                    intervallo: (f64, f64),
-                    serie: fn(&SerieDiPunto) -> &Vec<f64>,
-                    nota_in_piu: &str| {
+    // K↓ and K↑ on the whole field, Ora by Ora: the Punti are cells of it.
+    for (nome, valori) in [("K↓", k_giu), ("K↑", k_su)] {
+        campi_citati.push(inviluppo_per_ora(
+            nome,
+            "W/m²",
+            intervalli,
+            valori,
+            |_| INTERVALLO_K_WM2,
+            |_, _| true,
+            INTERVALLO_K_WM2,
+            "Ogni cella di ogni Ora, Punti di osservazione compresi. Il limite inferiore \
+             è 0 senza margine: col sole al centro dell'Ora a 0° o sotto l'orizzonte la \
+             diretta del record si porta a zero prima del passo (vedi \
+             [diretta_sotto_l_orizzonte]): senza, il passo darebbe valori negativi. \
+             Un NaN è un difetto e alza la bandiera.",
+        ));
+    }
+    // L↓ and L↑ exist only at the Punti, one value per Ora: no Ora and no cell
+    // to name, so the plain envelope.
+    let ai_punti = |nome: &str, serie: fn(&SerieDiPunto) -> &Vec<f64>| {
         inviluppo(
             nome,
             "W/m²",
@@ -1692,34 +1735,13 @@ fn inviluppi(
                 .serie
                 .iter()
                 .flat_map(|s| serie(s).iter().map(|&v| v as f32)),
-            intervallo,
-            &format!(
-                "I valori ai Punti di osservazione, non sul campo: senza Punti il campo \
-                 non ha valori.{nota_in_piu}"
-            ),
+            (100.0, 900.0),
+            "I valori ai Punti di osservazione, non sul campo: senza Punti il campo \
+             non ha valori.",
         )
     };
-    let nota_k = format!(
-        " Il limite inferiore è -{TOLLERANZA_K_ALL_ALBA_WM2} W/m² e non 0: all'alba, col \
-         sole appena sopra o sotto l'orizzonte, il Motore di monte dà valori appena \
-         negativi. Misura del 2026-12-20 sulle due Corse estive di Bastia col file \
-         ITA_Perugia.161810_IGDG.epw: K↓ -0,0434 e K↑ -0,0101 W/m² all'Ora \
-         2021-07-15T04:00."
-    );
-    campi_citati.push(ai_punti(
-        "K↓ ai Punti",
-        INTERVALLO_K_AI_PUNTI_WM2,
-        |s| &s.k_giu,
-        &nota_k,
-    ));
-    campi_citati.push(ai_punti(
-        "K↑ ai Punti",
-        INTERVALLO_K_AI_PUNTI_WM2,
-        |s| &s.k_su,
-        &nota_k,
-    ));
-    campi_citati.push(ai_punti("L↓ ai Punti", (100.0, 900.0), |s| &s.l_giu, ""));
-    campi_citati.push(ai_punti("L↑ ai Punti", (100.0, 900.0), |s| &s.l_su, ""));
+    campi_citati.push(ai_punti("L↓ ai Punti", |s| &s.l_giu));
+    campi_citati.push(ai_punti("L↑ ai Punti", |s| &s.l_su));
     campi_citati
 }
 
@@ -1917,6 +1939,10 @@ pub fn esegui(
                 },
             )?;
             giornale.annota(
+                "diretta_sotto_l_orizzonte",
+                &fatto.diretta_sotto_l_orizzonte,
+            )?;
+            giornale.annota(
                 "cielo",
                 &CieloCitato {
                     modello: progetto.scelte.modello_di_cielo,
@@ -1945,6 +1971,7 @@ pub fn esegui(
                     &fatto.intervalli,
                     &fatto.temperatura_dell_aria,
                     &fatto.con_vento,
+                    (&fatto.k_giu, &fatto.k_su),
                 ),
             )?;
             // The Punti left out are named by their count and not by silence: a
@@ -2160,10 +2187,10 @@ mod prove {
     }
 
     #[test]
-    fn k_appena_negativo_ai_punti_non_alza_la_bandiera() {
-        let k = |v: f32| inviluppo("K↓ ai Punti", "W/m²", [v], INTERVALLO_K_AI_PUNTI_WM2, "");
-        assert!(!k(-0.05).fuori_intervallo);
-        assert!(k(-0.2).fuori_intervallo);
+    fn un_k_appena_negativo_alza_la_bandiera() {
+        let k = |v: f32| inviluppo("K↓", "W/m²", [v], INTERVALLO_K_WM2, "");
+        assert!(k(-0.0434).fuori_intervallo);
+        assert!(!k(0.0).fuori_intervallo);
     }
 
     #[test]

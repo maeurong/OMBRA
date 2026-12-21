@@ -5,10 +5,15 @@
 //!
 //! Only the branch with measured radiation is ported, because an EPW always
 //! carries the direct normal and diffuse horizontal radiations
-//! (`solweig@41840b7 pysrc/solweig/models/weather.py:494-495`): the direct and
-//! the diffuse of the Ora are the file's, even with the sun below the horizon at
-//! the centre of the Ora (decision of Mario, 2026-11-23). The other branch, that
-//! splits the global radiation with the Reindl model, is not ported.
+//! (`solweig@41840b7 pysrc/solweig/models/weather.py:494-495`): the diffuse of
+//! the Ora is the file's, even with the sun below the horizon at the centre of
+//! the Ora (decision of Mario, 2026-11-23). The direct is the file's only with
+//! the sun above the horizon at the centre of the Ora, and 0 at 0 degrees or
+//! below: for the direct, the decision on maeurong/OMBRA#70 supersedes the one
+//! of 2026-11-23, because the step multiplies it by the sine of the altitude
+//! without a guard and returns negative K↓ and K↑. Upstream passes it through,
+//! so here OMBRA departs from it. The other branch, that splits the global
+//! radiation with the Reindl model, is not ported.
 //!
 //! `U:` is `umep-solweig@ff5bc5c src/umep_solweig/util/SEBESOLWEIGCommonFiles`;
 //! the files in it that this module ports diverge from upstream's, and each
@@ -20,8 +25,9 @@
 //! 0 W/m2 and 1013.25 hPa, `weather.py:488-493`), and what follows from the NaN
 //! is not uniform:
 //!
-//! - a missing air temperature, humidity, direct or diffuse radiation leaves
-//!   that field NaN in the `WeatherScalars`;
+//! - a missing air temperature, humidity, direct radiation with the sun above
+//!   the horizon, or diffuse radiation leaves that field NaN in the
+//!   `WeatherScalars`;
 //! - a missing air temperature, humidity or pressure in an Ora with sun and
 //!   global radiation turns the clearness index into infinity (the NaN rule of
 //!   `clearnessindex_2013b.py:117-118`), which reads as a clear sky and is
@@ -405,6 +411,12 @@ pub fn valori_in_f64(
     ))
 }
 
+/// Whether the direct of the record goes to zero before the step: the sun at
+/// the centre of the Ora at or under the horizon (maeurong/OMBRA#70).
+pub(crate) fn diretta_a_zero(sole: PosizioneSolare) -> bool {
+    sole.altezza_gradi <= 0.0
+}
+
 /// The `WeatherScalars` of one Ora, and the clearness index the next one
 /// carries.
 ///
@@ -448,7 +460,13 @@ pub fn scalari_dell_ora(
         ta: record.temperatura_c.unwrap_or(manca) as f32,
         rh: record.umidita_relativa.unwrap_or(manca) as f32,
         global_rad: record.globale_orizzontale_wm2.unwrap_or(manca) as f32,
-        direct_rad: record.diretta_normale_wm2.unwrap_or(manca) as f32,
+        // With the sun at or under the horizon the step multiplies the direct by
+        // a negative sine and returns negative shortwave (maeurong/OMBRA#70).
+        direct_rad: if diretta_a_zero(sole) {
+            0.0
+        } else {
+            record.diretta_normale_wm2.unwrap_or(manca) as f32
+        },
         diffuse_rad: record.diffusa_orizzontale_wm2.unwrap_or(manca) as f32,
         altmax: altmax_gradi as f32,
         clearness_index: v.clearness_index as f32,
