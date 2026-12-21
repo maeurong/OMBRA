@@ -65,9 +65,11 @@ di monte sta nell'[ADR 0003](docs/adr/0003-catena-radiativa-e-cucitura-a-monte.m
 
 **Il caso di riferimento completo gira in circa due secondi e mezzo**, contro un
 budget di sessanta: due Scenari per due Periodi, 50 × 50 celle a un metro, 48
-ore, su sola CPU. Misure del 20 dicembre 2026, in release su un Mac: 2,53 s con i
-file meteo sintetici, 2,63 s con il file EPW di Perugia. Il tetto di progetto,
-200 × 200 m a 2 m per 24 Ore, gira in 1,19 s contro un budget di dieci minuti.
+Ore, su sola CPU. Misure del 20 dicembre 2026, in release su un Mac, come tempo
+totale del Rapporto: 2,53 s con i file meteo sintetici; il tetto di progetto,
+200 × 200 m a 2 m per 24 Ore, 1,19 s contro un budget di dieci minuti. Con il
+file EPW di Perugia il binario impiega in tutto 2,63 s, nel giro di Mario dello
+stesso giorno.
 
 Non esistono ancora la pagina nel browser e la validazione contro le misure di
 campo. L'ordine in cui arrivano è nella [spec](docs/spec.md).
@@ -99,10 +101,12 @@ cambia il percorso `meteo` dei due Periodi. Dalla radice del repository:
 
 ```bash
 cp -R casi/bastia/progetto /tmp/bastia
-# in /tmp/bastia/periodi/estate.toml:  meteo = "casi/bastia/meteo-48-ore-estate.epw"
-# in /tmp/bastia/periodi/inverno.toml: meteo = "casi/bastia/meteo-48-ore-inverno.epw"
+sed -i.bak 's|^meteo = .*|meteo = "casi/bastia/meteo-48-ore-estate.epw"|' /tmp/bastia/periodi/estate.toml
+sed -i.bak 's|^meteo = .*|meteo = "casi/bastia/meteo-48-ore-inverno.epw"|' /tmp/bastia/periodi/inverno.toml
 ombra esegui /tmp/bastia
 ```
+
+Senza `ombra` nel PATH, al suo posto va `cargo run --release --bin ombra --`.
 
 ## Verifica
 
