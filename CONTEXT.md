@@ -98,6 +98,10 @@ _Avoid_: posizione, posture, is_standing, altezza
 Il nucleo di calcolo radiativo riusato da `UMEP-dev/solweig`, che dai raster e dal meteo produce ombre, radiazione, temperatura media radiante e indici di comfort.
 _Avoid_: solver, kernel, backend
 
+**Verifica del Motore**:
+Il confronto, riportato nel Giornale di una Corsa, fra l'ombra che il Motore proietta per un Edificio preso da solo e quella che la geometria dell'Edificio prevede. Dice di quanti gradi le due ombre divergono in direzione, solo dove l'ombra basta a dirlo. Controlla il Motore, non la posizione del sole che il Motore riceve, e non cambia i risultati della Corsa.
+_Avoid_: controllo del Motore, secondo modo, verso geometrico
+
 **Temperatura media radiante**:
 La temperatura di un ambiente uniforme con cui una persona scambierebbe per irraggiamento la stessa energia che scambia con l'ambiente reale: riassume in un numero la radiazione a onda corta e a onda lunga che il corpo riceve da ogni direzione. Si scrive anche Tmrt, e dipende dalla Postura.
 _Avoid_: mean radiant temperature, MRT, temperatura radiante
