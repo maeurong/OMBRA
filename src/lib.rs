@@ -10,6 +10,7 @@ pub mod inx;
 pub mod lingua;
 pub mod meteo;
 pub mod motore;
+pub mod ore;
 pub mod progetto;
 pub mod scalari;
 pub mod sole;

@@ -8,6 +8,8 @@
 //! added or removed upstream shows up at every caller.
 
 use crate::derivazione::{trasmissivita_lungo_il_raggio, ChiomeRiunite, Raster, StratoDiChioma};
+use crate::dominio::Postura;
+use crate::lingua::{Messaggi, ITALIANO};
 use crate::sole::PosizioneSolare;
 use ndarray::{Array2, Array3, Zip};
 use serde::Deserialize;
@@ -17,9 +19,128 @@ use solweig_vendorato::api::{
     OUT_ALL,
 };
 use solweig_vendorato::wall_aspect::compute_wall_aspect_pure;
+use std::fmt;
 use std::sync::OnceLock;
 
 pub use solweig_vendorato::api::{HumanScalars, WeatherScalars};
+
+/// A raster the step reads, named for the message that says its shape is wrong.
+/// The text of each is in `src/lingua.rs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RasterDelPasso {
+    Costruite,
+    MuriAltezza,
+    MuriOrientamentoGradi,
+    Svfalfa,
+    SuoloAlbedo,
+    SuoloEmissivita,
+    SuoloTgk,
+    SuoloTstart,
+    SuoloTmaxlst,
+    TrasmissivitaVersoIlCielo,
+    SvfSenzaChiome,
+    SvfConLeChiome,
+    SvfN,
+    SvfE,
+    SvfS,
+    SvfW,
+    SvfVeg,
+    SvfVegN,
+    SvfVegE,
+    SvfVegS,
+    SvfVegW,
+    SvfAveg,
+    SvfAvegN,
+    SvfAvegE,
+    SvfAvegS,
+    SvfAvegW,
+    TrasmissivitaLungoIlRaggio,
+    StatoTgmap1,
+    StatoTgmap1E,
+    StatoTgmap1S,
+    StatoTgmap1W,
+    StatoTgmap1N,
+    StatoTgout1,
+    /// The canopy tops of the Strato with this name.
+    ChiomeDelloStrato(&'static str),
+    /// The trunk zone of the Strato with this name.
+    ZonaTroncoDelloStrato(&'static str),
+}
+
+/// Why the Motore refused. The text of each variant is in `src/lingua.rs`:
+/// [`fmt::Display`] speaks Italian, [`MotoreError::messaggio`] any language.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MotoreError {
+    /// More canopy layers than the sky view factor can tell apart.
+    TroppiStratiDiChioma { strati: usize },
+    /// A raster of the step that does not have the surface model's shape.
+    FormaDiversa {
+        raster: RasterDelPasso,
+        trovata: (usize, usize),
+        attesa: (usize, usize),
+    },
+    /// The anisotropic sky was asked for and the sky pass kept no shadow matrices.
+    AnisotropoSenzaMatrici,
+    /// A field `OUT_ALL` asks for and the step did not return.
+    CampoMancante,
+    /// The kernel stopped a sky pass, with its own message.
+    Cielo(String),
+    /// The kernel stopped the wall aspect, with its own message.
+    Muri(String),
+    /// The kernel stopped the step, with its own message.
+    Passo(String),
+}
+
+impl MotoreError {
+    /// The message in the language of `m`.
+    pub fn messaggio(&self, m: &Messaggi) -> String {
+        match self {
+            Self::TroppiStratiDiChioma { strati } => (m.motore_troppi_strati)(*strati),
+            Self::FormaDiversa {
+                raster,
+                trovata,
+                attesa,
+            } => (m.motore_forma_diversa)(&m.raster(*raster), *trovata, *attesa),
+            Self::AnisotropoSenzaMatrici => m.motore_anisotropo_senza_matrici.to_owned(),
+            Self::CampoMancante => m.motore_campo_mancante.to_owned(),
+            Self::Cielo(e) => (m.motore_cielo_rifiutato)(e),
+            Self::Muri(e) => (m.motore_muri_rifiutati)(e),
+            Self::Passo(e) => (m.motore_passo_rifiutato)(e),
+        }
+    }
+}
+
+impl fmt::Display for MotoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.messaggio(&ITALIANO))
+    }
+}
+
+impl std::error::Error for MotoreError {}
+
+/// The person the Tmrt is computed for: the Corsa calls this with the Postura
+/// of the Progetto.
+///
+/// `height` is the centre of gravity of the Postura, not the stature
+/// (`pipeline_scalars.rs:103-105`). 1.1 m standing is UMEP's; the 0.75 m seated
+/// is the upstream constant `POSTURE_HEIGHT_SITTING`
+/// (`pysrc/solweig/constants.py:57`) and upstream cites no source for it.
+///
+/// `abs_k` 0.70 and `abs_l` 0.97 are the upstream defaults
+/// (`pysrc/solweig/models/config.py:289-290`). `abs_l` departs from UMEP-QGIS,
+/// whose parameter file carries 0.95 (`tests/tests_data/solweig_parameters.json:311`
+/// in umep-solweig@ff5bc5c).
+pub fn persona(postura: Postura) -> HumanScalars {
+    HumanScalars {
+        height: match postura {
+            Postura::InPiedi => 1.1,
+            Postura::Seduta => 0.75,
+        },
+        abs_k: 0.70,
+        abs_l: 0.97,
+        is_standing: postura == Postura::InPiedi,
+    }
+}
 
 /// Which copy of the kernel produced a result. The Giornale cites it.
 ///
@@ -207,7 +328,15 @@ fn rilievo(modello_di_superficie: &Raster, strati: &[StratoDiChioma]) -> f32 {
         .copied()
         .filter(|quota| quota.is_finite())
         .fold(f32::NEG_INFINITY, f32::max);
-    massimo.max(cima_delle_chiome) - minimo
+    let rilievo = massimo.max(cima_delle_chiome) - minimo;
+    // A model with no finite cell gives -inf; upstream says 0 there, and so
+    // for any relief that is not positive.
+    // solweig@41840b7 pysrc/solweig/models/surface.py:257-258, :268-269
+    if rilievo.is_finite() && rilievo > 0.0 {
+        rilievo
+    } else {
+        0.0
+    }
 }
 
 /// How much of the sky hemisphere a cell can see, with and without the canopies.
@@ -246,7 +375,7 @@ pub fn sky_view_factor(
     modello_di_superficie: &Raster,
     passo_m: f64,
     strati: &[StratoDiChioma],
-) -> Result<SkyViewFactor, String> {
+) -> Result<SkyViewFactor, MotoreError> {
     cielo(modello_di_superficie, passo_m, strati, false).map(|c| c.sky_view_factor)
 }
 
@@ -257,8 +386,8 @@ pub fn sky_view_factor(
 // solweig@41840b7 pysrc/solweig/physics/wallalgorithms.py:50
 pub const SOGLIA_DEL_MURO_M: f64 = 1.0;
 
-/// What [`muri`] counts, for the Giornale: the Corsa will write it there from
-/// plan C on, not yet.
+/// What [`muri`] counts, for the Giornale: the Corsa writes it in the section
+/// `[muri]`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConteggioDeiMuri {
     /// Side of the aspect filter, in cells.
@@ -291,7 +420,7 @@ pub fn muri(
     costruite: &Raster,
     passo_m: f64,
     soglia_m: f64,
-) -> Result<(Muri, ConteggioDeiMuri), String> {
+) -> Result<(Muri, ConteggioDeiMuri), MotoreError> {
     let dsm = modello_di_superficie;
     let (righe, colonne) = dsm.dim();
     // solweig@41840b7 pysrc/solweig/physics/wallalgorithms.py:36-56
@@ -312,7 +441,7 @@ pub fn muri(
     let scala = (1.0 / passo_m) as f32;
     let orientamento_gradi =
         compute_wall_aspect_pure(altezza.view(), scala, dsm.view(), None, None)
-            .map_err(str::to_owned)?;
+            .map_err(|e| MotoreError::Muri(e.to_owned()))?;
 
     // The filter side is not returned by the kernel, so the rule is repeated.
     // solweig@41840b7 rust/src/wall_aspect.rs:159-165 (vendored: vendor/solweig/src/wall_aspect.rs:157-163)
@@ -479,7 +608,7 @@ pub fn cielo(
     passo_m: f64,
     strati: &[StratoDiChioma],
     conserva_matrici: bool,
-) -> Result<PassataDelCielo, String> {
+) -> Result<PassataDelCielo, MotoreError> {
     let rilievo = rilievo(modello_di_superficie, strati);
 
     // One pass over the sky, with a canopy top and a trunk zone or with neither.
@@ -509,6 +638,7 @@ pub fn cielo(
                 None,
                 0.0,
             )
+            .map_err(MotoreError::Cielo)
         })
     };
 
@@ -595,12 +725,9 @@ pub fn cielo(
         // more. Summing the deductions instead would count twice the sky two
         // layers share, without saying so. The Derivazione produces two layers
         // at most, so no Progetto gets here.
-        _ => Err(format!(
-            "sono arrivati {} Strati di chioma, e lo sky view factor con le chiome ne regge al \
-             più due: quanta volta copre ciascuno si ricava per differenza fra tre campi, e \
-             con un terzo Strato non bastano",
-            strati.len()
-        )),
+        _ => Err(MotoreError::TroppiStratiDiChioma {
+            strati: strati.len(),
+        }),
     }
 }
 
@@ -726,11 +853,11 @@ pub struct IngressiDelloScenario<'a> {
 /// The wall material of upstream's defaults, `pysrc/solweig/computation.py:323-327`
 /// at the pin; `pysrc/solweig/data/default_materials.json` repeats them under
 /// `Walls`.
-const ALBEDO_DEI_MURI: f32 = 0.20;
-const EMISSIVITA_DEI_MURI: f32 = 0.90;
-const TGK_DEI_MURI: f32 = 0.37;
-const TSTART_DEI_MURI: f32 = -3.41;
-const TMAXLST_DEI_MURI: f32 = 15.0;
+pub const ALBEDO_DEI_MURI: f32 = 0.20;
+pub const EMISSIVITA_DEI_MURI: f32 = 0.90;
+pub const TGK_DEI_MURI: f32 = 0.37;
+pub const TSTART_DEI_MURI: f32 = -3.41;
+pub const TMAXLST_DEI_MURI: f32 = 15.0;
 
 /// Upstream's default reach of a shadow, `pysrc/solweig/computation.py:410` and
 /// `pysrc/solweig/models/config.py:89` at the pin. Past the project's 200 m
@@ -759,63 +886,68 @@ impl<'a> PassoDelloScenario<'a> {
     /// When a raster or a canopy layer does not have the surface model's
     /// shape, naming it, and when the anisotropic sky is asked for and the sky
     /// pass kept no shadow matrices.
-    pub fn nuovo(ingressi: IngressiDelloScenario<'a>) -> Result<Self, String> {
+    pub fn nuovo(ingressi: IngressiDelloScenario<'a>) -> Result<Self, MotoreError> {
         let forma = ingressi.modello_di_superficie.dim();
         let cielo = ingressi.cielo;
         let d = &cielo.direzionali;
         let suolo = ingressi.suolo;
         [
-            ("costruite", ingressi.costruite),
-            ("muri.altezza", &ingressi.muri.altezza),
-            ("muri.orientamento_gradi", &ingressi.muri.orientamento_gradi),
-            ("svfalfa", ingressi.svfalfa),
-            ("suolo.albedo", &suolo.albedo),
-            ("suolo.emissivita", &suolo.emissivita),
-            ("suolo.tgk", &suolo.tgk),
-            ("suolo.tstart", &suolo.tstart),
-            ("suolo.tmaxlst", &suolo.tmaxlst),
+            (RasterDelPasso::Costruite, ingressi.costruite),
+            (RasterDelPasso::MuriAltezza, &ingressi.muri.altezza),
             (
-                "trasmissivita_verso_il_cielo",
+                RasterDelPasso::MuriOrientamentoGradi,
+                &ingressi.muri.orientamento_gradi,
+            ),
+            (RasterDelPasso::Svfalfa, ingressi.svfalfa),
+            (RasterDelPasso::SuoloAlbedo, &suolo.albedo),
+            (RasterDelPasso::SuoloEmissivita, &suolo.emissivita),
+            (RasterDelPasso::SuoloTgk, &suolo.tgk),
+            (RasterDelPasso::SuoloTstart, &suolo.tstart),
+            (RasterDelPasso::SuoloTmaxlst, &suolo.tmaxlst),
+            (
+                RasterDelPasso::TrasmissivitaVersoIlCielo,
                 ingressi.trasmissivita_verso_il_cielo,
             ),
             (
-                "sky_view_factor.senza_chiome",
+                RasterDelPasso::SvfSenzaChiome,
                 &cielo.sky_view_factor.senza_chiome,
             ),
             (
-                "sky_view_factor.con_le_chiome",
+                RasterDelPasso::SvfConLeChiome,
                 &cielo.sky_view_factor.con_le_chiome,
             ),
-            ("svf_n", &d.svf_n),
-            ("svf_e", &d.svf_e),
-            ("svf_s", &d.svf_s),
-            ("svf_w", &d.svf_w),
-            ("svf_veg", &d.svf_veg),
-            ("svf_veg_n", &d.svf_veg_n),
-            ("svf_veg_e", &d.svf_veg_e),
-            ("svf_veg_s", &d.svf_veg_s),
-            ("svf_veg_w", &d.svf_veg_w),
-            ("svf_aveg", &d.svf_aveg),
-            ("svf_aveg_n", &d.svf_aveg_n),
-            ("svf_aveg_e", &d.svf_aveg_e),
-            ("svf_aveg_s", &d.svf_aveg_s),
-            ("svf_aveg_w", &d.svf_aveg_w),
+            (RasterDelPasso::SvfN, &d.svf_n),
+            (RasterDelPasso::SvfE, &d.svf_e),
+            (RasterDelPasso::SvfS, &d.svf_s),
+            (RasterDelPasso::SvfW, &d.svf_w),
+            (RasterDelPasso::SvfVeg, &d.svf_veg),
+            (RasterDelPasso::SvfVegN, &d.svf_veg_n),
+            (RasterDelPasso::SvfVegE, &d.svf_veg_e),
+            (RasterDelPasso::SvfVegS, &d.svf_veg_s),
+            (RasterDelPasso::SvfVegW, &d.svf_veg_w),
+            (RasterDelPasso::SvfAveg, &d.svf_aveg),
+            (RasterDelPasso::SvfAvegN, &d.svf_aveg_n),
+            (RasterDelPasso::SvfAvegE, &d.svf_aveg_e),
+            (RasterDelPasso::SvfAvegS, &d.svf_aveg_s),
+            (RasterDelPasso::SvfAvegW, &d.svf_aveg_w),
         ]
         .into_iter()
         .chain(ingressi.strati.iter().flat_map(|strato| {
             [
-                ("le chiome di uno Strato", &strato.chiome),
-                ("la zona-tronco di uno Strato", &strato.zona_tronco),
+                (
+                    RasterDelPasso::ChiomeDelloStrato(strato.nome),
+                    &strato.chiome,
+                ),
+                (
+                    RasterDelPasso::ZonaTroncoDelloStrato(strato.nome),
+                    &strato.zona_tronco,
+                ),
             ]
         }))
         .try_for_each(|(nome, raster)| stessa_forma(nome, raster, forma))?;
 
         if ingressi.anisotropo && cielo.matrici.is_none() {
-            return Err(
-                "il cielo anisotropo legge le matrici d'ombra, e la passata del cielo \
-                        non le ha conservate: va chiesta con conserva_matrici"
-                    .to_owned(),
-            );
+            return Err(MotoreError::AnisotropoSenzaMatrici);
         }
 
         let edifici = maschera_degli_edifici(ingressi.costruite);
@@ -878,22 +1010,22 @@ impl<'a> PassoDelloScenario<'a> {
         meteo: &WeatherScalars,
         trasmissivita_lungo_il_raggio: &Raster,
         stato: &StatoTermico,
-    ) -> Result<UscitaDellOra, String> {
+    ) -> Result<UscitaDellOra, MotoreError> {
         let i = &self.ingressi;
         let forma = i.modello_di_superficie.dim();
         // Inside the copy a (1, 1) or (1, cols) beam raster broadcasts at the
         // beam expression without complaint.
         [
             (
-                "trasmissivita_lungo_il_raggio",
+                RasterDelPasso::TrasmissivitaLungoIlRaggio,
                 trasmissivita_lungo_il_raggio,
             ),
-            ("stato.tgmap1", &stato.tgmap1),
-            ("stato.tgmap1_e", &stato.tgmap1_e),
-            ("stato.tgmap1_s", &stato.tgmap1_s),
-            ("stato.tgmap1_w", &stato.tgmap1_w),
-            ("stato.tgmap1_n", &stato.tgmap1_n),
-            ("stato.tgout1", &stato.tgout1),
+            (RasterDelPasso::StatoTgmap1, &stato.tgmap1),
+            (RasterDelPasso::StatoTgmap1E, &stato.tgmap1_e),
+            (RasterDelPasso::StatoTgmap1S, &stato.tgmap1_s),
+            (RasterDelPasso::StatoTgmap1W, &stato.tgmap1_w),
+            (RasterDelPasso::StatoTgmap1N, &stato.tgmap1_n),
+            (RasterDelPasso::StatoTgout1, &stato.tgout1),
         ]
         .into_iter()
         .try_for_each(|(nome, raster)| stessa_forma(nome, raster, forma))?;
@@ -966,11 +1098,13 @@ impl<'a> PassoDelloScenario<'a> {
             valid_mask: self.valida.view(),
             output_mask: OUT_ALL,
         };
-        let esito = pool_a_un_thread().install(|| compute_timestep_rust(&ingressi))?;
+        let esito = pool_a_un_thread()
+            .install(|| compute_timestep_rust(&ingressi))
+            .map_err(MotoreError::Passo)?;
         let (Some(illuminata), Some(k_giu), Some(k_su), Some(l_giu), Some(l_su)) =
             (esito.shadow, esito.kdown, esito.kup, esito.ldown, esito.lup)
         else {
-            return Err("il passo non ha restituito uno dei campi che OUT_ALL chiede".to_owned());
+            return Err(MotoreError::CampoMancante);
         };
         Ok(UscitaDellOra {
             temperatura_media_radiante: esito.tmrt,
@@ -994,18 +1128,19 @@ impl<'a> PassoDelloScenario<'a> {
     }
 }
 
-fn stessa_forma(nome: &str, raster: &Raster, forma: (usize, usize)) -> Result<(), String> {
-    if raster.dim() == forma {
+fn stessa_forma(
+    raster: RasterDelPasso,
+    valore: &Raster,
+    forma: (usize, usize),
+) -> Result<(), MotoreError> {
+    if valore.dim() == forma {
         return Ok(());
     }
-    Err(format!(
-        "{nome} è di {} × {} celle e il modello di superficie di {} × {}: ogni raster del \
-         passo ha la forma del modello di superficie",
-        raster.nrows(),
-        raster.ncols(),
-        forma.0,
-        forma.1
-    ))
+    Err(MotoreError::FormaDiversa {
+        raster,
+        trovata: valore.dim(),
+        attesa: forma,
+    })
 }
 
 /// Upstream's `buildings`: 1 on the ground and 0 under an Edificio
@@ -1046,5 +1181,12 @@ mod tests {
         let costruite = ndarray::array![[6.0, 0.0, f32::NAN]];
         let maschera = maschera_degli_edifici(&costruite);
         assert_eq!(maschera, ndarray::array![[0.0, 1.0, 1.0]]);
+    }
+
+    #[test]
+    fn il_rilievo_di_un_modello_tutto_nan_e_zero_come_a_monte() {
+        // solweig@41840b7 pysrc/solweig/models/surface.py:257-258
+        let nan = Raster::from_elem((3, 3), f32::NAN);
+        assert_eq!(rilievo(&nan, &[]), 0.0);
     }
 }

@@ -4,7 +4,9 @@
 //! that the two constants are not copies of each other, and that the choice of
 //! language does what a user expects.
 
+use ombra::comfort::CategoriaDiStress as C;
 use ombra::lingua::{Lingua, INGLESE, ITALIANO};
+use ombra::motore::{MotoreError, RasterDelPasso};
 
 #[test]
 fn una_lingua_si_riconosce_dal_prefisso_del_codice() {
@@ -139,4 +141,118 @@ fn i_termini_del_dominio_restano_gli_stessi_in_tutte_e_due() {
     assert!((INGLESE.scenari_e_periodi)(2, 2).contains("Scenari"));
     assert!((INGLESE.progetto_scritto)("x").contains("Progetto"));
     assert!((INGLESE.giornale_in)("x").contains("giornale"));
+}
+
+#[test]
+fn ogni_categoria_ha_un_nome_in_entrambe_le_lingue() {
+    for messaggi in [&ITALIANO, &INGLESE] {
+        let nomi = messaggi.categorie_di_stress;
+        for (i, nome) in nomi.iter().enumerate() {
+            assert!(!nome.is_empty(), "categoria {i} senza nome");
+            assert_eq!(nomi.iter().filter(|n| *n == nome).count(), 1, "{nome}");
+        }
+    }
+}
+
+#[test]
+fn i_mesi_brevi() {
+    assert_eq!(ITALIANO.mesi_brevi[5], "giu");
+    assert_eq!(INGLESE.mesi_brevi[5], "Jun");
+    for messaggi in [&ITALIANO, &INGLESE] {
+        assert!(messaggi.mesi_brevi.iter().all(|m| !m.is_empty()));
+    }
+}
+
+#[test]
+fn ogni_categoria_ha_il_suo_nome() {
+    let it = [
+        (C::CaldoEstremo, "stress da caldo estremo"),
+        (C::CaldoMoltoForte, "stress da caldo molto forte"),
+        (C::CaldoForte, "stress da caldo forte"),
+        (C::CaldoModerato, "stress da caldo moderato"),
+        (C::Nessuno, "nessuno stress termico"),
+        (C::FreddoLeggero, "leggero stress da freddo"),
+        (C::FreddoModerato, "stress da freddo moderato"),
+        (C::FreddoForte, "stress da freddo forte"),
+        (C::FreddoMoltoForte, "stress da freddo molto forte"),
+        (C::FreddoEstremo, "stress da freddo estremo"),
+    ];
+    let en = [
+        (C::CaldoEstremo, "extreme heat stress"),
+        (C::CaldoMoltoForte, "very strong heat stress"),
+        (C::CaldoForte, "strong heat stress"),
+        (C::CaldoModerato, "moderate heat stress"),
+        (C::Nessuno, "no thermal stress"),
+        (C::FreddoLeggero, "slight cold stress"),
+        (C::FreddoModerato, "moderate cold stress"),
+        (C::FreddoForte, "strong cold stress"),
+        (C::FreddoMoltoForte, "very strong cold stress"),
+        (C::FreddoEstremo, "extreme cold stress"),
+    ];
+    for (categoria, nome) in it {
+        assert_eq!(ITALIANO.categorie_di_stress[categoria as usize], nome);
+    }
+    for (categoria, nome) in en {
+        assert_eq!(INGLESE.categorie_di_stress[categoria as usize], nome);
+    }
+}
+
+/// What the message of `errore` has to carry, in both languages: its
+/// parameters, written out. The `match` has no `_` arm, so a new variant of
+/// `MotoreError` does not compile here until it says what its message holds.
+fn parametri(errore: &MotoreError) -> Vec<&'static str> {
+    match errore {
+        MotoreError::TroppiStratiDiChioma { .. } => vec!["7"],
+        MotoreError::FormaDiversa { raster, .. } => {
+            let nome = match raster {
+                RasterDelPasso::ChiomeDelloStrato(strato)
+                | RasterDelPasso::ZonaTroncoDelloStrato(strato) => *strato,
+                _ => "svfalfa",
+            };
+            vec![nome, "4 × 6", "5 × 8"]
+        }
+        MotoreError::AnisotropoSenzaMatrici | MotoreError::CampoMancante => vec![],
+        MotoreError::Cielo(_) => vec!["testo-del-cielo"],
+        MotoreError::Muri(_) => vec!["testo-dei-muri"],
+        MotoreError::Passo(_) => vec!["testo-del-passo"],
+    }
+}
+
+#[test]
+fn ogni_errore_del_motore_ha_un_messaggio_in_entrambe_le_lingue() {
+    let forma = |raster| MotoreError::FormaDiversa {
+        raster,
+        trovata: (4, 6),
+        attesa: (5, 8),
+    };
+    let errori = [
+        MotoreError::TroppiStratiDiChioma { strati: 7 },
+        forma(RasterDelPasso::Svfalfa),
+        forma(RasterDelPasso::ChiomeDelloStrato("sempreverdi")),
+        forma(RasterDelPasso::ZonaTroncoDelloStrato("sempreverdi")),
+        MotoreError::AnisotropoSenzaMatrici,
+        MotoreError::CampoMancante,
+        MotoreError::Cielo("testo-del-cielo".to_owned()),
+        MotoreError::Muri("testo-dei-muri".to_owned()),
+        MotoreError::Passo("testo-del-passo".to_owned()),
+    ];
+    for errore in errori {
+        let it = errore.messaggio(&ITALIANO);
+        let en = errore.messaggio(&INGLESE);
+        assert!(!it.is_empty() && !en.is_empty(), "{errore:?}");
+        assert_ne!(it, en, "{errore:?}");
+        assert_eq!(errore.to_string(), it, "il Display è in italiano");
+        for parametro in parametri(&errore) {
+            assert!(it.contains(parametro), "{parametro:?} manca in «{it}»");
+            assert!(en.contains(parametro), "{parametro:?} manca in «{en}»");
+        }
+    }
+}
+
+#[test]
+fn la_pressione_atmosferica_ha_la_sua_etichetta_in_entrambe_le_lingue() {
+    assert_ne!(
+        ITALIANO.pressione_atmosferica,
+        INGLESE.pressione_atmosferica
+    );
 }

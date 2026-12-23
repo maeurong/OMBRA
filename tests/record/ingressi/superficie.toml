@@ -1,0 +1,4 @@
+comando = "cargo test -p ombra --test bastia_registrata -- --ignored esporta_gli_ingressi_per_monte"
+nota = "Input of the upstream wheel, Scenario stato-di-fatto. Surface model: absolute elevation of terrain plus Edifici, in metres. Identical bytes for every Periodo (estate, inverno), written once. The uniform variant is not another Scenario: it is the same Corsa on stato-di-fatto with one scalar transmissivity, so it takes these same rasters. Rows run from north: row 0 is the northernmost."
+forma = [50, 50]
+sha256 = "651cc54b28d460aeaa8b90853cc7aa580312ef49debf3a9d8addae56a910a26b"

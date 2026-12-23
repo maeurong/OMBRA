@@ -336,5 +336,6 @@ pub fn progetto_da_inx(
             superfici,
         }],
         periodi: Vec::new(),
+        scelte: ScelteDiProgetto::default(),
     })
 }
