@@ -1092,10 +1092,10 @@ const NOTA_DEL_VERSO: &str =
     misura con ombre sotto le 10 celle e si misura con ogni azimut da 12 celle in \
     su; uno di 10 celle non si misura sotto 6,5 celle e si misura con ogni azimut \
     da 9,5; uno di 30 celle si misura con qualche azimut da 4 celle e con ogni \
-    azimut da 6,75. Non si misura nemmeno una coppia con l'ombra attesa così \
-    lunga che 0,65 volte la sua lunghezza, in celle, supera la somma delle righe \
-    e delle colonne della finestra: [verifica_lunghezza_ombra] la segnala già, \
-    con un rapporto sotto 0,65. \
+    azimut da 6,75. Non si misura nemmeno una coppia in cui 0,65 volte la \
+    lunghezza attesa, in celle, supera la somma delle righe e delle colonne della \
+    Griglia: [verifica_lunghezza_ombra] la segnala già, con un rapporto sotto \
+    0,65. \
     Senza nessun errore lo scarto arriva al più a 9°, su un banco \
     di 430 impronte: rettangoli fino a 100 per 100 celle, L, U, T, Z e corti con \
     il lato da 6 a 100 celle e i bracci spessi da 2 a 16, L con i bracci diversi e \
@@ -1107,8 +1107,10 @@ const NOTA_DEL_VERSO: &str =
     10 celle e spessi 2 e l'azimut a 121,3°, e per i rettangoli, su uno di 5 per \
     100 celle con l'azimut a 31,3°, tutti e due alti 20 m a passo 1 m con il sole \
     a 65° e un'ombra di 9,33 celle; 3° per i due blocchi staccati. È una misura, \
-    non un limite garantito. Il criterio non toglie i casi da 8,5° e 9°, ma il \
-    margine è stretto: in uno di essi girare l'ombra di 12° costa 20,04 celle. \
+    non un limite garantito. Il criterio toglie alcuni casi da 8,5° e 9°, e la \
+    soglia passa vicina: su una T con il lato di 16 celle e i bracci spessi 3 \
+    resta un caso da 8,5° in cui girare l'ombra di 12° costa 20,04 celle, e se \
+    ne toglie uno, sempre da 8,5°, che ne costa 19,63. \
     Sullo stesso banco l'angolo fra i centri \
     delle due ombre, misurato solo con i centri ad almeno 6 celle, arrivava a \
     36,19° sulle L, 41,36° sulle L con i bracci diversi, 23,81° sulle T, 23,32° \
@@ -1438,8 +1440,8 @@ fn insensibile(aggiunte: f64) -> bool {
 /// `None` with no shadow from the Motore, which [`lunghezza_dell_ombra`]
 /// already measures as 0; when the expected length in cells is NaN or, times
 /// the lower bound of [`RAPPORTO_AMMESSO`], exceeds the window's rows and
-/// columns together, a pair [`lunghezza_dell_ombra`] already flags below that
-/// bound; or when the direction cannot be told
+/// columns together, a pair [`lunghezza_dell_ombra`] already flags out of
+/// range; or when the direction cannot be told
 /// ([`insensibile`]): the geometric shadow, in the cells it covers for half or
 /// more, gains under [`CELLE_PER_IL_VERSO`] cells of disagreement with itself
 /// turned by [`GIRO_PER_IL_VERSO_GRADI`] one way or the other.
@@ -4287,11 +4289,12 @@ mod prove {
 
     #[test]
     fn la_guardia_lascia_misurare_un_ombra_lunga_e_valida() {
-        // 10 m cast 40 m north-west across a Griglia of 41: the length is in
-        // range, so the guard must not take the pair from the second mode.
+        // 10 m cast 48 m north-west across a Griglia of 41, against 66 m
+        // expected: a Motore short of the expected length but in range, which
+        // the guard must leave to the second mode.
         let b = blocco(41, 36..39, 36..39, 10.0);
-        let s = sole(10.0_f64.atan2(40.0).to_degrees(), 135.0);
-        let attesa = ombra_attesa_m(10.0, s);
+        let s = sole(10.0_f64.atan2(48.0).to_degrees(), 135.0);
+        let attesa = 66.0;
         let isolata = ombra_isolata(&b.costruite, &b.impronta, 1.0, attesa, s);
         let lunghezza = lunghezza_dell_ombra(&b.impronta, &isolata.celle, (41, 41), 1.0, attesa, s);
         let r = rapporto(lunghezza);
