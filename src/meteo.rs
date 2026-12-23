@@ -368,7 +368,7 @@ fn numero(
             percorso: percorso.to_path_buf(),
             riga,
             campo,
-            testo: testo.trim().to_owned(),
+            testo: citato(testo),
         })
 }
 
