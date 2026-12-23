@@ -3,6 +3,11 @@
 //! Every field of `WeatherScalars` but `psi`; `patch_option` is not in the record
 //! (upstream takes it from the shadow matrices) and is compared with the 2 that
 //! upstream builds them with (`surface.py:1413`), not with the constant under test.
+//!
+//! One field departs from upstream on purpose: `direct_rad` is 0 where the sun at
+//! the centre of the Ora is at 0 degrees or below and the record has direct
+//! radiation, where upstream passes the record's through (maeurong/OMBRA#70).
+//! Those cases are expected at 0, not at upstream's value.
 
 mod comune;
 
@@ -215,12 +220,21 @@ fn gli_scalari_coincidono_con_monte() {
     let casi = casi();
     let risultati = esegui(&casi);
     let mut massimi: std::collections::BTreeMap<&str, f64> = Default::default();
+    let mut diretta_azzerata = 0;
     for (c, r) in casi.iter().zip(&risultati) {
         let dove = format!(
             "{} {}/{} ora {}",
             c.serie, c.data.giorno, c.data.mese, c.ora_epw
         );
+        // Upstream's own sun decides the case, not the code under test.
+        let sotto_l_orizzonte = numero(&c.atteso, "sun_altitude") <= 0.0
+            && numero(&c.atteso, "diretta_normale_wm2") > 0.0;
         for (nome, valore) in campi_f32(&r.scalari) {
+            if nome == "direct_rad" && sotto_l_orizzonte {
+                diretta_azzerata += 1;
+                assert_eq!(valore, 0.0, "{dove}: direct_rad non portata a zero (#70)");
+                continue;
+            }
             let s = scarto(f64::from(valore), numero(&c.atteso, nome));
             let m = massimi.entry(nome).or_insert(0.0);
             *m = m.max(s);
@@ -249,15 +263,20 @@ fn gli_scalari_coincidono_con_monte() {
         );
         assert_eq!(r.scalari.patch_option, 2);
     }
+    // Pinned: the dawn of 15 and of 16 July, both with 30 W/m2 direct normal
+    // and the sun at -2.50 and -2.68 degrees. A record that loses them must not
+    // pass for one where OMBRA agrees with upstream.
+    assert_eq!(diretta_azzerata, 2, "casi con la diretta portata a zero");
     for (nome, m) in massimi {
         eprintln!("scarto massimo {nome}: {m:e}");
     }
 }
 
 #[test]
-fn l_alba_tiene_la_radiazione_misurata() {
+fn l_alba_tiene_la_diffusa_e_azzera_la_diretta() {
     // Estate, hour 5: the sun is 2.5 degrees under the horizon at the centre of
     // the Ora, and the file has 12 W/m2 global, 30 direct normal, 10 diffuse.
+    // The diffuse and the global are the file's; the direct is not (#70).
     let casi = casi();
     let risultati = esegui(&casi);
     let i = casi
@@ -266,8 +285,8 @@ fn l_alba_tiene_la_radiazione_misurata() {
         .expect("l'ora d'alba");
     let (c, r) = (&casi[i], &risultati[i]);
     assert!(r.scalari.sun_altitude < 0.0);
-    assert!(r.scalari.global_rad > 0.0);
-    assert_eq!(f64::from(r.scalari.direct_rad), 30.0);
+    assert_eq!(f64::from(r.scalari.global_rad), 12.0);
+    assert_eq!(f64::from(r.scalari.direct_rad), 0.0);
     assert_eq!(f64::from(r.scalari.diffuse_rad), 10.0);
     assert_eq!(c.record.diretta_normale_wm2, Some(30.0));
     assert!(!r.scalari.is_daytime);
@@ -447,6 +466,30 @@ fn senza_inizio_valido_o_con_un_altro_record_non_ci_sono_scalari() {
     assert!(scalari_dell_ora(&c.record, falsa, 0, l, sole, 60.0, &da_capo).is_none());
     // The record of hour 1 is not the record of the Ora 5.
     assert!(scalari_dell_ora(&c.record, c.data, 5, l, sole, 60.0, &da_capo).is_none());
+}
+
+#[test]
+fn la_diretta_va_a_zero_col_sole_a_zero_gradi_e_non_sopra() {
+    let casi = casi();
+    let c = &casi[0];
+    let mut record = c.record.clone();
+    record.diretta_normale_wm2 = Some(30.0);
+    let da_capo = ClearnessPortato {
+        valore: 1.0,
+        da: None,
+    };
+    let diretta = |altezza_gradi: f64| {
+        let sole = ombra::sole::PosizioneSolare {
+            altezza_gradi,
+            azimut_gradi: 60.0,
+        };
+        let (s, _) =
+            scalari_dell_ora(&record, c.data, 0, &c.luogo, sole, 60.0, &da_capo).expect("scalari");
+        s.direct_rad
+    };
+    assert_eq!(diretta(0.0), 0.0, "a 0 gradi");
+    assert_eq!(diretta(-0.01), 0.0, "sotto l'orizzonte");
+    assert_eq!(diretta(0.01), 30.0, "appena sopra resta quella del file");
 }
 
 const INTESTAZIONE: &str = "LOCATION,Bastia Umbra,-,ITA,IGDG,161810,43.07,12.55,1.0,213.0\n\

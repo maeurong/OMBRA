@@ -1010,6 +1010,91 @@ fn il_file_di_perugia_si_legge_intero() {
 }
 
 #[test]
+fn i_meteo_sintetici_si_leggono() {
+    for (nome, inizio) in [("estate", data(7, 15)), ("inverno", data(1, 15))] {
+        let percorso = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("casi")
+            .join("bastia")
+            .join(format!("meteo-48-ore-{nome}.epw"));
+        let f = Epw::leggi(&percorso).unwrap();
+        assert_eq!(f.ore_totali(), 48, "{nome}");
+        assert_eq!(
+            (f.fuso_ore, f.stazione.as_str()),
+            (1.0, "Perugia"),
+            "{nome}"
+        );
+        let ore = f.ore_dal(inizio, 48).unwrap();
+        assert_eq!(ore.len(), 48, "{nome}");
+        for (k, v) in ore.iter().enumerate() {
+            assert_eq!(v.ora as usize, k % 24 + 1, "{nome}, record {k}");
+            assert!(
+                [
+                    v.temperatura_c,
+                    v.umidita_relativa,
+                    v.globale_orizzontale_wm2,
+                    v.diretta_normale_wm2,
+                    v.diffusa_orizzontale_wm2,
+                    v.vento_ms,
+                    v.direzione_vento_gradi,
+                    v.pressione_hpa,
+                ]
+                .iter()
+                .all(Option::is_some),
+                "{nome}, record {k}: un valore manca"
+            );
+        }
+
+        // The structure the Corsa tests rely on, as the comment of the part
+        // `meteo-48-ore` of genera.py states it.
+        let radiazione = |v: &ombra::meteo::ValoriOrari| {
+            [
+                v.globale_orizzontale_wm2.unwrap(),
+                v.diretta_normale_wm2.unwrap(),
+                v.diffusa_orizzontale_wm2.unwrap(),
+            ]
+        };
+        // Full night: summer from hour 21 of the 15th to hour 4 of the 16th,
+        // winter every hour outside the daylight hours 9-17.
+        for (k, v) in ore.iter().enumerate() {
+            let di_notte = if nome == "estate" {
+                (20..=27).contains(&k)
+            } else {
+                !(9..=17).contains(&(k % 24 + 1))
+            };
+            if di_notte {
+                assert_eq!(
+                    radiazione(v),
+                    [0.0; 3],
+                    "{nome}, record {k}: notte non a zero"
+                );
+            }
+        }
+        if nome == "estate" {
+            // The covered evening, hours 16-20 of the 15th, against the same
+            // hours of the clear 16th; the diffuse part dominates.
+            for k in 15..=19 {
+                let [globale, diretta, diffusa] = radiazione(ore[k]);
+                let [sereno, _, _] = radiazione(ore[k + 24]);
+                assert!(
+                    globale < sereno,
+                    "sera coperta, record {k}: {globale} contro {sereno}"
+                );
+                assert!(
+                    diffusa > diretta && 2.0 * diffusa >= globale,
+                    "sera coperta, record {k}"
+                );
+            }
+            // Hour 5, the dawn: global above zero. That the sun is below the
+            // horizon at its centre is what genera.py checks against the wheel.
+            assert!(
+                radiazione(ore[4])[0] > 0.0,
+                "l'alba (ora 5) ha globale zero"
+            );
+        }
+    }
+}
+
+#[test]
 fn la_pressione_si_legge_dall_epw() {
     // The file writes Pa, the Motore wants hPa: upstream divides by 100
     // (solweig@41840b7 pysrc/solweig/models/weather.py:491-493). 999999 is the
@@ -1020,6 +1105,37 @@ fn la_pressione_si_legge_dall_epw() {
         Some(98792.0 / 100.0)
     );
     let senza = epw(vec![riga_piena(7, 15, 1)]).replace(",98792,", ",999999,");
+    let f = leggi(&senza).unwrap();
+    assert_eq!(f.ore_dal(data(7, 15), 1).unwrap()[0].pressione_hpa, None);
+}
+
+#[test]
+fn una_radiazione_sopra_il_segnaposto_e_assente_come_la_legge_monte() {
+    // Upstream reads ghi, dni and dhi as missing at or above 9999 W/m2
+    // (solweig@41840b7 pysrc/solweig/io_epw.py:349-353 and :393), and 9998 is a
+    // value.
+    let f = leggi(&epw(vec![riga(
+        7, 15, 1, "20", "50", "99999", "10000", "9999.5", "90", "2",
+    )]))
+    .unwrap();
+    let ora = f.ore_dal(data(7, 15), 1).unwrap()[0];
+    assert_eq!(ora.globale_orizzontale_wm2, None);
+    assert_eq!(ora.diretta_normale_wm2, None);
+    assert_eq!(ora.diffusa_orizzontale_wm2, None);
+    let f = leggi(&epw(vec![riga(
+        7, 15, 1, "20", "50", "9998", "9998", "9998", "90", "2",
+    )]))
+    .unwrap();
+    let ora = f.ore_dal(data(7, 15), 1).unwrap()[0];
+    assert_eq!(ora.globale_orizzontale_wm2, Some(9998.0));
+}
+
+#[test]
+fn una_pressione_sopra_il_segnaposto_e_assente_come_la_legge_monte() {
+    // Upstream reads the pressure as missing at or above 999999 Pa, not only at
+    // it (solweig@41840b7 pysrc/solweig/io_epw.py:393): a file that writes
+    // 1000000 for "not measured" is read the same way.
+    let senza = epw(vec![riga_piena(7, 15, 1)]).replace(",98792,", ",1000000,");
     let f = leggi(&senza).unwrap();
     assert_eq!(f.ore_dal(data(7, 15), 1).unwrap()[0].pressione_hpa, None);
 }

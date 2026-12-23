@@ -397,7 +397,10 @@ fn agganciato(x: f64) -> f64 {
 
 /// The rows and columns a rectangle covers, or `None` when the rectangle has no
 /// area to cover with.
-fn celle_coperte(griglia: &Griglia, r: &Rettangolo) -> Option<(Range<usize>, Range<usize>)> {
+pub(crate) fn celle_coperte(
+    griglia: &Griglia,
+    r: &Rettangolo,
+) -> Option<(Range<usize>, Range<usize>)> {
     // `partial_cmp` and not `<`: a side that is not a number is not a side, and
     // it has to fall on this branch rather than on an empty coverage nobody counts.
     let senza_area = |min: f64, max: f64| min.partial_cmp(&max) != Some(std::cmp::Ordering::Less);

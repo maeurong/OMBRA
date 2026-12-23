@@ -14,11 +14,13 @@
 //! A verb that changed spelling with the environment would break a shell script
 //! on somebody else's machine.
 
+use ombra::comfort::categoria_di_stress;
 use ombra::corsa;
 use ombra::da_inx::progetto_da_inx;
+use ombra::dominio::Data;
 use ombra::inx::read_inx;
 use ombra::lingua::{Lingua, Messaggi, COSTRUISCI, ESEGUI, INTERROGA};
-use ombra::progetto;
+use ombra::{ore, progetto};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -257,17 +259,40 @@ fn riassunto(tabella: &toml::Table, m: &Messaggi) -> String {
                 || c.get("bandiera").and_then(|v| v.as_bool()) == Some(true)
         })
         .count()
-        + tabella
-            .get("verifica_ombra")
-            .and_then(|v| v.get("bandiera"))
-            .and_then(|v| v.as_bool())
-            .map(usize::from)
-            .unwrap_or(0);
+        + [
+            "verifica_ombra",
+            "verifica_lunghezza_ombra",
+            "verifica_due_ombre",
+            "verifica_notte_buia",
+            "verifica_cielo_aperto",
+        ]
+        .iter()
+        .filter(|sezione| {
+            tabella
+                .get(**sezione)
+                .and_then(|v| v.get("bandiera"))
+                .and_then(|v| v.as_bool())
+                == Some(true)
+        })
+        .count();
     righe.push(if con_bandiera == 0 {
         m.nessuna_bandiera.to_owned()
     } else {
         (m.verifiche_con_bandiera)(con_bandiera)
     });
+
+    // What the views need to write an Ora as a day and an interval: the start
+    // of the Periodo, and the list of Ore the extremes of a field point into.
+    let inizio: Option<Data> = tabella
+        .get("periodo")
+        .and_then(|p| p.get("inizio"))
+        .and_then(|v| v.clone().try_into().ok());
+    let intervalli: Vec<&str> = tabella
+        .get("ore")
+        .and_then(|o| o.get("intervalli"))
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+        .unwrap_or_default();
 
     let serie = tabella
         .get("serie")
@@ -297,6 +322,7 @@ fn riassunto(tabella: &toml::Table, m: &Messaggi) -> String {
                 ore.len(),
                 cielo * 100.0,
             ));
+            righe.extend(tabella_della_serie(tabella, una, inizio, m));
         }
     }
 
@@ -306,17 +332,144 @@ fn riassunto(tabella: &toml::Table, m: &Messaggi) -> String {
             let nome = campo.get("campo").and_then(|v| v.as_str()).unwrap_or("—");
             let unita = campo.get("unita").and_then(|v| v.as_str()).unwrap_or("");
             let numero = |chiave: &str| campo.get(chiave).and_then(|v| v.as_float());
-            righe.push(
-                match (numero("minimo"), numero("massimo"), numero("media")) {
-                    (Some(minimo), Some(massimo), Some(media)) => {
-                        format!("  {nome}: {minimo} … {massimo}, {media} {unita}")
-                    }
-                    // No minimum was invented for a field with nothing in it, and
-                    // none is invented here either.
-                    _ => format!("  {nome}: {}", m.campo_senza_dato),
-                },
-            );
+            let riga = match (numero("minimo"), numero("massimo"), numero("media")) {
+                // A field computed Ora by Ora says where and when its
+                // extremes fell, and that is a table of its own.
+                (Some(_), Some(_), Some(media)) if campo.get("ora_del_minimo").is_some() => {
+                    righe.extend(tabella_del_campo(
+                        campo,
+                        nome,
+                        unita,
+                        &intervalli,
+                        inizio,
+                        m,
+                    ));
+                    format!("    {:<8}  {media:>10}", m.righe_degli_estremi[2])
+                }
+                (Some(minimo), Some(massimo), Some(media)) => {
+                    format!("  {nome}: {minimo} … {massimo}, {media} {unita}")
+                }
+                // No minimum was invented for a field with nothing in it, and
+                // none is invented here either.
+                _ => format!("  {nome}: {}", m.campo_senza_dato),
+            };
+            righe.push(riga);
         }
     }
     righe.join("\n")
+}
+
+/// The day and the interval of an Ora, or two dashes when the Giornale does not
+/// say when its Periodo starts.
+fn vista_dell_ora(inizio: Option<Data>, ora: usize, m: &Messaggi) -> (String, String) {
+    inizio
+        .zip(u32::try_from(ora).ok())
+        .and_then(|(inizio, ora)| ore::vista(inizio, ora, m))
+        .unwrap_or_else(|| ("—".to_owned(), "—".to_owned()))
+}
+
+/// A Punto's Tmrt and UTCI Ora by Ora, with the Categoria di stress beside the
+/// UTCI: the tabular view of the series the Giornale keeps as arrays. Nothing
+/// when the series has no Tmrt, as a Giornale written before the chain has not.
+fn tabella_della_serie(
+    giornale: &toml::Table,
+    serie: &toml::Value,
+    inizio: Option<Data>,
+    m: &Messaggi,
+) -> Vec<String> {
+    let numeri = |chiave: &str| -> Vec<f64> {
+        serie
+            .get(chiave)
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().map(|v| v.as_float().unwrap_or(f64::NAN)).collect())
+            .unwrap_or_default()
+    };
+    let (tmrt, utci) = (numeri("temperatura_media_radiante"), numeri("utci"));
+    if tmrt.is_empty() {
+        return Vec::new();
+    }
+    let testo = |sezione: &str, chiave: &str| giornale.get(sezione).and_then(|s| s.get(chiave));
+    let etichetta = serie
+        .get("etichetta")
+        .and_then(|v| v.as_str())
+        .unwrap_or("—");
+    let periodo = testo("periodo", "nome")
+        .and_then(|v| v.as_str())
+        .unwrap_or("—");
+    let fuso = testo("sole", "fuso_ore")
+        .and_then(|v| v.as_float())
+        .and_then(ore::fuso_utc)
+        .unwrap_or_else(|| "—".to_owned());
+    let anno = inizio.map_or_else(|| "—".to_owned(), |d| d.anno.to_string());
+    // A UTCI with no wind is NaN: it gets a dash and no Categoria, because the
+    // Categoria of a NaN would be the coldest one, which is a lie.
+    let gradi = |valore: Option<&f64>| match valore {
+        Some(v) if !v.is_nan() => format!("{v:.1}"),
+        _ => "—".to_owned(),
+    };
+    let [giorno, ora, colonna_tmrt, colonna_utci, categoria] = m.colonne_della_serie;
+    let mut righe = vec![
+        (m.serie_del_punto)(etichetta, periodo, &anno, &fuso),
+        format!("    {giorno:<8}  {ora:<6}  {colonna_tmrt:>7}  {colonna_utci:>7}  {categoria}"),
+    ];
+    for (indice, valore) in tmrt.iter().enumerate() {
+        let (giorno, ora) = vista_dell_ora(inizio, indice, m);
+        let categoria = utci.get(indice).filter(|u| !u.is_nan()).map_or("—", |&u| {
+            m.categorie_di_stress[categoria_di_stress(u) as usize]
+        });
+        righe.push(format!(
+            "    {giorno:<8}  {ora:<6}  {:>7}  {:>7}  {categoria}",
+            gradi(Some(valore)),
+            gradi(utci.get(indice)),
+        ));
+    }
+    righe
+}
+
+/// The minimum and the maximum of a field with the Ora and the cell they fell
+/// in, `(riga, colonna)` with row zero northernmost as the Giornale writes it.
+/// The row of the mean is the caller's, so the table ends where the field does.
+fn tabella_del_campo(
+    campo: &toml::Value,
+    nome: &str,
+    unita: &str,
+    intervalli: &[&str],
+    inizio: Option<Data>,
+    m: &Messaggi,
+) -> Vec<String> {
+    let [valore, giorno, ora, riga, colonna] = m.colonne_degli_estremi;
+    let mut righe = vec![
+        format!("  {nome} ({unita}):"),
+        format!(
+            "    {:<8}  {valore:>10}  {giorno:<8}  {ora:<6}  {riga:>16}  {colonna:>7}",
+            ""
+        ),
+    ];
+    for (estremo, etichetta) in ["minimo", "massimo"].into_iter().zip(m.righe_degli_estremi) {
+        let numero = campo
+            .get(estremo)
+            .and_then(|v| v.as_float())
+            .map_or_else(|| "—".to_owned(), |v| v.to_string());
+        let (giorno, ora) = campo
+            .get(format!("ora_del_{estremo}"))
+            .and_then(|v| v.as_str())
+            .and_then(|iso| intervalli.iter().position(|i| *i == iso))
+            .map_or_else(
+                || ("—".to_owned(), "—".to_owned()),
+                |indice| vista_dell_ora(inizio, indice, m),
+            );
+        let cella: Vec<String> = campo
+            .get(format!("cella_del_{estremo}"))
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().map(|v| v.to_string()).collect())
+            .unwrap_or_default();
+        let (riga, colonna) = match cella.as_slice() {
+            [riga, colonna] => (riga.as_str(), colonna.as_str()),
+            _ => ("—", "—"),
+        };
+        righe.push(format!(
+            "    {etichetta:<8}  {numero:>10}  {giorno:<8}  {ora:<6}  {riga:>16}  {colonna:>7}"
+        ));
+    }
+    righe
 }

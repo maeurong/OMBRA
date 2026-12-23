@@ -100,6 +100,17 @@ const ACQUA: ClasseDiMonte = ClasseDiMonte {
     riga: "pysrc/solweig/models/surface.py:1966",
 };
 
+/// Every upstream class a cell can be given, by code: the table the count's
+/// keys are looked up in.
+pub const CLASSI_DI_MONTE: [ClasseDiMonte; 6] = [
+    CIOTTOLATO,
+    ASFALTO,
+    SOTTO_EDIFICIO,
+    ERBA,
+    TERRENO_NUDO,
+    ACQUA,
+];
+
 /// What a cell holds when no class of the table matches it: the grids upstream
 /// fills before it looks at any class (surface.py:1970-1974). The code 255 is
 /// ours, not upstream's, and is never counted: the count calls these cells
@@ -143,24 +154,29 @@ pub struct ConteggioDelSuolo {
     pub per_classe: BTreeMap<String, usize>,
 }
 
-/// The five property rasters of a Scenario, and the cell count per upstream
-/// class. A cell under an Edificio (`costruite > 0`) is class 2 whatever its
-/// own class; the others go through [`classe_di_monte`].
+/// The upstream class of every cell. A cell under an Edificio (`costruite > 0`)
+/// is class 2 whatever its own class; the others go through [`classe_di_monte`].
 ///
 /// `classi` and `costruite` come from the same Derivazione and have one shape.
 /// The result takes the shape of `classi`: cells that `costruite` lacks are
 /// unbuilt, and cells of `costruite` beyond `classi` are ignored.
-pub fn proprieta_del_suolo(
-    classi: &Array2<u8>,
-    costruite: &Raster,
-) -> (ProprietaDelSuolo, ConteggioDelSuolo) {
-    let per_cella = Array2::from_shape_fn(classi.dim(), |ix| {
+pub fn classi_di_monte(classi: &Array2<u8>, costruite: &Raster) -> Array2<ClasseDiMonte> {
+    Array2::from_shape_fn(classi.dim(), |ix| {
         if costruite.get(ix).is_some_and(|&h| h > 0.0) {
             SOTTO_EDIFICIO
         } else {
             classe_di_monte(classi[ix])
         }
-    });
+    })
+}
+
+/// The five property rasters of a Scenario, and the cell count per upstream
+/// class, from [`classi_di_monte`].
+pub fn proprieta_del_suolo(
+    classi: &Array2<u8>,
+    costruite: &Raster,
+) -> (ProprietaDelSuolo, ConteggioDelSuolo) {
+    let per_cella = classi_di_monte(classi, costruite);
     let mut per_classe = BTreeMap::new();
     for c in &per_cella {
         let chiave = if c.codice == SENZA_CLASSE.codice {
