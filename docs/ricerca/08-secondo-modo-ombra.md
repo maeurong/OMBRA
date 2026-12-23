@@ -1,8 +1,9 @@
 # 08 — Il secondo modo di `[verifica_ombra]`: che cosa vede e quanto costa
 
-Ticket: «Il controllo del Motore: quale errore d'azimut la verifica può vedere», da aprire sulla
-mappa #29. La domanda nasce da maeurong/OMBRA#71, «La verifica dell'ombra sulle Corse estive: cosa
-conta come ombra», che ha lasciato il secondo modo nel Giornale come numero, senza bandiera.
+Ticket: maeurong/OMBRA#75, «Il controllo del Motore: quale errore d'azimut la verifica può
+vedere», sulla mappa #29. La domanda nasce da maeurong/OMBRA#71, «La verifica dell'ombra sulle
+Corse estive: cosa conta come ombra», che ha lasciato il secondo modo nel Giornale come numero,
+senza bandiera.
 Ricerche d'ingresso: nessuna di quelle in `index.md` tratta l'ombra del Motore.
 
 **Fonti.** Codice di OMBRA al commit `b4aca6c61fdba04b39c476dc1f0542553592c00b` (ramo della PR #69),
