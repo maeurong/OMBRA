@@ -1079,9 +1079,10 @@ const NOTA_DEL_VERSO: &str =
     geometrica prende la lunghezza che si sovrappone meglio fra 0,65 e 1,15 volte \
     quella attesa, le lunghezze che [verifica_lunghezza_ombra] lascia passare: \
     un'ombra del Motore più corta o più lunga di una cella sposta la lunghezza, \
-    non il giro. Il giro si cerca fino a 45° da una parte e dall'altra, ogni 3° e \
-    poi ogni 0,5° attorno al migliore, quindi la risoluzione è 0,5°; se il giro \
-    migliore non copre nessuna cella del Motore lo scarto è 180°. \
+    non il giro. Il giro si cerca fino a 45° da una parte e dall'altra ogni 3°, \
+    poi ogni 0,5° fino a 3° attorno al migliore: la risoluzione è 0,5° e un giro \
+    trovato vale al più 48°; se il giro migliore non copre nessuna cella del \
+    Motore lo scarto è 180°. \
     scarto_geometrico_medio_gradi dà la media degli scarti, coppie_geometriche il \
     numero delle coppie misurate, a parte dagli altri contatori. Il secondo modo \
     misura solo le coppie che [verifica_lunghezza_ombra] misura, e fra queste solo \
@@ -1102,8 +1103,8 @@ const NOTA_DEL_VERSO: &str =
     10 celle e spessi 2 e l'azimut a 121,3°, e per i rettangoli, su uno di 5 per \
     100 celle con l'azimut a 31,3°, tutti e due alti 20 m a passo 1 m con il sole \
     a 65° e un'ombra di 9,33 celle; 3° per i due blocchi staccati. È una misura, \
-    non un limite garantito. Il criterio non toglie quei casi: girarne di 12° \
-    l'ombra costa da 26 a 175 celle. Sullo stesso banco l'angolo fra i centri \
+    non un limite garantito. Il criterio non toglie i casi da 8,5° e 9°: girarne \
+    di 12° l'ombra costa da 26,5 a 175 celle. Sullo stesso banco l'angolo fra i centri \
     delle due ombre, misurato solo con i centri ad almeno 6 celle, arrivava a \
     36,19° sulle L, 41,36° sulle L con i bracci diversi, 23,81° sulle T, 23,32° \
     sulle U, 18,6° sulle Z, 7,87° su corti e rettangoli e 2,34° sui due blocchi \
@@ -1139,7 +1140,8 @@ const NOTA_DEL_VERSO: &str =
     scarto 180°, perché un sole che porta l'ombra altrove non deve passare \
     inosservato. La bandiera si alza alla prima coppia oltre la soglia del primo \
     modo: edificio e ora dicono quale, contando gli Edifici da zero. Si alza anche \
-    quando il Motore illumina il dominio di notte, e quando il primo modo non \
+    quando di notte il Motore illumina almeno una cella della Griglia, e quando \
+    il primo modo non \
     misura nessuna coppia, perché una verifica non eseguita non è una verifica \
     passata: senza Edifici o senza Ore con il sole a 10° o più la causa sta nel \
     Progetto stesso, con tutte le coppie escluse la dicono i sei contatori a \
@@ -1452,6 +1454,11 @@ fn verso_geometrico(
     let (righe, colonne) = &isolata.finestra;
     let forma = (righe.len(), colonne.len());
     let lunghezza = attesa_m / passo_m;
+    // A Motore shadow in the window is shorter than its rows and columns
+    // together: past that the length check already flags the pair.
+    if lunghezza.is_nan() || RAPPORTO_AMMESSO.0 * lunghezza > (forma.0 + forma.1) as f64 {
+        return None;
+    }
     let nella_finestra = |punto| {
         let (riga, colonna) = cella_del_punto(punto, ny)?;
         (righe.contains(&riga) && colonne.contains(&colonna))
@@ -4204,14 +4211,6 @@ mod prove {
             ),
             (
                 101,
-                &[(0..32, 0..3), (29..32, 3..32)][..],
-                10.0,
-                2.0,
-                45.0,
-                186.3,
-            ),
-            (
-                101,
                 &[(0..44, 0..4), (40..44, 4..44)][..],
                 3.0,
                 1.0,
@@ -4241,10 +4240,34 @@ mod prove {
             let isolata = ombra_isolata(&t.costruite, &t.impronta, passo, attesa, s);
             let scarto = verso_geometrico(&t.impronta, &isolata, lato, attesa, passo, s);
             assert!(
-                scarto.is_none_or(|d| d.abs() <= RUMORE_DICHIARATO_GRADI),
+                scarto.is_some_and(|d| d.abs() <= RUMORE_DICHIARATO_GRADI),
                 "{rettangoli:?}: {scarto:?}"
             );
         }
+        // One of the four L goes unmeasured: its geometric shadow turned 12°
+        // moves under CELLE_PER_IL_VERSO cells.
+        let t = sagoma(101, &[(0..32, 0..3), (29..32, 3..32)], 10.0);
+        let s = sole(45.0, 186.3);
+        let attesa = ombra_attesa_m(10.0, s);
+        let isolata = ombra_isolata(&t.costruite, &t.impronta, 2.0, attesa, s);
+        assert_eq!(
+            verso_geometrico(&t.impronta, &isolata, 101, attesa, 2.0, s),
+            None
+        );
+    }
+
+    #[test]
+    fn un_oggetto_altissimo_non_blocca_il_verso_geometrico() {
+        // A raster 10 m high under an object of 1e30 m: the length check
+        // flags the pair, and the direction must not walk 1e30 cells.
+        let b = blocco(41, 19..22, 19..22, 10.0);
+        let s = sole(45.0, 180.0);
+        let isolata = ombra_isolata(&b.costruite, &b.impronta, 1.0, 1e30, s);
+        assert!(!isolata.celle.is_empty());
+        assert_eq!(
+            verso_geometrico(&b.impronta, &isolata, 41, 1e30, 1.0, s),
+            None
+        );
     }
 
     #[test]
@@ -4264,6 +4287,15 @@ mod prove {
         v.osserva(0, 0, Verso::Scarto(1.0));
         let r = v.verifica(&["ora 0".to_owned()], 0, true);
         assert_eq!((r.coppie_geometriche, r.bandiera), (0, false));
+    }
+
+    #[test]
+    fn il_secondo_modo_non_alza_la_bandiera_nemmeno_a_180_gradi() {
+        let mut v = VersiDelleOmbre::default();
+        v.osserva(0, 0, Verso::Scarto(1.0));
+        v.osserva_geometrico(180.0);
+        let r = v.verifica(&["ora 0".to_owned()], 0, true);
+        assert_eq!((r.coppie_geometriche, r.bandiera), (1, false));
     }
 
     #[test]
