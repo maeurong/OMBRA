@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 /// outcome that depends on the platform is a defect to be fixed.
 const TOLLERANZA_RELATIVA: f64 = 1e-6;
 
-/// Below this elevation the shadow of a building leaves the domain, and the
+/// Below this elevation the shadow of a building leaves the Griglia, and the
 /// centroid of what is left says more about where the edge is than about where
 /// the sun is. The check skips those hours instead of reporting a number it
 /// cannot mean.
@@ -1092,7 +1092,11 @@ const NOTA_DEL_VERSO: &str =
     misura con ombre sotto le 10 celle e si misura con ogni azimut da 12 celle in \
     su; uno di 10 celle non si misura sotto 6,5 celle e si misura con ogni azimut \
     da 9,5; uno di 30 celle si misura con qualche azimut da 4 celle e con ogni \
-    azimut da 6,75. Senza nessun errore lo scarto arriva al più a 9°, su un banco \
+    azimut da 6,75. Non si misura nemmeno una coppia con l'ombra attesa così \
+    lunga che 0,65 volte la sua lunghezza, in celle, supera la somma delle righe \
+    e delle colonne della finestra: [verifica_lunghezza_ombra] la segnala già, \
+    con un rapporto sotto 0,65. \
+    Senza nessun errore lo scarto arriva al più a 9°, su un banco \
     di 430 impronte: rettangoli fino a 100 per 100 celle, L, U, T, Z e corti con \
     il lato da 6 a 100 celle e i bracci spessi da 2 a 16, L con i bracci diversi e \
     due blocchi staccati, alte 3, 6, 10, 20 e 40 m, a passo 1 e 2 m, con il sole \
@@ -1103,8 +1107,9 @@ const NOTA_DEL_VERSO: &str =
     10 celle e spessi 2 e l'azimut a 121,3°, e per i rettangoli, su uno di 5 per \
     100 celle con l'azimut a 31,3°, tutti e due alti 20 m a passo 1 m con il sole \
     a 65° e un'ombra di 9,33 celle; 3° per i due blocchi staccati. È una misura, \
-    non un limite garantito. Il criterio non toglie i casi da 8,5° e 9°: girarne \
-    di 12° l'ombra costa da 26,5 a 175 celle. Sullo stesso banco l'angolo fra i centri \
+    non un limite garantito. Il criterio non toglie i casi da 8,5° e 9°, ma il \
+    margine è stretto: in uno di essi girare l'ombra di 12° costa 20,04 celle. \
+    Sullo stesso banco l'angolo fra i centri \
     delle due ombre, misurato solo con i centri ad almeno 6 celle, arrivava a \
     36,19° sulle L, 41,36° sulle L con i bracci diversi, 23,81° sulle T, 23,32° \
     sulle U, 18,6° sulle Z, 7,87° su corti e rettangoli e 2,34° sui due blocchi \
@@ -1431,7 +1436,10 @@ fn insensibile(aggiunte: f64) -> bool {
 /// best turn covers no cell of the Motore.
 ///
 /// `None` with no shadow from the Motore, which [`lunghezza_dell_ombra`]
-/// already measures as 0, or when the direction cannot be told
+/// already measures as 0; when the expected length in cells is NaN or, times
+/// the lower bound of [`RAPPORTO_AMMESSO`], exceeds the window's rows and
+/// columns together, a pair [`lunghezza_dell_ombra`] already flags below that
+/// bound; or when the direction cannot be told
 /// ([`insensibile`]): the geometric shadow, in the cells it covers for half or
 /// more, gains under [`CELLE_PER_IL_VERSO`] cells of disagreement with itself
 /// turned by [`GIRO_PER_IL_VERSO_GRADI`] one way or the other.
@@ -1776,7 +1784,8 @@ impl VersiDelleOmbre {
                 .prima_fuori
                 .and_then(|(_, ora)| intervalli.get(ora).cloned()),
             // A check that never ran must not look like a check that passed,
-            // and a Motore lighting the domain at midnight raises it too.
+            // and a Motore lighting any cell of the Griglia at night raises it
+            // too.
             bandiera: self.prima_fuori.is_some()
                 || self.dall_attesa.coppie == 0
                 || !notte_tutta_in_ombra,
@@ -4250,6 +4259,7 @@ mod prove {
         let s = sole(45.0, 186.3);
         let attesa = ombra_attesa_m(10.0, s);
         let isolata = ombra_isolata(&t.costruite, &t.impronta, 2.0, attesa, s);
+        assert!(!isolata.celle.is_empty());
         assert_eq!(
             verso_geometrico(&t.impronta, &isolata, 101, attesa, 2.0, s),
             None
@@ -4267,6 +4277,31 @@ mod prove {
         assert_eq!(
             verso_geometrico(&b.impronta, &isolata, 41, 1e30, 1.0, s),
             None
+        );
+        // A NaN length would walk forever too: f64::min drops the NaN.
+        assert_eq!(
+            verso_geometrico(&b.impronta, &isolata, 41, f64::NAN, 1.0, s),
+            None
+        );
+    }
+
+    #[test]
+    fn la_guardia_lascia_misurare_un_ombra_lunga_e_valida() {
+        // 10 m cast 40 m north-west across a Griglia of 41: the length is in
+        // range, so the guard must not take the pair from the second mode.
+        let b = blocco(41, 36..39, 36..39, 10.0);
+        let s = sole(10.0_f64.atan2(40.0).to_degrees(), 135.0);
+        let attesa = ombra_attesa_m(10.0, s);
+        let isolata = ombra_isolata(&b.costruite, &b.impronta, 1.0, attesa, s);
+        let lunghezza = lunghezza_dell_ombra(&b.impronta, &isolata.celle, (41, 41), 1.0, attesa, s);
+        let r = rapporto(lunghezza);
+        assert!(
+            (RAPPORTO_AMMESSO.0..=RAPPORTO_AMMESSO.1).contains(&r),
+            "{r}"
+        );
+        assert_eq!(
+            verso_geometrico(&b.impronta, &isolata, 41, attesa, 1.0, s),
+            Some(0.0)
         );
     }
 
