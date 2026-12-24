@@ -272,6 +272,31 @@ fn un_campo_presente_che_non_e_un_numero_ferma_la_lettura() {
 }
 
 #[test]
+fn il_campo_che_non_e_un_numero_arriva_nel_messaggio_citato() {
+    // Same terminal, same Giornale and same untrusted file as the minute
+    // field: the message quotes this field the way it quotes that one.
+    let con_temperatura = |temperatura: &str| {
+        let dati = riga(1, 1, 1, temperatura, "97", "0", "0", "0", "45", "4.0");
+        leggi(&epw(vec![dati])).unwrap_err().to_string()
+    };
+    let errore = con_temperatura("7\u{1b}[2K\u{7}");
+    assert!(!errore.chars().any(char::is_control), "{errore:?}");
+    assert!(errore.contains("«7\u{fffd}[2K\u{fffd}»"), "{errore}");
+
+    let errore = con_temperatura(&format!("x{}", "9".repeat(1_000_000)));
+    let caratteri = errore.chars().count();
+    assert!(caratteri < 400, "{caratteri} caratteri");
+    assert!(errore.contains('…'), "il taglio va dichiarato: {errore}");
+
+    // The LOCATION line is read by the same function today; this keeps it
+    // quoted if its fields ever get a parser of their own.
+    let testo = epw(vec![riga_piena(1, 1, 1)]).replace(",1.0,213.0", ",C\u{1b}T,213.0");
+    let errore = leggi(&testo).unwrap_err().to_string();
+    assert!(!errore.chars().any(char::is_control), "{errore:?}");
+    assert!(errore.contains("«C\u{fffd}T»"), "{errore}");
+}
+
+#[test]
 fn un_file_di_sola_intestazione_non_ha_ore() {
     let errore = leggi(&format!("{}\n", intestazione()))
         .unwrap_err()
