@@ -18,11 +18,11 @@
 //! names are kept on purpose, so each line can be found upstream.
 //!
 //! The shadow check of the Giornale compares the shadow the Motore casts with
-//! the angles the Motore was given: it verifies the orientation, the direction
-//! of the rows and the azimuth convention, and says nothing about whether the
-//! sun itself is right. An error shared by the wheel and this port escapes both
-//! that check and the record; only the NREL reference case in `tests/sole.rs`
-//! catches it, and only above about 0.005 degrees.
+//! the angles the Motore was given: it verifies the direction of the rows and
+//! the azimuth convention, and says nothing about whether the sun itself is
+//! right. An error shared by the wheel and this port escapes both that check and
+//! the record; only the NREL reference case in `tests/sole.rs` catches it, and
+//! only above about 0.005 degrees.
 //!
 //! Azimuth is degrees clockwise, and [`posizione`] counts it from true north. A
 //! Corsa subtracts the rotation of the Griglia from it, and from there on the

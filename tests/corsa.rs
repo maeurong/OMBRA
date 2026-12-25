@@ -1099,6 +1099,19 @@ fn il_giornale_dichiara_l_istante_del_sole_e_il_minuto_del_file_meteo() {
 }
 
 #[test]
+fn il_giornale_dichiara_la_rotazione_tolta_all_azimut() {
+    // No check sees a wrong rotation, so the reader has to find the one applied.
+    let sole = &giornale_di_bastia()["sole"];
+    assert_eq!(numero(&sole["rotazione_applicata_gradi"]), 21.0);
+    let nota = sole["nota"].as_str().unwrap();
+    // From where the degrees are counted, which way, and what they turn. In one
+    // piece, because the note says the first two of the azimuth of the SPA too.
+    let atteso = "rotazione_applicata_gradi dice a quanti gradi dal nord vero, in senso orario, \
+                  punta l'asse y della Griglia";
+    assert!(nota.contains(atteso), "manca «{atteso}»: {nota}");
+}
+
+#[test]
 fn un_file_meteo_non_orario_ferma_la_corsa_prima_del_calcolo() {
     // A file that will not read leaves the Corsa without a time zone and it
     // runs on a guess it declares. A file that reads and is not hourly is
@@ -2917,6 +2930,21 @@ fn la_sezione_persona() {
         .as_str()
         .unwrap()
         .contains("umep-solweig@ff5bc5c"));
+    // Which way the person looks is said of a seated one only.
+    let nota = seduta["persona"]["nota"].as_str().unwrap();
+    for atteso in [
+        "assi della Griglia",
+        "sito vuoto",
+        "meteo di Perugia",
+        "2,3 °C d'estate",
+        "1,8 d'inverno",
+        "0,6",
+        "Griglia ruotata di 21°",
+        "dal 15 luglio e dal 15 gennaio",
+    ] {
+        assert!(nota.contains(atteso), "manca «{atteso}»: {nota}");
+    }
+    assert!(in_piedi["persona"].get("nota").is_none());
 }
 
 #[test]

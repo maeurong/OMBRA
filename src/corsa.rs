@@ -399,6 +399,9 @@ struct SoleCitato<'a> {
     fuso_da: &'static str,
     /// Height of the sun's observer above sea level: the station's.
     quota_m: f64,
+    /// What the Corsa takes from the azimuth: the rotation of the Griglia. No
+    /// check sees a wrong one, so the reader has it here.
+    rotazione_applicata_gradi: f64,
     /// Which instant of an Ora the sun is computed at. One value today, and
     /// written all the same: a Giornale of version 0.1.0 has the sun half an
     /// hour earlier, and nothing else in the file would tell a reader why two
@@ -547,6 +550,9 @@ struct ConRiga<T> {
 
 #[derive(Serialize)]
 struct PersonaCitata {
+    /// Which way the person looks, said of a seated one only (maeurong/OMBRA#81).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nota: Option<&'static str>,
     postura: ConRiga<Postura>,
     altezza_del_baricentro_m: ConRiga<f64>,
     abs_k: ConRiga<f64>,
@@ -691,6 +697,11 @@ const RIGA_DEL_RIPIEGO: &str = "solweig@41840b7 pysrc/solweig/timeseries.py:138"
 const NOTA_SULL_ACQUA: &str = "l'acqua resta alla classe 7 di monte senza una temperatura \
     sua: il passo la cerca alla classe 3. Una divergenza nota e dichiarata, non corretta: \
     https://github.com/umep-dev/umep-solweig/issues/4";
+const NOTA_DELLA_PERSONA_SEDUTA: &str = "la persona seduta guarda lungo gli assi della Griglia: \
+    il Motore dà al suo corpo quattro facce, allineate a quegli assi. Su un sito vuoto, con il \
+    meteo di Perugia, la direzione in cui la persona guarda sposta la Tmrt fino a 2,3 °C \
+    d'estate e 1,8 d'inverno, e la UTCI fino a 0,6: scarti misurati a partire dagli assi di una \
+    Griglia ruotata di 21°, nelle 48 Ore dal 15 luglio e dal 15 gennaio";
 const NOTA_SOTTO_EDIFICIO: &str = "sotto gli Edifici il suolo prende la classe 2 di monte, \
     i tetti, qualunque sia la classe della cella (src/suolo.rs:163-171). Misura a mano del \
     2026-12-20 su Bastia d'estate, Corse registrate contro monte: dando invece a quelle celle \
@@ -771,6 +782,10 @@ fn muri_citati(soglia_m: f64, conteggio: &ConteggioDeiMuri) -> MuriCitati {
 fn persona_citata(postura: Postura) -> PersonaCitata {
     let persona = motore::persona(postura);
     PersonaCitata {
+        nota: match postura {
+            Postura::Seduta => Some(NOTA_DELLA_PERSONA_SEDUTA),
+            Postura::InPiedi => None,
+        },
         postura: ConRiga {
             valore: postura,
             riga: RIGA_DELLA_POSTURA,
@@ -1042,8 +1057,12 @@ const CENTRO_DELL_ORA_H: f64 = 0.5;
 /// What `[sole]` says in every Giornale, followed by what the weather file
 /// adds.
 const NOTA_DEL_SOLE: &str = "posizione solare dallo SPA di solweig (NREL/TP-560-34302), \
-    portato in OMBRA e non chiesto al Motore. La verifica dell'ombra controlla il verso delle \
-    righe, l'orientamento e la convenzione dell'azimut, non il sole. \
+    portato in OMBRA e non chiesto al Motore. Lo SPA conta l'azimut dal nord vero, in senso \
+    orario. rotazione_applicata_gradi dice a quanti gradi dal nord vero, in senso orario, \
+    punta l'asse y della Griglia: la Corsa la sottrae all'azimut e riporta il risultato fra 0 \
+    e 360. Ombre, passo e verifiche leggono l'azimut contato da quell'asse. La verifica \
+    dell'ombra controlla il verso delle righe e la convenzione dell'azimut, non il sole né la \
+    rotazione: se nel Progetto la rotazione è scritta male, può accorgersene solo chi legge. \
     L'Ora k di un Periodo, contata da zero, va da k a k + 1 ore dopo la mezzanotte del primo \
     giorno, nel fuso scritto in fuso_ore. \
     Il sole dell'Ora sta al suo centro, a k + 0:30, ed è uno solo per le ombre, le ore di sole, \
@@ -1168,9 +1187,9 @@ const NOTA_DEL_VERSO: &str =
     per misurarla, quindi l'errore si compensa (il passo della Griglia raddoppiato \
     nel solo Motore è un altro difetto, e [verifica_lunghezza_ombra] lo coglie); \
     gli errori d'azimut della sola Corsa più piccoli di quelli che sopra alzano la \
-    bandiera; un azimut sbagliato prima di tutte e due, nel calcolo del sole, come \
-    in maeurong/OMBRA#73, «La rotazione della Griglia non entra nel calcolo del \
-    sole»";
+    bandiera; un azimut sbagliato prima di tutte e due, per un errore nel calcolo \
+    del sole o per una rotazione della Griglia scritta male nel Progetto: quella \
+    applicata sta in [sole], in rotazione_applicata_gradi";
 
 /// The centre of `celle`, in cells, along the axes of the Griglia: cell (riga,
 /// colonna) spans `x` from `colonna` to `colonna + 1` and `y` from
@@ -1453,10 +1472,11 @@ fn insensibile(aggiunte: f64) -> bool {
 /// more, gains under [`CELLE_PER_IL_VERSO`] cells of disagreement with itself
 /// turned by [`GIRO_PER_IL_VERSO_GRADI`] one way or the other.
 ///
-/// The sun position comes from `crate::sole`, and the Motore receives the same
-/// angles: this verifies that the Motore's shadow falls where the geometry
-/// puts it, which is the orientation, the direction of the rows and the
-/// azimuth convention, and not whether the sun itself is right.
+/// The sun position comes from `crate::sole` less the rotation of the Griglia,
+/// and the Motore receives the same angles: this verifies that the Motore's
+/// shadow falls where the geometry puts it, which is the direction of the rows
+/// and the azimuth convention, and not whether the sun itself or the rotation is
+/// right.
 fn verso_geometrico(
     impronta: &[(Range<usize>, Range<usize>)],
     isolata: &OmbraIsolata,
@@ -3074,6 +3094,7 @@ pub fn esegui(
                         fuso_ore: luogo.fuso_ore,
                         fuso_da: FONTE_FILE_METEO,
                         quota_m: luogo.quota_m,
+                        rotazione_applicata_gradi: progetto.griglia.rotazione_gradi,
                         istante: "centro dell'Ora",
                         minuti_del_file_meteo: &epw.minuti,
                         nota: format!("{NOTA_DEL_SOLE}{NOTA_DEL_FILE_METEO}"),
