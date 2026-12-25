@@ -1177,7 +1177,7 @@ fn centro(celle: impl Iterator<Item = (usize, usize)>, ny: usize) -> Option<(f64
             n + 1,
         )
     });
-    (n > 0).then(|| (x / n as f64, y / n as f64))
+    (n > 0).then_some((x / n as f64, y / n as f64))
 }
 
 /// Whether `impronta` covers the cell at (riga, colonna).
