@@ -55,17 +55,20 @@ const SCARTO_AMMESSO_GRADI: f64 = 45.0;
 /// Shortest expected shadow, in cells, that the length check measures. Below
 /// four cells the quantisation at 1 m takes the ratio of the unaltered pipeline
 /// down to 0.61, and a Motore with `passo_m` doubled stands only 0.098 away
-/// from it (Bastia, maeurong/OMBRA#71).
+/// from it (Bastia with the rotation of the Griglia at zero, maeurong/OMBRA#71).
 const CELLE_MINIME_DELL_OMBRA: f64 = 4.0;
 
 /// Range of measured over expected shadow length, each Edificio cast alone on
 /// ideal flat ground. Measured on the Bastia Progetto with `ITA_Perugia.161810_IGDG.epw`
-/// (maeurong/OMBRA#71): the unaltered pipeline gives 0.796 to 1.004 over 36
-/// Edificio-Ora pairs in summer and 34 in winter; `passo_m` doubled in the
-/// Motore alone gives at most 0.491; the heights of the surface model doubled
-/// give at least 1.818, and 3 m more on every Edificio at least 1.342. The
-/// bounds sit about halfway. One Progetto only, 3 Edifici at 1 m: on another
-/// the unaltered range may be wider.
+/// and the rotation of the Griglia at zero (maeurong/OMBRA#71): the unaltered
+/// pipeline gives 0.796 to 1.004 over 36 Edificio-Ora pairs in summer and 34 in
+/// winter; `passo_m` doubled in the Motore alone gives at most 0.491; the heights
+/// of the surface model doubled give at least 1.818, and 3 m more on every
+/// Edificio at least 1.342. The bounds sit about halfway. With the 21° of Bastia
+/// applied, on `casi/bastia/meteo-48-ore-*.epw`, the unaltered pipeline gives
+/// 0.941 to 1.022 over 34 pairs in summer and 0.826 to 0.972 over 34 in winter.
+/// One Progetto only, 3 Edifici at 1 m: on another the unaltered range may be
+/// wider.
 const RAPPORTO_AMMESSO: (f64, f64) = (0.65, 1.15);
 
 /// The step passes a minimum sun altitude of 3° (`vendor/solweig/src/pipeline.rs:324`),
@@ -704,15 +707,15 @@ const NOTA_DELLA_PERSONA_SEDUTA: &str = "la persona seduta guarda lungo gli assi
     Griglia ruotata di 21°, nelle 48 Ore dal 15 luglio e dal 15 gennaio";
 const NOTA_SOTTO_EDIFICIO: &str = "sotto gli Edifici il suolo prende la classe 2 di monte, \
     i tetti, qualunque sia la classe della cella (src/suolo.rs:163-171). Misura a mano del \
-    2026-12-20 su Bastia d'estate, Corse registrate contro monte: dando invece a quelle celle \
-    la loro classe, la Tmrt fuori dagli Edifici non cambia (scarto massimo 0 °C) e sotto cambia \
-    fino a 5,25 °C";
+    2026-12-20 su Bastia d'estate, con la rotazione della Griglia a zero, Corse registrate \
+    contro monte: dando invece a quelle celle la loro classe, la Tmrt fuori dagli Edifici non \
+    cambia (scarto massimo 0 °C) e sotto cambia fino a 5,25 °C";
 /// Appended to the note of each Strato di chioma when there are more than one.
 const NOTA_SUI_DUE_STRATI: &str = " OMBRA tiene due Strati di chioma dove monte ne tiene uno \
-    solo. Misura a mano del 2026-12-20 su Bastia d'inverno, Corse registrate contro monte: due \
-    Strati contro uno, raggio e cielo insieme, spostano la Tmrt fino a 17,03 °C in una cella, \
-    0,18 °C al 95° percentile, con 46579 celle × Ore oltre 1e-3 °C su 120000. Con uno Strato \
-    solo OMBRA e monte stanno entro 3,1e-5 °C.";
+    solo. Misura a mano del 2026-12-20 su Bastia d'inverno, con la rotazione della Griglia a \
+    zero, Corse registrate contro monte: due Strati contro uno, raggio e cielo insieme, spostano \
+    la Tmrt fino a 17,03 °C in una cella, 0,18 °C al 95° percentile, con 46579 celle × Ore \
+    oltre 1e-3 °C su 120000. Con uno Strato solo OMBRA e monte stanno entro 3,1e-5 °C.";
 const NOTA_DELLO_STATO_TERMICO: &str = "ore_dallo_stato_iniziale ha tre casi. Vale 0 se l'Ora 0 è di notte: parte dallo \
     stato iniziale, ma si conta zero perché il ritorno all'inizio la segue subito. Se il Periodo \
     comincia di giorno, vale l'indice della prima Ora di notte, contato da zero, più uno: \
@@ -1090,7 +1093,8 @@ const NOTA_DEL_VERSO: &str =
     ci arriva sopra la sua quota, con gli stessi passi del calcolo delle ombre. La \
     soglia è scarto_ammesso_gradi, 45°. Il primo modo vede un sole sbagliato nella \
     sola Corsa: a Bastia, sul file meteo di Perugia, nello stato di fatto, con \
-    l'azimut del sole della Corsa spostato di +5, -5, +10, -10, +15, -15, +20, \
+    la rotazione della Griglia a zero e l'azimut del sole della Corsa spostato di \
+    +5, -5, +10, -10, +15, -15, +20, \
     -20, +30 e -30° lo scarto massimo arriva d'estate a 15, 18, 24, 36, 32, 79, \
     64, 81, 90 e 94°, d'inverno a 17, 13, 28, 24, 38, 33, 42, 41, 44,8 e 49°. \
     D'estate la bandiera si alza da -15° e da +20°, d'inverno solo con -30°: +30° \
@@ -1145,7 +1149,8 @@ const NOTA_DEL_VERSO: &str =
     2.353.902, questo ne misura 2.608.575: più su L, U, T, Z e corti, meno sui \
     rettangoli. Il secondo modo vede un errore dentro il calcolo delle ombre del \
     Motore, che sposta insieme l'ombra della Corsa e quella attesa e che il primo \
-    modo per questo non vede: a Bastia, nello stato di fatto, con l'azimut \
+    modo per questo non vede: a Bastia, nello stato di fatto, con la rotazione \
+    della Griglia a zero e l'azimut \
     spostato dentro il Motore di +5, -5, +10, -10, +15, -15, +20, -20, +30 e -30°, \
     lo scarto geometrico massimo arriva d'estate a 7,5, 8,5, 10,5, 13, 18, 17, \
     21,5, 22, 32,5 e 33°, d'inverno a 7,5, 6, 12, 12, 17,5, 18, 22, 21,5, 32 e \
@@ -2077,11 +2082,14 @@ impl LunghezzeDelleOmbre {
                    passata: succede senza Edifici nello Scenario o senza Ore con il sole a \
                    10° o più, e la causa sta scritta nel Progetto stesso; con tutte le \
                    coppie escluse la dicono i quattro contatori. L'intervallo viene da un Progetto solo, Bastia, con 3 \
-                   Edifici e passo di 1 m. Senza errori introdotti il rapporto va da \
-                   0,796 a 1,004, su 36 coppie d'estate e 34 d'inverno. Col passo della \
-                   Griglia raddoppiato nel solo Motore arriva al massimo a 0,491; con le \
-                   altezze del modello di superficie raddoppiate parte da 1,818, e con 3 \
-                   m in più su ogni Edificio da 1,342. Su un altro Progetto \
+                   Edifici, passo di 1 m e la rotazione della Griglia a zero. Senza \
+                   errori introdotti il rapporto va da 0,796 a 1,004, su 36 coppie \
+                   d'estate e 34 d'inverno. Col passo della Griglia raddoppiato nel solo \
+                   Motore arriva al massimo a 0,491; con le altezze del modello di \
+                   superficie raddoppiate parte da 1,818, e con 3 m in più su ogni \
+                   Edificio da 1,342. Con la rotazione di Bastia applicata, 21°, e senza \
+                   errori introdotti il rapporto va da 0,941 a 1,022 su 34 coppie \
+                   d'estate e da 0,826 a 0,972 su 34 d'inverno. Su un altro Progetto \
                    l'intervallo senza errori introdotti può allargarsi",
         }
     }
