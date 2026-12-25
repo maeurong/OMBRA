@@ -390,6 +390,11 @@ l'azimut non corretto. Chi applica la correzione deve rimisurarla. La bandiera n
 del passo: la cella più aperta vede comunque i Muri, e la loro parte al sole è cambiata. `[M]` sui
 valori, `[INF]` sul motivo.
 
+**Corretto il 2026-12-24: il motivo è un altro.** Lo scarto viene dalla diffusa. Il cielo è più
+luminoso vicino al sole, e lì lo coprono le chiome e gli Edifici; la riflessione dei Muri riduce lo
+scarto. `[M]` I numeri stanno nella risoluzione di
+[Come entra la rotazione della Griglia nel calcolo del sole](https://github.com/maeurong/OMBRA/issues/81).
+
 **Due casi limite della via A.** L'azimut va riportato fra 0 e 360: il Motore sceglie come avanzare
 lungo il raggio con intervalli scritti per angoli positivi (`shadowing.rs:332-341`) e a −80°
 prenderebbe il ramo sbagliato senza dirlo. A Bastia non succede, con una Griglia ruotata di 90° sì.
@@ -431,9 +436,11 @@ verifica della Corsa (vedi la Raccomandazione).
 - **Un solo caso.** Le quantità del §4 valgono per Bastia e per il file di Perugia. La prova del §5
   riguarda invece il codice, e la sua conclusione non dipende dal caso.
 - **I valori pubblicati.** So che dipendono dalla rotazione, non di quanto.
-- **La soglia di `[verifica_cielo_aperto]`** non è stata rimisurata col meteo sintetico.
+- **La soglia di `[verifica_cielo_aperto]`** non è stata rimisurata col meteo sintetico. Fatto dopo,
+  sulle otto Corse, in maeurong/OMBRA#81.
 - **Le 7 celle di Muro con l'orientamento sbagliato** ci sono in tutte le Corse di questa ricerca.
-  Quanto pesino da soli non è misurato.
+  Quanto pesino da soli non è misurato. Misurato dopo, in maeurong/OMBRA#81: ombre e K↓ non
+  cambiano, la Tmrt con l'azimut corretto cambia al più di 3,2 °C.
 - **Il DWG del corso** non è stato aperto: al suo posto ho usato lo sfondo del modello e le tavole
   in PDF.
 
@@ -463,9 +470,16 @@ In concreto, per chi la scriverà:
 **La decisione è di Mario.** Restano da scegliere la via, che cosa fare della soglia di 40 W/m² e se
 il nord di riferimento è quello vero.
 
+**Deciso il 2026-12-24** in
+[Come entra la rotazione della Griglia nel calcolo del sole](https://github.com/maeurong/OMBRA/issues/81):
+via A, nord vero, e due limiti fisici al posto della soglia. L'[ADR
+0007](../adr/0007-rotazione-sottratta-all-azimut.md) dice perché la via A.
+
 ## Cosa ne prende OMBRA
 
 - `docs/formato-inx.md:89-90` può passare da «Inferito» a «Verificato», con E1 ed E7 come fonti.
+  Le fonti sono entrate con l'ADR 0007. Il marchio resta «Inferito», perché in quel documento
+  «verificato» vuol dire letto nel file.
 - `casi/bastia/valori-di-riferimento.toml` può perdere tre ambiguità e correggere, o annotare, il
   massimo estivo delle 6 con gli interventi (§3).
 - Ogni numero di Tmrt e UTCI di Bastia pubblicato fino alla 0.5.0 usa un azimut del sole più grande

@@ -11,7 +11,7 @@ Una cartella che contiene tutto ciò che serve a rispondere a una domanda proget
 _Avoid_: caso studio, modello, workspace
 
 **Griglia**:
-Estensione, passo e sistema di coordinate condivisi da tutti i raster del Progetto. Vive sul Progetto e non sullo Scenario, perché due Scenari con griglie diverse non sarebbero confrontabili.
+Estensione, passo, orientamento e sistema di coordinate condivisi da tutti i raster del Progetto. L'orientamento è la rotazione: a quanti gradi dal nord vero, contati in senso orario, punta l'asse `y`. Gli assi `x` e `y` sono quelli del disegno, e puntano a est e a nord solo con rotazione zero. Vive sul Progetto e non sullo Scenario, perché due Scenari con griglie diverse non sarebbero confrontabili.
 _Avoid_: dominio, mesh, area di calcolo
 
 **Scenario**:

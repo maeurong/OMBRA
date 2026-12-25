@@ -86,8 +86,13 @@ La geometria e la posizione sono le uniche parti che OMBRA considera obbligatori
 
 - **Verificato**: `grids-I`, `grids-J` e `grids-Z` sono numeri di celle; `dx`, `dy` e `dz-base`
   sono il passo in metri. Nessuna dimensione va cablata nel lettore.
-- **Inferito**: `modelRotation` sono gradi in senso orario da nord, come la rotazione di un
-  disegno importato. Il file non lo dice e il caso ha un solo valore, 21°.
+- **Inferito**: `modelRotation` dice di quanti gradi il modello è ruotato in senso orario. Il file
+  non lo dice, e il caso ha un solo valore, 21°. Lo confermano fonti esterne al file: lo schizzo di
+  ENVI-met sulla rotazione, il codice del plugin QGIS che scrive il campo e, per Bastia, un'ortofoto
+  e OpenStreetMap ([ricerca 11](ricerca/11-rotazione-griglia.md), §1 e §2).
+- **Inferito**: quei gradi si contano dal nord vero. È una lettura di due pagine di ENVI-met, che non
+  lo definiscono. OMBRA la segue: `modelRotation` diventa `rotazione_gradi` così com'è, e
+  l'[ADR 0007](adr/0007-rotazione-sottratta-all-azimut.md) dice come si usa.
 - **Inferito**: quando `useTelescoping_grid` o `verticalStretch` sono diversi da zero, il passo
   verticale non è più uniforme e `dz-base` da solo non basta a ricostruire le quote. Nel caso di
   riferimento valgono zero e la questione non si pone; un lettore che vada oltre la lettura 2D
