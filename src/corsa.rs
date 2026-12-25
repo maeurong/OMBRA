@@ -2389,6 +2389,14 @@ fn marcia(
             luogo.quota_m,
         )
         .ok_or_else(data_impossibile)?;
+        // From true north to the `y` axis of the Griglia, here and nowhere else:
+        // the scalars, the shadows, the step and the checks all read this one
+        // (ADR 0007). The whole turns go first: in a rotation of many of them the
+        // azimuth would be lost to rounding.
+        let sole = PosizioneSolare {
+            azimut_gradi: (sole.azimut_gradi - griglia.rotazione_gradi % 360.0).rem_euclid(360.0),
+            ..sole
+        };
         // The day of the record's label, which is the day after for Ora 23:
         // `scalari_dell_ora` takes the `altmax` of that day.
         let giorno =

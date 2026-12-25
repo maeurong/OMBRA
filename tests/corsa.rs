@@ -695,8 +695,9 @@ fn il_giornale_registra_ingressi_versioni_scelte_e_inviluppi() {
     // and not the way a field is computed, so each version that changes a
     // field is a number this test has to name. 0.3.0 stopped counting twice
     // the sky two canopy layers share; 0.4.0 took the sun from upstream's SPA;
-    // 0.5.0 carried the chain to Tmrt and UTCI.
-    assert_eq!(tabella["binario"]["versione"].as_str(), Some("0.5.0"));
+    // 0.5.0 carried the chain to Tmrt and UTCI. 0.6.0 subtracts the rotation of
+    // the Griglia from the azimuth of the sun.
+    assert_eq!(tabella["binario"]["versione"].as_str(), Some("0.6.0"));
     assert_eq!(tabella["griglia"]["nx"].as_integer(), Some(6));
     assert_eq!(
         tabella["derivazione"]["celle_costruite"].as_integer(),
@@ -3560,6 +3561,9 @@ fn le_due_ombre_si_contano_sopra_tre_gradi() {
             Some(numero(&v["frazione"]) > numero(&v["soglia"])),
             "{nome}"
         );
+        // The Griglia is rotated by 21°: down only if the step and OMBRA's
+        // shadows take the same azimuth.
+        assert_eq!(v["bandiera"].as_bool(), Some(false), "{nome}");
         let nota = v["nota"].as_str().unwrap();
         assert!(nota.contains("3°") && nota.contains("2°"), "{nota}");
     }
@@ -3687,4 +3691,208 @@ fn un_ora_di_diffusa_alta_e_lo_scarto_massimo_del_cielo_aperto() {
         "scarto {scarto}"
     );
     assert_eq!(v["bandiera"].as_bool(), Some(true));
+}
+
+// --- The sun on a rotated Griglia (ADR 0007) ----------------------------------
+
+/// Side of the Griglia of [`estate_su_griglia_ruotata`], in cells of 1 m.
+const LATO: usize = 25;
+
+/// An Edificio: x min, y min, x max, y max and height, in metres.
+type Blocco = (f64, f64, f64, f64, f32);
+
+/// Two blocks that no turn and no mirror maps onto themselves.
+const DUE_CORPI: [Blocco; 2] = [(8.0, 9.0, 12.0, 17.0, 12.0), (12.0, 9.0, 16.0, 11.0, 5.0)];
+
+/// Centre of cell `k` in raster order, in metres on the axes of the Griglia.
+fn centro_della_cella(k: usize) -> (f64, f64) {
+    ((k % LATO) as f64 + 0.5, (LATO - 1 - k / LATO) as f64 + 0.5)
+}
+
+fn edifici_di(blocchi: &[Blocco]) -> Vec<Edificio> {
+    blocchi
+        .iter()
+        .map(
+            |&(x_min_m, y_min_m, x_max_m, y_max_m, altezza_m)| Edificio {
+                altezza_m,
+                provenienza: None,
+                impronta: vec![Rettangolo {
+                    x_min_m,
+                    y_min_m,
+                    x_max_m,
+                    y_max_m,
+                }],
+            },
+        )
+        .collect()
+}
+
+/// The summer Periodo of Bastia on `edifici` alone, with the Griglia rotated by
+/// `rotazione_gradi`: a Punto in every cell, so its series carry the shadow and
+/// the K↓ of the whole field, in raster order.
+fn estate_su_griglia_ruotata(
+    edifici: &[Blocco],
+    rotazione_gradi: f64,
+    nome: &str,
+) -> Vec<corsa::SerieDiPunto> {
+    let mut progetto = progetto_di_prova(LATO, vec![periodo_di_bastia("estate")]);
+    progetto.griglia.rotazione_gradi = rotazione_gradi;
+    progetto.scenari[0].edifici = edifici_di(edifici);
+    progetto.punti = (0..LATO * LATO)
+        .map(|k| punto(k as u32 + 1, centro_della_cella(k)))
+        .collect();
+    let epw = ombra::meteo::Epw::leggi(&progetto.periodi[0].meteo).unwrap();
+    esegui_su(&progetto, &epw, nome).campi.unwrap().serie
+}
+
+/// The cell-Ore of `a` with another shadow in `b`, and the largest gap of their
+/// K↓, W/m². `in_b` gives the cell of `b` that stands for a cell of `a`.
+fn differenze(
+    a: &[corsa::SerieDiPunto],
+    b: &[corsa::SerieDiPunto],
+    in_b: impl Fn(usize, usize) -> (usize, usize),
+) -> (usize, f64) {
+    let mut ombre_diverse = 0;
+    let mut scarti = Vec::new();
+    for p in a {
+        let (riga, colonna) = in_b(p.riga, p.colonna);
+        let q = &b[riga * LATO + colonna];
+        ombre_diverse += p
+            .frazione_illuminata
+            .iter()
+            .zip(&q.frazione_illuminata)
+            .filter(|(p, q)| p != q)
+            .count();
+        scarti.extend(p.k_giu.iter().zip(&q.k_giu).map(|(p, q)| (p - q).abs()));
+    }
+    // By total order, so a NaN is the largest gap and not a missing one.
+    (
+        ombre_diverse,
+        scarti.into_iter().max_by(f64::total_cmp).unwrap(),
+    )
+}
+
+/// With `y` pointing to true east, the noon shadow, which falls to true north,
+/// goes to the west of the drawing. Without the subtraction it goes to the
+/// north of the drawing, with the opposite sign to the east.
+#[test]
+fn con_la_griglia_a_90_gradi_l_ombra_di_mezzogiorno_va_a_ovest_nel_disegno() {
+    let serie =
+        estate_su_griglia_ruotata(&[(9.0, 10.0, 13.0, 13.0, 10.0)], 90.0, "griglia-a-90-torre");
+    let ombra: Vec<(f64, f64)> = (0..LATO * LATO)
+        .filter(|&k| serie[k].frazione_illuminata[12] < 0.5)
+        .map(centro_della_cella)
+        .collect();
+    assert!(!ombra.is_empty(), "nessuna cella in ombra all'Ora 12");
+    let quante = ombra.len() as f64;
+    // From the centre of the tower to the centre of its shadow.
+    let dx = ombra.iter().map(|(x, _)| x - 11.0).sum::<f64>() / quante;
+    let dy = ombra.iter().map(|(_, y)| y - 11.5).sum::<f64>() / quante;
+    assert!(
+        dx < 0.0 && dx.abs() > 2.0 * dy.abs(),
+        "l'ombra va verso ({dx:.1}, {dy:.1}), non a ovest"
+    );
+}
+
+/// Rotating the Griglia by 90° is turning the model a quarter turn clockwise
+/// on a Griglia that is not rotated: the point (x, y) goes to (y, N - x) and
+/// the cell (riga, colonna) to (colonna, N - 1 - riga). The shadows come out
+/// the same. K↓ does not quite, because the patches of the sky lie on the axes
+/// of the Griglia and a quarter turn does not map them onto themselves.
+#[test]
+fn girare_la_griglia_o_girare_il_modello_da_gli_stessi_campi() {
+    let n = LATO as f64;
+    let girati = DUE_CORPI.map(|(x0, y0, x1, y1, h)| (y0, n - x1, y1, n - x0, h));
+    let (ombre_diverse, scarto) = differenze(
+        &estate_su_griglia_ruotata(&DUE_CORPI, 90.0, "griglia-a-90"),
+        &estate_su_griglia_ruotata(&girati, 0.0, "modello-girato-di-90"),
+        |riga, colonna| (colonna, LATO - 1 - riga),
+    );
+    assert_eq!(ombre_diverse, 0, "celle-Ora con un'altra ombra");
+    // Measured on this model: 9.8 W/m² with everything right, 91.2 with the sky
+    // left on true north, an error the shadows do not see. 30 stands between.
+    assert!(scarto < 30.0, "K↓ si scosta fino a {scarto:.1} W/m²");
+}
+
+/// The test that notices an azimuth left outside 0 to 360: the axis a ray
+/// advances along and the faces of the Muri in the sun are chosen by comparing
+/// the azimuth with bounds within one turn
+/// (`vendor/solweig/src/shadowing.rs:332-333` and `:577-605`).
+#[test]
+fn rotazioni_dello_stesso_angolo_danno_gli_stessi_campi() {
+    // 360e15 is a whole number of turns, so large that the azimuth would come out
+    // of it in steps of 64° if they were not taken off first.
+    for rotazioni in [[21.0, -339.0, 381.0], [0.0, 360.0, 360e15]] {
+        let campi: Vec<_> = rotazioni
+            .iter()
+            .map(|&r| estate_su_griglia_ruotata(&DUE_CORPI, r, &format!("griglia-a-{r}")))
+            .collect();
+        for (r, altri) in rotazioni.iter().zip(&campi).skip(1) {
+            assert_eq!(
+                differenze(&campi[0], altri, |riga, colonna| (riga, colonna)),
+                (0, 0.0),
+                "{} e {r} gradi sono lo stesso angolo",
+                rotazioni[0]
+            );
+        }
+    }
+}
+
+/// Every value above is a whole number of degrees: the fraction counts too, so
+/// 21.25 gives the fields of neither whole number beside it.
+#[test]
+fn un_quarto_di_grado_di_rotazione_cambia_i_campi() {
+    let [sotto, con_la_frazione, sopra] = [21.0, 21.25, 22.0]
+        .map(|r| estate_su_griglia_ruotata(&DUE_CORPI, r, &format!("griglia-a-{r}-frazione")));
+    for intero in [sotto, sopra] {
+        assert_ne!(
+            differenze(&intero, &con_la_frazione, |riga, colonna| (riga, colonna)),
+            (0, 0.0)
+        );
+    }
+}
+
+/// The checks of the shadow read the azimuth in the Griglia too: they say the
+/// same whether the Griglia or the model is turned. The tower throws its shadow
+/// on the low roof north of it and the ridge shades on its own, so the checks go
+/// through the roofs and through the pass on the terrain.
+#[test]
+fn le_verifiche_dell_ombra_dicono_lo_stesso_se_si_gira_la_griglia_o_il_modello() {
+    const N: usize = 41;
+    let n = N as f64;
+    let edifici: [Blocco; 3] = [
+        (18.0, 6.0, 22.0, 10.0, 18.0),
+        (4.0, 10.0, 33.0, 30.0, 2.0),
+        (26.0, 3.0, 30.0, 6.0, 5.0),
+    ];
+    let girati = edifici.map(|(x0, y0, x1, y1, h)| (y0, n - x1, y1, n - x0, h));
+    // 15 m of terrain in the four easternmost columns, for the southern half.
+    let cresta = |riga: usize, colonna: usize| {
+        if colonna >= 37 && riga >= 20 {
+            15.0
+        } else {
+            0.0
+        }
+    };
+    let dritta = (0..N * N).map(|k| cresta(k / N, k % N)).collect();
+    // The cell (riga, colonna) goes to (colonna, N - 1 - riga).
+    let girata = (0..N * N).map(|k| cresta(N - 1 - k % N, k / N)).collect();
+    let verifiche = |edifici: &[Blocco], terreno_m: Vec<f32>, rotazione_gradi: f64, nome: &str| {
+        let mut progetto = progetto_di_prova(N, vec![periodo("estate", 7, 15, 24)]);
+        progetto.griglia.rotazione_gradi = rotazione_gradi;
+        progetto.scenari[0].terreno_m = terreno_m;
+        progetto.scenari[0].edifici = edifici_di(edifici);
+        let (_, rapporto) = scrivi_ed_esegui(nome, &progetto);
+        let tabella = rileggi(&rapporto.corse[0].giornale);
+        ["verifica_ombra", "verifica_lunghezza_ombra"].map(|sezione| {
+            let v = tabella[sezione].clone();
+            // A check that never ran raises it.
+            assert_eq!(v["bandiera"].as_bool(), Some(false), "{nome}: {v}");
+            v
+        })
+    };
+    assert_eq!(
+        verifiche(&edifici, dritta, 90.0, "verifiche-griglia-a-90"),
+        verifiche(&girati, girata, 0.0, "verifiche-modello-girato")
+    );
 }
