@@ -61,6 +61,8 @@ pub struct Griglia {
     pub crs: String,
     /// Lower-left corner in the coordinate system named by `crs`.
     pub origine: (f64, f64),
+    /// How many degrees from true north, counted clockwise, the `y` axis of the
+    /// Griglia points. Any finite number, negative ones included (ADR 0007).
     pub rotazione_gradi: f64,
 }
 
@@ -92,8 +94,13 @@ pub enum FonteAltezza {
     Predefinito,
 }
 
-/// A point on the Progetto, in metres from the Griglia origin: `x` runs east,
-/// `y` runs north.
+/// A point on the Progetto, in metres from the Griglia origin along the two axes
+/// of the drawing, `x` to the right and `y` up.
+///
+/// The axes point to true east and true north only when the Griglia is not
+/// rotated. A cardinal point said of a row, a cell or a side, here and in the
+/// rest of the project, is the drawing's: row 0 of a raster is the northernmost
+/// of the drawing, whichever way `y` points (ADR 0007).
 ///
 /// Metres and not cell indices, because the Griglia can be resampled and a
 /// position expressed in cells would silently mean somewhere else afterwards.

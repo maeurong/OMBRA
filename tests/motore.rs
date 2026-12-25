@@ -2,8 +2,9 @@
 //! below fails if the defence it names is removed from `src/motore.rs` or
 //! `src/sole.rs`.
 //!
-//! Row 0 of every raster is the northernmost, and the azimuth is degrees from
-//! north clockwise, as everywhere else in the project.
+//! Row 0 of every raster is the northernmost. The azimuth the Motore takes is
+//! degrees clockwise from the `y` axis of the Griglia; the one `posizione` gives
+//! is from true north.
 
 mod comune;
 

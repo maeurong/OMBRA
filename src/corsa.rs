@@ -1165,7 +1165,7 @@ const NOTA_DEL_VERSO: &str =
     in maeurong/OMBRA#73, «La rotazione della Griglia non entra nel calcolo del \
     sole»";
 
-/// The centre of `celle`, in cells, `x` east and `y` north: cell (riga,
+/// The centre of `celle`, in cells, along the axes of the Griglia: cell (riga,
 /// colonna) spans `x` from `colonna` to `colonna + 1` and `y` from
 /// `ny - 1 - riga` to `ny - riga`, so row 0 is the northernmost. `None` with no
 /// cell.
@@ -1205,8 +1205,8 @@ fn celle_dell_impronta(
         })
 }
 
-/// The azimuth, in degrees clockwise from north, of the line from `da` to
-/// `a`; `None` with the two in the same place.
+/// The azimuth, in degrees clockwise from the `y` axis of the Griglia, of the
+/// line from `da` to `a`; `None` with the two in the same place.
 fn azimut_fra((x_da, y_da): (f64, f64), (x_a, y_a): (f64, f64)) -> Option<f64> {
     let (dx, dy) = (x_a - x_da, y_a - y_da);
     (dx != 0.0 || dy != 0.0).then(|| dx.atan2(dy).to_degrees().rem_euclid(360.0))
@@ -1889,8 +1889,8 @@ fn ombra_isolata(
 /// the height of its object.
 ///
 /// The length is the furthest shadow cell minus the furthest footprint cell
-/// along the direction opposite the sun, `x` east and `y` north with row 0 the
-/// northernmost, times `passo_m`; the expected one is `attesa_m`, from
+/// along the direction opposite the sun, on the axes of the Griglia with row 0
+/// the northernmost, times `passo_m`; the expected one is `attesa_m`, from
 /// [`ombra_attesa_m`].
 fn lunghezza_dell_ombra(
     impronta: &[(Range<usize>, Range<usize>)],

@@ -1,6 +1,6 @@
 //! The sun of an Ora against upstream's wheel at the pin: `tests/record/sole.toml`,
 //! written once by `strumenti/record/genera.py sole`. Azimuth in degrees from
-//! north, clockwise, as everywhere else in the project.
+//! true north, clockwise.
 
 mod comune;
 
