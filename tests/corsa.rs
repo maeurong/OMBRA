@@ -3611,42 +3611,46 @@ fn una_notte_con_la_radiazione_nel_file_non_e_buia() {
 }
 
 #[test]
-fn il_cielo_aperto_torna_col_file() {
-    let tabella = giornale_di_bastia();
-    let v = tabella["verifica_cielo_aperto"].as_table().unwrap();
-    assert!(v["ore_verificate"].as_integer().unwrap() > 0);
-    let ora = v["ora"].as_str().unwrap();
-    assert!(
-        tabella["ore"]["intervalli"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|i| i.as_str() == Some(ora)),
-        "{ora}"
-    );
-    let cella: Vec<usize> = v["cella"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| c.as_integer().unwrap() as usize)
+fn a_bastia_il_k_giu_al_sole_sta_fra_i_due_limiti() {
+    for (nome, tabella) in [
+        ("estate", &giornale_di_bastia()),
+        ("inverno", giornale_di_bastia_inverno()),
+    ] {
+        let periodo = periodo_di_bastia(nome);
+        // Every Ora with the sun above the horizon leaves some cell in the sun.
+        let col_sole = (0..48)
+            .filter(|&ora| altezza_del_sole(tabella, &periodo, f64::from(ora) + 0.5) > 0.0)
+            .count();
+        let v = tabella["verifica_cielo_aperto"].as_table().unwrap();
+        assert_eq!(
+            v["ore_verificate"].as_integer(),
+            Some(col_sole as i64),
+            "{nome}"
+        );
+        assert!(
+            v["celle_ore_verificate"].as_integer().unwrap() > 0,
+            "{nome}"
+        );
+        assert_eq!(v["celle_ore_fuori"].as_integer(), Some(0), "{nome}");
+        assert_eq!(v["bandiera"].as_bool(), Some(false), "{nome}");
+        assert!(v.get("ora").is_none() && v.get("cella").is_none(), "{nome}");
+    }
+}
+
+#[test]
+fn al_sole_lo_dice_il_passo_e_non_l_ombra_di_ombra() {
+    // Tromsø, 21 July: around midnight the sun stands between 0° and 2°, where
+    // OMBRA's own shadow covers every cell and the step leaves some in the sun.
+    let tabella = giornale_di_tromso(7, 21, 1.0, "tromso-sole-radente");
+    let periodo = periodo("estate", 7, 21, 48);
+    let altezze: Vec<f64> = (0..48)
+        .map(|ora| altezza_del_sole(&tabella, &periodo, f64::from(ora) + 0.5))
         .collect();
-    let svf = &bastia_estate()
-        .campi
-        .as_ref()
-        .unwrap()
-        .sky_view_factor
-        .con_le_chiome;
-    let massimo = svf.iter().copied().fold(f32::MIN, f32::max);
-    // The cell is the lit one with most sky at its Ora, not the best of the
-    // whole Griglia (that one may be in shade then): close to the best, far
-    // from the cells beside the tower.
-    assert!(
-        svf[[cella[0], cella[1]]] >= massimo - 0.05,
-        "la cella scelta vede {} su un massimo di {massimo}",
-        svf[[cella[0], cella[1]]]
+    assert!(altezze.iter().any(|&h| h > 0.0 && h <= 2.0));
+    assert_eq!(
+        tabella["verifica_cielo_aperto"]["ore_verificate"].as_integer(),
+        Some(altezze.iter().filter(|&&h| h > 0.0).count() as i64)
     );
-    assert!(numero(&v["scarto_massimo_wm2"]) <= numero(&v["soglia_wm2"]));
-    assert_eq!(v["bandiera"].as_bool(), Some(false));
 }
 
 #[test]
@@ -3675,22 +3679,78 @@ fn una_verifica_mai_eseguita_alza_la_bandiera_anche_per_le_tre_nuove() {
 }
 
 #[test]
-fn un_ora_di_diffusa_alta_e_lo_scarto_massimo_del_cielo_aperto() {
-    // Column 16, diffuse horizontal radiation, 800 W/m2 in Ora 12 only: the lit
-    // cell that sees most sky has a sky view factor below 1, so the gap of that
-    // Ora holds (1 - svf) * DHI and it is the largest of the Periodo, above the
-    // threshold.
+fn un_ora_di_diffusa_alta_resta_fra_i_due_limiti() {
+    // Column 16, diffuse horizontal radiation, 800 W/m² in Ora 12 only. The sky
+    // a cell does not see is worth more than the 40 W/m² the check allowed up to
+    // 0.5.0, and the flag was up; the limits follow the diffuse of the Ora.
     let esito = esegui_bastia_con_colonna("bastia-diffusa-alta", 24, 15, &[(12, "800")]);
+    // The rest of the record brings 865 W/m² at most on open ground.
+    let serie = &esito.campi.as_ref().unwrap().serie;
+    assert!(
+        serie.iter().any(|p| p.k_giu[12] > 1000.0),
+        "la diffusa è entrata"
+    );
     let tabella = rileggi(&esito.giornale);
     let v = tabella["verifica_cielo_aperto"].as_table().unwrap();
+    assert_eq!(v["celle_ore_fuori"].as_integer(), Some(0));
+    assert_eq!(v["bandiera"].as_bool(), Some(false));
+}
+
+/// The flag goes up in a Corsa too, and the Giornale names the first cell out,
+/// with its own limits. No canopy of the Derivazione lets 60% of the direct
+/// through: this one leaves its cells in the sun by the rule of the check, and
+/// under a minimum that wants the direct whole.
+#[test]
+fn una_cella_fuori_dai_limiti_finisce_nel_giornale_coi_suoi_limiti() {
+    let (dni, dhi, ghi) = (300.0, 200.0, 350.0);
+    let mut progetto = progetto_di_prova(16, vec![periodo("estate", 7, 15, 13)]);
+    progetto.scenari[0].alberi = vec![albero_di_prova("020027", (12.5, 12.5))];
+    // Columns 14, 15 and 16: GHI, DNI and DHI.
+    let righe: Vec<String> = (1..=24)
+        .map(|ora| riga_epw(7, 15, ora, "0", &[(14, "350"), (15, "300"), (16, "200")]))
+        .collect();
+    let mut raster = ombra::derivazione::deriva(
+        &progetto.griglia,
+        &progetto.scenari[0],
+        &progetto.periodi[0],
+    )
+    .unwrap();
+    raster.strati_di_chioma[0].trasmissivita = 0.6;
+    let esito = corsa::esegui(
+        &tempdir_di_prova("cella-fuori-dai-limiti"),
+        &progetto,
+        &progetto.scenari[0],
+        &progetto.periodi[0],
+        &raster,
+        Ok(&epw_da_righe(1.0, &righe)),
+        &[],
+        "prova",
+    )
+    .unwrap();
+    assert_eq!(esito.errore, None);
+
+    let tabella = rileggi(&esito.giornale);
+    let v = &tabella["verifica_cielo_aperto"];
+    assert_eq!(v["bandiera"].as_bool(), Some(true), "{v}");
     let intervalli = tabella["ore"]["intervalli"].as_array().unwrap();
-    assert_eq!(v["ora"].as_str(), intervalli[12].as_str());
-    let scarto = numero(&v["scarto_massimo_wm2"]);
+    let ora = intervalli.iter().position(|i| *i == v["ora"]).unwrap();
+    let cella = [0, 1].map(|i| v["cella"][i].as_integer().unwrap() as usize);
+    let svf = f64::from(esito.campi.unwrap().sky_view_factor.con_le_chiome[cella]);
+    let h = altezza_del_sole(&tabella, &progetto.periodi[0], ora as f64 + 0.5);
+    let diretta = dni * h.to_radians().sin();
+    let minimo = diretta + ((svf - 0.3) * dhi - 30.0).max(0.0);
+    let massimo = diretta + dhi + 0.2 * (1.0 - svf) * ghi;
+    for (i, atteso) in [minimo, massimo].into_iter().enumerate() {
+        let scritto = numero(&v["limiti_wm2"][i]);
+        assert!((scritto - atteso).abs() < 1e-3, "{scritto}, non {atteso}");
+    }
     assert!(
-        scarto > numero(&v["soglia_wm2"]) && scarto < 800.0,
-        "scarto {scarto}"
+        numero(&v["k_giu_wm2"]) < minimo - numero(&v["tolleranza_wm2"]),
+        "{v}"
     );
-    assert_eq!(v["bandiera"].as_bool(), Some(true));
+    // The etichetta of a Punto counts its cell the other way round.
+    let nota = v["nota"].as_str().unwrap();
+    assert!(nota.contains("`cella` è (riga, colonna)"), "{nota}");
 }
 
 // --- The sun on a rotated Griglia (ADR 0007) ----------------------------------
