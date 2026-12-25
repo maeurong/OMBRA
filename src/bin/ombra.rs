@@ -50,6 +50,10 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Err(Problema::CorseFallite(rapporto)) => {
+            println!("{}", per_il_terminale(&rapporto));
+            ExitCode::FAILURE
+        }
         Err(Problema::Uso(testo)) => {
             eprintln!("{} {}\n", m.errore, per_il_terminale(&testo));
             eprintln!("{}", aiuto(m));
@@ -84,6 +88,9 @@ enum Problema {
     Uso(String),
     /// The command was called correctly and could not be carried out.
     Fallito(String),
+    /// `esegui` went through every Corsa and at least one failed. The text is
+    /// the whole report, and goes to stdout as it does when none failed.
+    CorseFallite(String),
 }
 
 /// Pulls `--lingua <codice>` out of the arguments, wherever it stands.
@@ -232,7 +239,11 @@ fn esegui_progetto(posizionali: &[&str], m: &Messaggi) -> Result<String, Problem
         });
         righe.push((m.giornale_in)(&corsa.giornale.display().to_string()));
     }
-    Ok(righe.join("\n"))
+    let testo = righe.join("\n");
+    if rapporto.corse.iter().any(|corsa| corsa.errore.is_some()) {
+        return Err(Problema::CorseFallite(testo));
+    }
+    Ok(testo)
 }
 
 fn interroga(posizionali: &[&str], m: &Messaggi) -> Result<String, Problema> {

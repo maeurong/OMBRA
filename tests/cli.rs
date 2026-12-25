@@ -687,3 +687,28 @@ fn si_sostituiscono_solo_i_controlli_e_i_caratteri_che_cambiano_l_ordine() {
         "{detto:?}"
     );
 }
+
+#[test]
+fn esegui_esce_con_uno_se_anche_una_sola_corsa_fallisce() {
+    // One exit code covers the whole Progetto; stdout still names every Corsa,
+    // the one that succeeded included.
+    let dir = tempdir("cli-una-corsa-fallita");
+    scrivi_progetto(&dir);
+    let mut progetto = ombra::progetto::leggi(&dir).unwrap();
+    aggiungi_periodo_senza_meteo(&mut progetto, "non-esiste.epw");
+    ombra::progetto::scrivi(&dir, &progetto).unwrap();
+
+    let esito = ombra(&["--lingua", "it", "esegui", dir.to_str().unwrap()]);
+    let detto = uscita(&esito);
+    assert_eq!(codice(&esito), 1, "{detto}");
+    assert!(detto.starts_with("2 Corse in "), "{detto}");
+    assert!(
+        detto.contains("stato-di-fatto — estate: riuscita"),
+        "{detto}"
+    );
+    assert!(
+        detto.contains("stato-di-fatto — senza-meteo: fallita — il file meteo non-esiste.epw"),
+        "{detto}"
+    );
+    assert_eq!(detto.matches("giornale: ").count(), 2, "{detto}");
+}
