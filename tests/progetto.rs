@@ -258,6 +258,44 @@ fn a_grid_with_no_cells_is_rejected_rather_than_written() {
 }
 
 #[test]
+fn un_lato_di_una_cella_si_rifiuta() {
+    let vuoto = |nx: usize, ny: usize| {
+        let mut p = progetto_di_prova();
+        p.griglia.nx = nx;
+        p.griglia.ny = ny;
+        p.punti.clear();
+        let scenario = &mut p.scenari[0];
+        scenario.terreno_m = vec![0.0; nx * ny];
+        scenario.edifici.clear();
+        scenario.alberi.clear();
+        scenario.superfici.clear();
+        p
+    };
+    for (nx, ny) in [(1, 30), (30, 1)] {
+        let dir = tempdir_di_prova("lato-di-una-cella");
+        let Err(err) = progetto::scrivi(&dir, &vuoto(nx, ny)) else {
+            panic!("{nx} × {ny} celle accettate");
+        };
+        assert!(
+            err.to_string().contains("nx e ny devono essere almeno 2"),
+            "{nx} × {ny}: {err}"
+        );
+    }
+    let dir = tempdir_di_prova("lato-di-due-celle");
+    let p = vuoto(2, 30);
+    progetto::scrivi(&dir, &p).unwrap();
+    assert_eq!(progetto::leggi(&dir).unwrap(), p);
+
+    // A Progetto edited by hand meets only `leggi`.
+    ritocca_il_manifesto(&dir, |t| t["griglia"]["nx"] = toml::Value::Integer(1));
+    let err = progetto::leggi(&dir).expect_err("deve fallire");
+    assert!(
+        err.to_string().contains("nx e ny devono essere almeno 2"),
+        "letto da disco: {err}"
+    );
+}
+
+#[test]
 fn a_grid_with_more_cells_than_usize_can_count_is_rejected() {
     let dir = tempdir_di_prova("griglia-traboccante");
     let mut p = progetto_di_prova();

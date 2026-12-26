@@ -169,9 +169,12 @@ fn valida_nomi<'a>(nomi: impl Iterator<Item = &'a str>) -> Result<(), ProgettoEr
 }
 
 fn valida(p: &Progetto) -> Result<(), ProgettoError> {
-    if p.griglia.nx == 0 || p.griglia.ny == 0 {
+    // The Motore takes the gradient of the surface model, which reads the next
+    // cell: on a side of one cell `compute_dsm_aspect`, in
+    // `vendor/solweig/src/wall_aspect.rs`, panics.
+    if p.griglia.nx < 2 || p.griglia.ny < 2 {
         return Err(ProgettoError::Griglia(
-            "nx e ny devono essere maggiori di zero".into(),
+            "nx e ny devono essere almeno 2".into(),
         ));
     }
     if !(p.griglia.passo_m.is_finite() && p.griglia.passo_m > 0.0) {
