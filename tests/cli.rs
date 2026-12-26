@@ -156,6 +156,15 @@ fn scrivi_progetto(dir: &Path) {
     ombra::progetto::scrivi(dir, &progetto).unwrap();
 }
 
+/// Adds to the Progetto of `scrivi_progetto` a Periodo whose weather file does
+/// not exist, so that one Corsa of the two fails.
+fn aggiungi_periodo_senza_meteo(progetto: &mut ombra::dominio::Progetto, meteo: &str) {
+    let mut periodo = progetto.periodi[0].clone();
+    periodo.nome = "senza-meteo".into();
+    periodo.meteo = meteo.into();
+    progetto.periodi.push(periodo);
+}
+
 #[test]
 fn senza_argomenti_stampa_l_aiuto_e_riesce() {
     // Not an error: a user who types the name of a program is asking what it
@@ -626,4 +635,80 @@ fn interroga_su_un_file_che_non_e_un_giornale_fallisce_con_uno() {
     fs::write(&file, "questo non e' TOML = = =\n").unwrap();
     let esito = ombra(&["--lingua", "it", "interroga", file.to_str().unwrap()]);
     assert_eq!(codice(&esito), 1, "{}", errori(&esito));
+}
+
+#[test]
+fn il_testo_dei_file_non_arriva_grezzo_al_terminale() {
+    // An escape sequence and an override of the reading order, as a file
+    // somebody else wrote may carry them, and an accented letter that stays.
+    const SPORCO: &str = "caffè \u{1b}[31mROSSO\u{202e}";
+    let dir = tempdir("cli-testo-sporco");
+    let cartella = dir.to_str().unwrap();
+    scrivi_progetto(&dir);
+    let mut progetto = ombra::progetto::leggi(&dir).unwrap();
+    progetto.punti[0].etichetta = SPORCO.into();
+    aggiungi_periodo_senza_meteo(&mut progetto, SPORCO);
+    ombra::progetto::scrivi(&dir, &progetto).unwrap();
+
+    let rapporto = uscita(&ombra(&["--lingua", "it", "esegui", cartella]));
+    let giornale = rapporto
+        .lines()
+        .find_map(|r| r.trim().strip_prefix("giornale: "))
+        .expect("il rapporto porta il percorso del Giornale");
+    let riassunto = uscita(&ombra(&["--lingua", "it", "interroga", giornale]));
+    fs::write(dir.join("progetto.toml"), format!("nome = \"{SPORCO}\n")).unwrap();
+    let illeggibile = errori(&ombra(&["--lingua", "it", "esegui", cartella]));
+
+    for detto in [&rapporto, &riassunto, &illeggibile] {
+        // `{:?}`, so that a failure does not print them raw either.
+        assert!(!detto.contains(['\u{1b}', '\u{202e}']), "{detto:?}");
+        assert!(
+            detto.contains("caffè \u{fffd}[31mROSSO\u{fffd}"),
+            "{detto:?}"
+        );
+    }
+}
+
+#[test]
+fn si_sostituiscono_solo_i_controlli_e_i_caratteri_che_cambiano_l_ordine() {
+    // The ends of the two ranges, and U+2029, U+202F, U+2065 and U+206A, which
+    // stand just outside them. U+009B opens an escape sequence with no ESC.
+    let esito = ombra(&[
+        "--lingua",
+        "it",
+        "è\n\t\r\u{7f}\u{9b}\u{2029}\u{202a}\u{202e}\u{202f}\u{2065}\u{2066}\u{2069}\u{206a}°",
+    ]);
+    let detto = errori(&esito);
+    assert!(
+        detto.starts_with(
+            "errore: «è\n\u{fffd}\u{fffd}\u{fffd}\u{fffd}\u{2029}\u{fffd}\u{fffd}\u{202f}\
+             \u{2065}\u{fffd}\u{fffd}\u{206a}°» non è un comando"
+        ),
+        "{detto:?}"
+    );
+}
+
+#[test]
+fn esegui_esce_con_uno_se_anche_una_sola_corsa_fallisce() {
+    // One exit code covers the whole Progetto; stdout still names every Corsa,
+    // the one that succeeded included.
+    let dir = tempdir("cli-una-corsa-fallita");
+    scrivi_progetto(&dir);
+    let mut progetto = ombra::progetto::leggi(&dir).unwrap();
+    aggiungi_periodo_senza_meteo(&mut progetto, "non-esiste.epw");
+    ombra::progetto::scrivi(&dir, &progetto).unwrap();
+
+    let esito = ombra(&["--lingua", "it", "esegui", dir.to_str().unwrap()]);
+    let detto = uscita(&esito);
+    assert_eq!(codice(&esito), 1, "{detto}");
+    assert!(detto.starts_with("2 Corse in "), "{detto}");
+    assert!(
+        detto.contains("stato-di-fatto — estate: riuscita"),
+        "{detto}"
+    );
+    assert!(
+        detto.contains("stato-di-fatto — senza-meteo: fallita — il file meteo non-esiste.epw"),
+        "{detto}"
+    );
+    assert_eq!(detto.matches("giornale: ").count(), 2, "{detto}");
 }

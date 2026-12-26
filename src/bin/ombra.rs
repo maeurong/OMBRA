@@ -46,20 +46,41 @@ fn main() -> ExitCode {
     match esegui(&argomenti, m) {
         Ok(testo) => {
             if !testo.is_empty() {
-                println!("{testo}");
+                println!("{}", per_il_terminale(&testo));
             }
             ExitCode::SUCCESS
         }
+        Err(Problema::CorseFallite(rapporto)) => {
+            println!("{}", per_il_terminale(&rapporto));
+            ExitCode::FAILURE
+        }
         Err(Problema::Uso(testo)) => {
-            eprintln!("{} {testo}\n", m.errore);
+            eprintln!("{} {}\n", m.errore, per_il_terminale(&testo));
             eprintln!("{}", aiuto(m));
             ExitCode::from(USO_SBAGLIATO)
         }
         Err(Problema::Fallito(testo)) => {
-            eprintln!("{} {testo}", m.errore);
+            eprintln!("{} {}", m.errore, per_il_terminale(&testo));
             ExitCode::FAILURE
         }
     }
+}
+
+/// The text with U+FFFD in place of every control character but the newline,
+/// and of the nine explicit directional ones, which change the reading order.
+///
+/// Names, labels, paths and the lines of a broken TOML come from files somebody
+/// else may have written, and an escape sequence among them could recolour the
+/// screen, rewrite a line or reach the clipboard. Unlike `citato` in `meteo`,
+/// which quotes one field, this keeps the accents and cuts nothing.
+fn per_il_terminale(testo: &str) -> String {
+    testo.replace(
+        |c: char| {
+            (c.is_control() && c != '\n')
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        },
+        "\u{fffd}",
+    )
 }
 
 enum Problema {
@@ -67,6 +88,9 @@ enum Problema {
     Uso(String),
     /// The command was called correctly and could not be carried out.
     Fallito(String),
+    /// `esegui` went through every Corsa and at least one failed. The text is
+    /// the whole report, and goes to stdout as it does when none failed.
+    CorseFallite(String),
 }
 
 /// Pulls `--lingua <codice>` out of the arguments, wherever it stands.
@@ -215,7 +239,11 @@ fn esegui_progetto(posizionali: &[&str], m: &Messaggi) -> Result<String, Problem
         });
         righe.push((m.giornale_in)(&corsa.giornale.display().to_string()));
     }
-    Ok(righe.join("\n"))
+    let testo = righe.join("\n");
+    if rapporto.corse.iter().any(|corsa| corsa.errore.is_some()) {
+        return Err(Problema::CorseFallite(testo));
+    }
+    Ok(testo)
 }
 
 fn interroga(posizionali: &[&str], m: &Messaggi) -> Result<String, Problema> {
