@@ -158,8 +158,9 @@ fn forme() -> Vec<Forma> {
 }
 
 /// The 167 footprints of the power: every rectangle, every L with unequal arms
-/// and the two blocks, a third of each other family, and five L the research
-/// lists among the worst cases.
+/// and the two blocks, a third of each other family, and five L: the one of 90
+/// cells is among the worst cases of the research, and the other four misled an
+/// earlier measure.
 fn un_terzo(forme: Vec<Forma>) -> Vec<Forma> {
     const PEGGIORI: [&str; 5] = [
         "L 90 braccio 16",
@@ -510,7 +511,10 @@ fn il_rumore_e_quello_che_dichiara_la_nota() {
 #[test]
 #[ignore = "two minutes of bench in release, by hand when the upstream pin moves"]
 fn le_stecche_girate_hanno_il_rumore_che_dichiara_la_nota() {
-    for (larghezze, atteso) in [([2.0, 3.0, 4.0], (7.5, 4)), ([6.0, 9.0, 12.0], (3.5, 0))] {
+    for (larghezze, atteso) in [
+        ([2.0, 3.0, 4.0], (7.5, 4, 20_036)),
+        ([6.0, 9.0, 12.0], (3.5, 0, 20_711)),
+    ] {
         let mut forme = Vec::new();
         for lunga in [45.0, 60.0, 90.0] {
             for larga in larghezze {
@@ -546,8 +550,11 @@ fn le_stecche_girate_hanno_il_rumore_che_dichiara_la_nota() {
             );
         }
         let tutte = scarti(&misure, |_| true);
-        println!("larghe {larghezze:?}: {} coppie guardate", tutte.len());
-        assert_eq!((massimo(&tutte), oltre(&tutte)), atteso, "{larghezze:?}");
+        assert_eq!(
+            (massimo(&tutte), oltre(&tutte), tutte.len()),
+            atteso,
+            "{larghezze:?}"
+        );
     }
 }
 
