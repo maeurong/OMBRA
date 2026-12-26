@@ -394,7 +394,12 @@ dipende dai Progetti che OMBRA dovrà servire, che questa analisi non conosce.
   verso.
 - **Il banco e gli script non stanno nel repository.** Fra i rimandati, la PR #69 elenca l'aggiunta
   del banco come test `#[ignore]`. Fino ad allora chi rifà le misure riscrive il banco dalla
-  descrizione sopra, e non sono poche righe.
+  descrizione sopra, e non sono poche righe. **Dalla 0.8.0 il banco del rumore e della potenza sta
+  in `src/corsa/prove/banco_del_motore.rs`** e cerca il giro ogni 0,5°. I numeri di questo documento
+  vengono invece da una ricerca del giro in due passate, prima ogni 3° e poi ogni 0,5°, che sotto
+  gli edifici lunghi e stretti poteva fermarsi lontano dal minimo. Rifatto con la ricerca nuova, lo
+  scarto massimo senza errore è 8,5° sotto le 5 celle, 7,5° fra 5 e 6, 5,5° fra 6 e 12 e 3,5° da 12
+  in su.
 
 ## Strumentazione, rispetto a `b4aca6c`
 

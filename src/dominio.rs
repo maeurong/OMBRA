@@ -289,9 +289,9 @@ impl Default for ScelteDiProgetto {
     }
 }
 
-/// The thresholds the user chooses for the checks of the Giornale. Apart from
-/// [`ScelteDiProgetto`] because no result of a Corsa depends on them, and part
-/// of its Impronta all the same: the Giornale writes the one it used.
+/// The thresholds the user chooses for the checks of the Giornale. Kept apart
+/// from [`ScelteDiProgetto`] because no result of a Corsa depends on them, and
+/// part of its Impronta all the same: the Giornale writes the one it used.
 ///
 /// A misspelled key is an error, as in [`ScelteDiProgetto`].
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -306,8 +306,9 @@ pub struct VerificheDiProgetto {
 impl Default for VerificheDiProgetto {
     fn default() -> Self {
         Self {
-            // 1.5° over the most a sound Motore was seen to stray, 3.5°: not
-            // every shape was tried (maeurong/OMBRA#75).
+            // 1.5° over the most a sound Motore strays under footprints along the
+            // axes of the Griglia, 3.5° (maeurong/OMBRA#75). Under slabs a few
+            // cells wide, turned from them, it strays further.
             soglia_del_motore_gradi: 5.0,
         }
     }

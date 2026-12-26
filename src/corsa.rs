@@ -1135,8 +1135,8 @@ const NOTA_DEL_SOLE: &str = "posizione solare dallo SPA di solweig (NREL/TP-560-
     portato in OMBRA e non chiesto al Motore. Lo SPA conta l'azimut dal nord vero, in senso \
     orario. rotazione_applicata_gradi dice a quanti gradi dal nord vero, in senso orario, \
     punta l'asse y della Griglia: la Corsa la sottrae all'azimut e riporta il risultato fra 0 \
-    e 360. Ombre, passo e verifiche leggono l'azimut contato da quell'asse. La verifica \
-    dell'ombra controlla il verso delle righe e la convenzione dell'azimut, non il sole né la \
+    e 360. Ombre, passo e verifiche leggono l'azimut contato da quell'asse. La Verifica \
+    del Motore controlla il verso delle righe e la convenzione dell'azimut, non il sole né la \
     rotazione: se nel Progetto la rotazione è scritta male, può accorgersene solo chi legge. \
     L'Ora k di un Periodo, contata da zero, va da k a k + 1 ore dopo la mezzanotte del primo \
     giorno, nel fuso scritto in fuso_ore. \
