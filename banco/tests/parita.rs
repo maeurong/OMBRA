@@ -821,7 +821,7 @@ fn le_due_trasmissivita_si_leggono_cella_per_cella_in_entrambi_i_cieli() {
 
             // Tmrt, Kup, Lup and the anisotropic Ldown also read the ground
             // around a cell, through the ground view factor, as far as
-            // `second_ht` = 22 cells: the whole 16-cell domain. Measured with
+            // `second_ht`: the whole 16-cell domain. Measured with
             // the beam split too, at Ore 1-5 they differ from upstream at
             // either psi in up to every column of the half, so no distance
             // from the split column makes them exact here. They enter the

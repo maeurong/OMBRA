@@ -503,7 +503,8 @@ fn un_giornale_che_e_un_collegamento_e_rifiutato() {
 use ombra::corsa::{self, CorsaError};
 use ombra::dominio::{
     Albero, Data, Edificio, FonteAltezza, Griglia, ModelloDiCielo, Periodo, Postura, Progetto,
-    Provenienza, PuntoDiOsservazione, Rettangolo, ScelteDiProgetto, Scenario,
+    Provenienza, PuntoDiOsservazione, Rettangolo, ScelteDiProgetto, Scenario, Superficie,
+    TipoSuperficie,
 };
 
 /// A Progetto with one flat Scenario and a tower in the middle of it.
@@ -657,6 +658,104 @@ fn una_griglia_senza_latitudine_fa_fallire_la_corsa_invece_di_indovinarla() {
         .as_deref()
         .expect("senza latitudine non c'è sole");
     assert!(errore.contains("EPSG:32633"), "{errore}");
+}
+
+/// `progetto` on flat ground, on a Griglia of `nx` by `ny` cells.
+fn sulla_griglia(mut progetto: Progetto, nx: usize, ny: usize, passo_m: f64) -> Progetto {
+    progetto.griglia.nx = nx;
+    progetto.griglia.ny = ny;
+    progetto.griglia.passo_m = passo_m;
+    progetto.scenari[0].terreno_m = vec![0.0; nx * ny];
+    progetto
+}
+
+/// Around a cell the Motore reads the ground within 22 m for a person standing,
+/// 15 m seated, counted parallel to the sides of the Griglia. A step past the
+/// short side panicked, and left the Giornale without its `[conclusione]`.
+#[test]
+fn una_griglia_stretta_porta_a_termine_la_corsa() {
+    let tmrt = |postura: Postura, nx: usize, ny: usize, passo_m: f64| {
+        let mut progetto = progetto_di_prova(20, vec![periodo("estate", 7, 15, 8)]);
+        progetto.scelte.postura = postura;
+        progetto.scenari[0].edifici.clear();
+        let progetto = sulla_griglia(progetto, nx, ny, passo_m);
+        let nome = format!("griglia-{postura:?}-{nx}-{ny}-{passo_m}");
+        let (_, mut rapporto) = scrivi_ed_esegui(&nome, &progetto);
+        let esito = rapporto.corse.remove(0);
+        assert_eq!(esito.errore, None, "{nome}");
+        let conclusione = &rileggi(&esito.giornale)["conclusione"];
+        assert_eq!(conclusione["esito"].as_str(), Some("riuscita"), "{nome}");
+        esito.campi.unwrap().temperatura_media_radiante
+    };
+    for (postura, nx, ny, passo_m) in [
+        (Postura::InPiedi, 20, 60, 1.0),
+        (Postura::InPiedi, 30, 5, 2.0),
+        // The fewest cells a side may have.
+        (Postura::InPiedi, 2, 30, 0.5),
+        // The radius is in metres: with small cells a side of 22 is short too.
+        (Postura::Seduta, 22, 24, 0.5),
+    ] {
+        // On open flat ground the Tmrt must not depend on the shape of the
+        // Griglia: the expected value comes from one wide enough for the whole
+        // radius.
+        let larga = tmrt(postura, 22, 22, 1.0);
+        for (ora, campo) in tmrt(postura, nx, ny, passo_m).iter().enumerate() {
+            let attesa = larga[ora][[0, 0]];
+            for (cella, tmrt) in campo.indexed_iter() {
+                assert!(
+                    (tmrt - attesa).abs() < 1e-3,
+                    "{postura:?}, {nx} × {ny} celle di {passo_m} m, Ora {ora}, \
+                     cella {cella:?}: Tmrt {tmrt}, attesa {attesa}"
+                );
+            }
+        }
+    }
+}
+
+/// On a short side of 7 cells the kernel takes 8 steps, the last one 7 cells
+/// away, and the cap must leave them all: water 7 rows away still cools the
+/// first row. Seated, the radius is 15 m, 7.5 cells of 2 m that the kernel
+/// rounds to 8. Standing it is 22 m, and the cap stops it at 8 steps: on 8
+/// rows, where the Corsa finished without the cap too, and on 9, where it
+/// panicked.
+#[test]
+fn il_limite_lascia_i_passi_che_il_nucleo_accetta() {
+    for (postura, ny) in [
+        (Postura::Seduta, 8),
+        (Postura::InPiedi, 8),
+        (Postura::InPiedi, 9),
+    ] {
+        let prima_riga = |nome: &str, superfici: Vec<Superficie>| {
+            let mut progetto = progetto_di_prova(20, vec![periodo("estate", 7, 15, 9)]);
+            progetto.scelte.postura = postura;
+            progetto.scenari[0].edifici.clear();
+            progetto.scenari[0].superfici = superfici;
+            let nome = format!("{nome}-{postura:?}-{ny}");
+            let (_, rapporto) = scrivi_ed_esegui(&nome, &sulla_griglia(progetto, 7, ny, 2.0));
+            assert_eq!(rapporto.corse[0].errore, None, "{nome}");
+            let campi = rapporto.corse[0].campi.as_ref().unwrap();
+            campi.temperatura_media_radiante[8].row(0).to_vec()
+        };
+        // The first row is the northernmost, and `y` grows northwards.
+        let y_min_m = 2.0 * (ny - 8) as f64;
+        let acqua = Superficie {
+            tipo: TipoSuperficie::Acqua,
+            impronta: vec![Rettangolo {
+                x_min_m: 0.0,
+                y_min_m,
+                x_max_m: 14.0,
+                y_max_m: y_min_m + 2.0,
+            }],
+        };
+        let asciutta = prima_riga("senza-acqua", vec![]);
+        let bagnata = prima_riga("con-acqua", vec![acqua]);
+        for (asciutta, bagnata) in asciutta.iter().zip(&bagnata) {
+            assert!(
+                asciutta - bagnata > 0.01,
+                "{postura:?}, 7 × {ny} celle: da {asciutta} a {bagnata} °C"
+            );
+        }
+    }
 }
 
 #[test]

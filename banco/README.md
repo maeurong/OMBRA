@@ -81,7 +81,7 @@ lo stesso errore, e il confronto gli darebbe ragione.
 ## Cosa non vede
 
 - `tmrt`, `kup`, `ldown` e `lup` nelle Ore di sole del quarto caso. Leggono il
-  suolo intorno alla cella fino a 22 celle di distanza, quindi su 16 celle
+  suolo intorno alla cella fino ai bordi della Griglia, quindi
   ciascuna metà risente dell'ombra dell'altra. Misurato: in quelle Ore
   differiscono da monte in tutte le colonne di una metà, e nessuna distanza
   dalla mezzeria basta a renderle esatte.

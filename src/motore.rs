@@ -954,8 +954,20 @@ impl<'a> PassoDelloScenario<'a> {
         let passo_m = ingressi.passo_m as f32;
         // Upstream `rust/src/pipeline.rs:415-416` at the pin, inside the
         // pyfunction `precompute_gvf_cache` that the extraction leaves out.
+        // The cap on the second radius is ours: the kernel stops it at the long
+        // side of the Griglia, and panics on a step past the short one. Along a
+        // side the last step lands one cell before the radius, hence the short
+        // side plus one. The cap holds in every direction: the farther ground
+        // along the long side is left out too.
+        // The first radius stays at 1 m. Where the second ends up with fewer
+        // cells, the ground weighs too little and by day Tmrt comes out low, by
+        // several degrees on 2 × 30 cells of 0.1 m.
         let altezza = ingressi.persona.height;
-        let (first_ht, second_ht) = (altezza.round().max(1.0), altezza * 20.0);
+        let lato_corto = forma.0.min(forma.1) as f32;
+        let (first_ht, second_ht) = (
+            altezza.round().max(1.0),
+            (altezza * 20.0).min((lato_corto + 1.0) * passo_m),
+        );
         let gvf = pool_a_un_thread().install(|| {
             precompute_gvf_geometry_cpu(
                 edifici.view(),
