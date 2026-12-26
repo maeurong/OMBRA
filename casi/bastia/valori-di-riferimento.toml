@@ -11,9 +11,9 @@ relazione = "materiale università/RELAZIONI/LA01.pdf, pagine 2-6"
 trascritto_da = "estrazione del testo del PDF, riletta e dettata durante la sessione di pianificazione"
 trascritto_il = 2026-08-31
 nota = """
-Nell'ambiente di lavoro non c'è un estrattore di PDF: i valori sono stati letti
-e dettati a mano. Ogni numero qui sotto porta l'ora e lo scenario a cui
-appartiene; dove la relazione è ambigua c'è una nota invece di una congettura.
+Valori trascritti a mano dal testo, poi corretti e completati con le legende
+delle mappe, alle pagine 3-5: vedi [legende]. Dove testo e legende danno valori
+diversi valgono le legende, e [incongruenze] li riporta tutti e due.
 """
 
 [ingressi]
@@ -88,100 +88,156 @@ Le altezze coincidono con i valori di zTop letti in LAB1.INX: 6 m per i due
 blocchi maggiori, 3 m per quello minore, 0 altrove.
 """
 
-# Temperatura dell'aria. Ogni riga porta il periodo, la grandezza, l'ora, e i
-# due scenari nell'ordine in cui la relazione li accosta.
+# Le sedici mappe di temperatura e vento. Nelle voci che seguono `pagina` è
+# quella della mappa, e `giorno` è la data della legenda, non del titolo: vedi
+# [incongruenze].
+[legende]
+relazione_sha256 = "b7f50f345d9bbdc02ad98c5231eb3810ee3cb1ed212aada77e9934d2913347c2"
+lette_il = 2026-12-26
+nota = """
+Lette a occhio sulle immagini ingrandite del PDF, alle pagine 3, 4 e 5. Ogni
+legenda riporta il minimo e il massimo della mappa, dieci classi di colore, la
+quota, la data e l'ora. Le classi hanno la stessa ampiezza; la prima e l'ultima
+sono aperte, e chiuse con quell'ampiezza ridanno il minimo e il massimo
+stampati, entro un centesimo, in tutte e sedici le mappe.
+"""
+
+# Temperatura potenziale dell'aria, che le legende (pagine 3 e 4) chiamano
+# Potential Air Temperature. Ogni voce porta il periodo, la grandezza, l'ora,
+# e i due scenari nell'ordine in cui la relazione li accosta.
 [[temperatura_aria]]
 periodo = "estate"
-giorno = 2021-07-15
+giorno = 2021-07-16
 grandezza = "massima"
 ora = "06:00"
 stato_di_fatto = 19.44
-interventi = 19.50
+interventi = 19.05  # 19,5 nel testo: vedi [incongruenze]
 unita = "°C"
+pagina = 3
 
 [[temperatura_aria]]
 periodo = "estate"
-giorno = 2021-07-15
+giorno = 2021-07-16
 grandezza = "massima"
 ora = "15:00"
 stato_di_fatto = 28.18
 interventi = 27.97
 unita = "°C"
+pagina = 3
+
+[[temperatura_aria]]
+periodo = "estate"
+giorno = 2021-07-16
+grandezza = "minima"
+ora = "06:00"
+stato_di_fatto = 18.73
+interventi = 17.44  # alle 15:00 nel testo: vedi [incongruenze]
+unita = "°C"
+pagina = 3
+
+[[temperatura_aria]]
+periodo = "estate"
+giorno = 2021-07-16
+grandezza = "minima"
+ora = "15:00"
+stato_di_fatto = 25.80
+interventi = 23.93
+unita = "°C"
+pagina = 3
 
 [[temperatura_aria]]
 periodo = "inverno"
-giorno = 2021-01-15
+giorno = 2021-01-16
 grandezza = "massima"
 ora = "06:00"
 stato_di_fatto = 3.13
 interventi = 4.24
 unita = "°C"
+pagina = 4
 
 [[temperatura_aria]]
 periodo = "inverno"
-giorno = 2021-01-15
+giorno = 2021-01-16
 grandezza = "massima"
 ora = "16:00"
 stato_di_fatto = 5.92
 interventi = 6.61
 unita = "°C"
+pagina = 4
 
 [[temperatura_aria]]
 periodo = "inverno"
-giorno = 2021-01-15
+giorno = 2021-01-16
 grandezza = "minima"
 ora = "06:00"
 stato_di_fatto = 2.96
 interventi = 2.80
 unita = "°C"
+pagina = 4
 
 [[temperatura_aria]]
 periodo = "inverno"
-giorno = 2021-01-15
+giorno = 2021-01-16
 grandezza = "minima"
 ora = "16:00"
 stato_di_fatto = 5.57
 interventi = 5.30
 unita = "°C"
+pagina = 4
 
-# Velocità del vento: la relazione pubblica la differenza massima introdotta
-# dagli interventi, non i due valori assoluti. Segno negativo: gli interventi
-# rallentano il vento.
+# Velocità del vento: il massimo della mappa nei due scenari, dalle legende
+# (pagine 4 e 5), e la differenza fra i due massimi. Il testo (pagina 5) dà
+# solo la differenza. Segno negativo: con gli interventi il massimo scende. Le
+# legende danno anche i minimi, da 0,01 a 0,03 m/s: qui non sono trascritti.
 [[vento]]
 periodo = "estate"
-giorno = 2021-07-15
+giorno = 2021-07-16
+grandezza = "massima"
 ora = "06:00"
-differenza_massima = -0.10
+stato_di_fatto = 2.00
+interventi = 1.93
+differenza = -0.07  # -0,1 nel testo: vedi [incongruenze]
 unita = "m/s"
+pagina = 4
 
 [[vento]]
 periodo = "estate"
-giorno = 2021-07-15
+giorno = 2021-07-16
+grandezza = "massima"
 ora = "15:00"
-differenza_massima = -0.12
+stato_di_fatto = 2.15
+interventi = 2.03
+differenza = -0.12
 unita = "m/s"
+pagina = 5
 
 [[vento]]
 periodo = "inverno"
-giorno = 2021-01-15
+giorno = 2021-01-16
+grandezza = "massima"
 ora = "06:00"
-differenza_massima = -0.05
+stato_di_fatto = 2.61
+interventi = 2.56
+differenza = -0.05
 unita = "m/s"
+pagina = 5
 
 [[vento]]
 periodo = "inverno"
-giorno = 2021-01-15
+giorno = 2021-01-16
+grandezza = "massima"
 ora = "16:00"
-differenza_massima = -0.07
+stato_di_fatto = 2.85
+interventi = 2.78
+differenza = -0.07
 unita = "m/s"
+pagina = 5
 
 [note]
-ambiguita = [
-  "Non è detto su quale estensione siano presi i massimi e i minimi: se sull'intera griglia, sui soli tre punti di osservazione, o su una sezione. I valori qui restano come pubblicati.",
-  "D'estate la relazione riporta solo i massimi, d'inverno massimi e minimi. La mancanza è della fonte, non della trascrizione.",
-  "L'ora del pomeriggio cambia con la stagione: 15:00 d'estate, 16:00 d'inverno. Presumibilmente l'ora del massimo, ma la relazione non lo dice.",
-  "Non è detta la quota a cui sono presi i valori. ENVI-met riporta di norma il primo livello utile sopra il suolo; senza il file di configurazione della simulazione non è verificabile.",
-  "Le corse durano 48 ore a partire dal giorno indicato: non è detto se le ore riportate appartengano al primo o al secondo giorno simulato.",
+lettura = [
+  "Massimi e minimi sono quelli dell'intera mappa, 50 × 50 m, all'ora indicata: non dei tre punti di osservazione, e non di tutta la giornata (legende, pagine 3-5).",
+  "I valori sono presi a 1,5 m dal suolo, il livello verticale k = 5 di ENVI-met (legende, pagine 3-5).",
+  "I periodi durano 48 ore (testo, pagina 2) e i valori sono del secondo giorno (legende, pagine 3-5).",
   "D'inverno gli interventi alzano il massimo (+1,11 °C alle 06:00) e abbassano il minimo (−0,16 °C alle 06:00): i due effetti hanno segno opposto, ed è così che la relazione li riporta.",
 ]
 
@@ -229,4 +285,9 @@ trovate = [
   "In ID_plants1D l'erba manca sotto tutti gli edifici e sotto 618 celle, mentre le istanze di vegetazione sono 616: due celle vuote non hanno né edificio né albero. Sono due sviste del disegno, non del formato.",
   "L'EPW è della stazione di Perugia (lat 43.08, lon 12.50) mentre il modello è a Bastia Umbra (lat 43.07, lon 12.56). La relazione non discute la distanza.",
   "Il file .INX non contiene i parametri della simulazione: giorni, durata, forcing e direzione del vento stanno solo nella relazione e nel file di configurazione .SIMX, che nel materiale del corso non c'è.",
+  "Massimo estivo delle 06:00 con gli interventi: 19,5 °C nel testo (pagina 3), 19,05 nella legenda della stessa pagina. Qui c'è 19,05, per due motivi. L'ultima classe di colore parte da 18,89 °C: se è larga 0,16 come le altre, arriva a 19,05. E il testo parla di temperature che scendono, mentre dai 19,44 dello stato di fatto a 19,5 salirebbero.",
+  "Minimi estivi: il testo (pagina 3) ne dà due, 18,73 °C alle 06:00 e 17,44 alle 15:00. Nelle legende della stessa pagina sono tutti e due delle 06:00, 18,73 nello stato di fatto e 17,44 con gli interventi. Alle 15:00 i minimi sono 25,80 nello stato di fatto e 23,93 con gli interventi, e il testo non li dà. Qui ci sono i quattro valori delle legende.",
+  "Massimo del vento estivo alle 06:00: per il testo (pagina 5) scende di 0,1 m/s, nelle legende (pagina 4) passa da 2,00 a 1,93, cioè scende di 0,07. Lo 0,1 del testo sembra un arrotondamento: qui c'è −0,07. Nelle altre tre voci del vento testo e legende concordano.",
+  "Ore delle mappe: per il testo (pagina 3) sono la più fredda e la più calda del giorno. Nei grafici ai tre punti di osservazione (pagine 6-14) la temperatura massima cade invece una o due ore prima dell'ora della mappa, e d'estate anche la minima. D'inverno, allo stato di fatto, il punto 3 tocca 6,3 °C alle 14:00 (pagina 14), mentre il massimo dell'intera mappa alle 16:00 è 5,92 (pagina 4).",
+  "I titoli sopra le mappe (pagine 3-5) portano il 15 luglio e il 15 gennaio, il giorno in cui parte il periodo; le legende portano il 16. Temperature e vento hanno qui il `giorno` delle legende, [[periodi]] quello di partenza.",
 ]

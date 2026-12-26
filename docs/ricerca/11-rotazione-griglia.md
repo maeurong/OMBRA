@@ -183,7 +183,7 @@ Minimi e massimi sono presi sull'intera mappa, al livello `k = 5`, cioè a 1,5 m
 giorno simulato (16 luglio e 16 gennaio). La legenda estiva delle 6 dà 19,05 °C di massimo per gli
 interventi, mentre il testo della relazione e il TOML dicono 19,50. Le legende danno anche i minimi
 estivi, che il TOML dà per mancanti. I campi `giorno` del TOML portano il primo giorno, cioè
-l'inizio della simulazione. `[M]` Va corretto a parte.
+l'inizio della simulazione. `[M]` Va corretto a parte: fatto il 2026-12-26.
 
 ## 4. Quanto cambia
 
