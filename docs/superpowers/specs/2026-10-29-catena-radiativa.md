@@ -365,8 +365,13 @@ bandiera anche quando non ha potuto girare.
 3. **Il cielo aperto torna con il file meteo.** In ogni Ora con il sole, nella cella
    illuminata con lo Sky view factor più alto, K↓ si confronta con DNI · sin h + DHI
    del record. Il Giornale scrive lo scarto massimo, con la sua Ora e la sua cella.
+   Dalla 0.6.0 il confronto è un altro: in ogni cella al sole K↓ deve stare fra due
+   limiti fisici, senza una soglia misurata su Bastia, e il Giornale scrive quante
+   celle-Ora ne escono e qual è la prima
+   ([Come entra la rotazione della Griglia nel calcolo del sole](https://github.com/maeurong/OMBRA/issues/81)).
 
-Le soglie della prima e della terza si misurano su Bastia nel piano.
+La soglia della prima si misura su Bastia nel piano; quella della terza è servita
+fino alla 0.5.0.
 
 ### Vocabolario e lingua
 
@@ -484,7 +489,9 @@ Una tolleranza si allenta solo con una misura scritta accanto.
 - su quale lato del gradino cade il Muro: la lettura di `findwalls` dice la cella
   bassa, fuori dall'impronta, la docstring di monte il contrario. È il primo test, e
   conteggi e casi degeneri si riscrivono se lo smentisce;
-- le soglie delle verifiche delle due ombre e del cielo aperto, su Bastia;
+- le soglie delle verifiche delle due ombre e del cielo aperto, su Bastia; quella del
+  cielo aperto è servita fino alla 0.5.0
+  ([Come entra la rotazione della Griglia nel calcolo del sole](https://github.com/maeurong/OMBRA/issues/81));
 - quanto la classe 2 sotto i tetti sposta la Tmrt al suolo;
 - la Trasmissività verso il cielo rimessa nella formula di monte in `f32`;
 - quanto pesa l'unica Trasmissività verso il cielo per tutte le patch coperte;

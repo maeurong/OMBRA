@@ -22,8 +22,8 @@ pub fn cartella() -> PathBuf {
         .join("record")
 }
 
-/// The reference case read from `casi/bastia/progetto` (`ombra::progetto::leggi`,
-/// src/progetto.rs:339), with the `meteo` of its two Periodi swapped for the
+/// The reference case read from `casi/bastia/progetto` by
+/// `ombra::progetto::leggi`, with the `meteo` of its two Periodi swapped for the
 /// synthetic files of `strumenti/record/genera.py meteo-48-ore`: the real file
 /// is not in the repository, so a Corsa in CI will run on these.
 pub fn caso_con_meteo_sintetico() -> Progetto {

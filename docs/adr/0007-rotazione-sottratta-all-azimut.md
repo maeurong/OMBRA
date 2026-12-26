@@ -1,11 +1,11 @@
 # La rotazione della Griglia si sottrae all'azimut del sole
 
 Una [Griglia](../../CONTEXT.md) si può ruotare rispetto al nord, per disegnare lungo gli edifici:
-quella di Bastia lo è di 21°. Fino alla 0.5.0 il binario legge `rotazione_gradi` ma dà al Motore
-l'azimut vero, e il Motore lo conta dall'asse `y` della Griglia. A Bastia il sole sta quindi 21°
-fuori posto, e nelle Ore di sole il 18–22% delle celle-Ora ha lo stato d'ombra sbagliato. La misura
-è in [`docs/ricerca/11-rotazione-griglia.md`](../ricerca/11-rotazione-griglia.md), la decisione è
-stata presa nel ticket
+quella di Bastia lo è di 21°. Fino alla 0.5.0 il binario leggeva `rotazione_gradi` ma dava al Motore
+l'azimut vero, e il Motore lo conta dall'asse `y` della Griglia. A Bastia il sole stava quindi 21°
+fuori posto, e nelle Ore di sole il 18–22% delle celle-Ora aveva lo stato d'ombra sbagliato. La
+misura è in [`docs/ricerca/11-rotazione-griglia.md`](../ricerca/11-rotazione-griglia.md), la
+decisione è stata presa nel ticket
 [Come entra la rotazione della Griglia nel calcolo del sole](https://github.com/maeurong/OMBRA/issues/81).
 
 Si decide:
@@ -17,7 +17,7 @@ Si decide:
   raster restano come sono, e tutto ciò che nel Motore ha una direzione si conta dagli assi della
   Griglia.
 
-La sottrazione entrerà nel binario con la 0.6.0.
+La sottrazione è nel binario dalla 0.6.0.
 
 ## Perché non le alternative
 
@@ -36,21 +36,21 @@ edifici disegnati lungo la Griglia finirebbero comunque a gradini nei raster.
 nord», detto delle righe di un raster, vuol dire dal nord del disegno, che a Bastia sta 21° a est di
 quello vero.
 
-**I risultati di un Progetto con la Griglia ruotata cambieranno fra la 0.5.0 e la 0.6.0.** Con
+**I risultati di un Progetto con la Griglia ruotata cambiano fra la 0.5.0 e la 0.6.0.** Con
 rotazione zero i campi calcolati restano gli stessi. L'Impronta prende la versione del binario, e la
-versione salirà nel commit che aggiunge la sottrazione, come per gli ADR
+versione è salita nel commit che ha aggiunto la sottrazione, come per gli ADR
 [0005](0005-il-sole-al-centro-dell-ora.md) e [0006](0006-chiome-riunite.md). Le Corse di Bastia
 calcolate fino alla 0.5.0 hanno il sole fuori posto di 21°.
 
 **Nessuna verifica della Corsa vede una rotazione sbagliata.** Motore e geometria leggono lo stesso
-azimut, quindi sbagliano insieme. Che la sottrazione abbia il segno giusto lo proveranno due test.
-Una rotazione scritta male nel Progetto resterà invisibile al calcolo: il Giornale scriverà quella
-applicata, e il controllo tocca a chi legge.
+azimut, quindi sbagliano insieme. Che la sottrazione abbia il segno giusto lo provano i test con la
+Griglia ruotata di 90°. Una rotazione scritta male nel Progetto resta invisibile al calcolo: il
+Giornale scrive quella applicata, e il controllo tocca a chi legge.
 
 **Con la [Postura](../../CONTEXT.md) `seduta` la persona guarda lungo gli assi della Griglia.** Il
-Motore dà al corpo quattro facce e le allinea agli assi. Su un sito vuoto, con il meteo di Perugia,
-la Tmrt cambia al più di 2,3 °C secondo la direzione in cui la persona guarda. Il Giornale lo
-dichiarerà.
+Motore dà al corpo quattro facce e le allinea agli assi. Su un sito vuoto, con il meteo di Perugia
+nelle 48 Ore dal 15 luglio, guardare in una direzione diversa dagli assi di Bastia sposta la Tmrt al
+più di 2,3 °C. Il Giornale lo dichiara.
 
 **Il vento resta riferito al nord.** Oggi la sua direzione arriva solo al Giornale. Un calcolo che la
 usasse dovrà sottrarre la rotazione anche lì.
