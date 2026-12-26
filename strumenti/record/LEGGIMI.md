@@ -39,7 +39,7 @@ Su questo Mac `cargo` sta in `/opt/homebrew/bin`, altrove di solito in
 `tests/record/` li committa il controller, non Mario.
 
 Per una parte sola, al posto di `tutto`: `sole`, `scalari`, `suolo`, `muri`,
-`svfalfa` o `stato`. Il generatore si ferma se manca `-I`, se la wheel
+`svfalfa`, `stato` o `bastia`. Il generatore si ferma se manca `-I`, se la wheel
 installata non è la 0.1.0b101 o se `vendor/solweig/PROVENIENZA.toml` indica un
 altro commit.
 
@@ -53,13 +53,14 @@ altro commit.
 | `muri` | `muri-<caso>.toml` e `.f32`, sette casi | `findwalls` e `filter1Goodwin_as_aspect_v3` |
 | `svfalfa` | `svfalfa.toml` e `.f32` | `resolve_svf` |
 | `stato` | `stato.toml` | `ThermalState.initial`, più il `timestep_dec` ricomposto da `timeseries.py:465-466` e `:588` |
+| `bastia` | `bastia-<periodo>-<postura>.toml` e `.f32`, tre Corse | `solweig.calculate`, e `compute_utci_grid` per i Punti |
 
 Ogni record porta il pin, la wheel, la versione di `numpy`, il comando che lo
 rigenera e le righe di monte da cui viene. Gli ingressi stanno accanto alle
 uscite. Un `.f32` contiene gli strati elencati in `strati`, in `f32`
 little-endian, riga per riga, con la riga 0 a nord.
 
-Tre parti non si limitano a chiamare una funzione intera di monte.
+Quattro parti non si limitano a chiamare una funzione intera di monte.
 
 `scalari`: `dectime`, `snup`, `rad_g0`, `zen_deg`, `is_daytime` e `jday` sono variabili
 locali di `calculate_core_fused` (`computation.py:308`, `:340-364`,
@@ -75,6 +76,12 @@ generatore ripete quelle righe e scrive i due valori.
 `muri`: lo strato `costruite`, l'altezza degli Edifici sul suolo, non viene da
 monte. Lo definisce il generatore insieme al DSM di ogni caso, perché i
 conteggi dei Muri di OMBRA lo chiedono come ingresso.
+
+`bastia`: la wheel orienta male i Muri vicino al bordo della Griglia, 7 su 116,
+perché lì scambia gli argomenti di `atan2`
+([L'orientamento dei Muri vicino al bordo della Griglia](https://github.com/maeurong/OMBRA/issues/82)).
+Il generatore ne ricalcola l'orientamento con l'ordine di `umep-solweig`, lo stesso
+di OMBRA. Tutto il resto del calcolo è della wheel.
 
 ## Se si ferma
 
