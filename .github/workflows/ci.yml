@@ -43,5 +43,7 @@ jobs:
         run: cargo test -p ombra --all-features -- --nocapture
 
       # Where the material is on disk — a developer machine, not this runner —
-      # the same suite runs the ignored checks too:
-      #   cargo test -- --include-ignored
+      # the checks that read it run by name:
+      #   cargo test -p ombra --test da_inx --test meteo -- --ignored
+      # Not `--include-ignored` over the whole suite: it would also start the
+      # bench of the Verifica del Motore, which takes hours.

@@ -1508,10 +1508,10 @@ const GIRO_PER_IL_VERSO_GRADI: f64 = 12.0;
 
 /// Least disagreement, in cells, that turning the geometric shadow by
 /// [`GIRO_PER_IL_VERSO_GRADI`] either way must add for
-/// [`scarto_dalla_geometria`] to measure the pair. On the bench the NOTA of
-/// `[verifica_motore]` describes, the most it strays with no error is 17.5° with
-/// no minimum, 12.5° with 8 cells, 9° with 20 and 8.5° with 30, which measures
-/// 6% fewer pairs than 20.
+/// [`scarto_dalla_geometria`] to measure the pair. On the bench of
+/// `src/corsa/prove/banco_del_motore.rs` the most it strays with no error is
+/// 17.5° with no minimum, 12.5° with 8 cells, 9° with 20 and 8.5° with 30,
+/// which measures 6% fewer pairs than 20.
 const CELLE_PER_IL_VERSO: f64 = 20.0;
 
 /// Whether turning the geometric shadow by [`GIRO_PER_IL_VERSO_GRADI`] adds
@@ -3421,6 +3421,8 @@ pub fn esegui_progetto(dir: impl AsRef<Path>) -> Result<Rapporto, CorsaError> {
 mod prove {
     use super::*;
 
+    mod banco_del_motore;
+
     fn raster(righe: [[f32; 2]; 2]) -> Raster {
         Raster::from_shape_fn((2, 2), |(r, c)| righe[r][c])
     }
@@ -4389,8 +4391,8 @@ mod prove {
         }
     }
 
-    /// The most [`scarto_dalla_geometria`] strays with no error, on shadows of
-    /// any length (docs/ricerca/08-secondo-modo-ombra.md:114).
+    /// The most [`scarto_dalla_geometria`] strays with no error on the bench of
+    /// [`banco_del_motore`], whatever the length of the shadow.
     const RUMORE_DICHIARATO_GRADI: f64 = 9.0;
 
     #[test]

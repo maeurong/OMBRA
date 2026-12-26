@@ -147,7 +147,9 @@ jobs:
             echo "Leggere i messaggi qui sopra e decidere, **non aggiornare per abitudine**: il"
             echo "commit vendorato e' pinnato anche perche' il Giornale cita per versione la"
             echo "validazione del nucleo, e cambiarlo cambia cio' che quella citazione afferma."
-            echo "Se si aggiorna, va rifatto il confronto di parita' e va aggiornato"
+            echo "Se si aggiorna, va rifatto il confronto di parita', va rilanciato a mano il"
+            echo "banco della Verifica del Motore (il comando e' in testa a"
+            echo "\`src/corsa/prove/banco_del_motore.rs\`) e va aggiornato"
             echo "\`vendor/solweig/PROVENIENZA.toml\`."
             echo
             echo "Se invece va bene cosi', chiudere questa issue: il controllo la riaprira'"
