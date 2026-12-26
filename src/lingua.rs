@@ -470,8 +470,9 @@ pub const ITALIANO: Messaggi = Messaggi {
         format!(
             "una soglia di {soglia} gradi per la Verifica del Motore non è valida: dev'essere un \
              numero da 4 a 45. Sotto i 4 gradi si avvicina al rumore della misura, 3,5 gradi \
-             nelle prove; oltre i 45 la ricerca dello scarto si ferma. Correggi \
-             «soglia_del_motore_gradi» nella sezione [verifiche] di progetto.toml"
+             sul banco di prova; sopra i 45 si avvicina al limite entro cui si cerca lo scarto, \
+             48 gradi. Correggi «soglia_del_motore_gradi» nella sezione [verifiche] di \
+             progetto.toml"
         )
     },
     parte_dello_scenario: |parte| match parte {
@@ -871,9 +872,9 @@ pub const INGLESE: Messaggi = Messaggi {
     },
     progetto_soglia_del_motore: |soglia| {
         format!(
-            "a threshold of {soglia} degrees for the Motore check is not valid: it must be a \
+            "a threshold of {soglia} degrees for [verifica_motore] is not valid: it must be a \
              number from 4 to 45. Below 4 degrees it nears the noise of the measure, 3.5 degrees \
-             in the trials; past 45 the search for the turn stops. Correct \
+             on the test bench; above 45 it nears the limit of the search, 48 degrees. Correct \
              \"soglia_del_motore_gradi\" in the [verifiche] section of progetto.toml"
         )
     },

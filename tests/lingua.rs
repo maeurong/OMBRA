@@ -407,7 +407,11 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
         ProgettoError::SogliaDelMotore(_) => vec![
             ("3.9 gradi", "3.9 degrees"),
             ("da 4 a 45", "from 4 to 45"),
-            ("3,5 gradi nelle prove", "3.5 degrees in the trials"),
+            (
+                "3,5 gradi sul banco di prova",
+                "3.5 degrees on the test bench",
+            ),
+            ("Verifica del Motore", "[verifica_motore]"),
             ("«soglia_del_motore_gradi»", "\"soglia_del_motore_gradi\""),
             uguale("[verifiche]"),
         ],

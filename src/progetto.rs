@@ -246,8 +246,8 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
     if !(p.scelte.soglia_del_muro_m.is_finite() && p.scelte.soglia_del_muro_m >= 0.5) {
         return Err(ProgettoError::SogliaDelMuro(p.scelte.soglia_del_muro_m));
     }
-    // Under 4° the threshold nears the noise of the measure, 3.5°; past 45° the
-    // search for the turn stops (maeurong/OMBRA#75). A NaN is in no range.
+    // Under 4° the threshold nears the noise of the measure, 3.5°; past 45° it
+    // nears the end of the search, 48° (maeurong/OMBRA#75). A NaN is in no range.
     let soglia_del_motore = p.verifiche.soglia_del_motore_gradi;
     if !(4.0..=45.0).contains(&soglia_del_motore) {
         return Err(ProgettoError::SogliaDelMotore(soglia_del_motore));
