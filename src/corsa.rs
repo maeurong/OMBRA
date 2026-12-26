@@ -1475,22 +1475,23 @@ fn cella_del_punto((x, y): (f64, f64), ny: usize) -> Option<(usize, usize)> {
         .then(|| (ny - 1 - da_sud as usize, colonna as usize))
 }
 
-/// How far, in degrees, [`verso_geometrico`] turns the geometric shadow either
-/// way, and its two steps: every [`PASSO_GROSSO_GRADI`] over the whole range,
-/// then every [`PASSO_FINE_GRADI`] within one coarse step of the best.
+/// How far, in degrees, [`scarto_dalla_geometria`] turns the geometric shadow
+/// either way, and its two steps: every [`PASSO_GROSSO_GRADI`] over the whole
+/// range, then every [`PASSO_FINE_GRADI`] within one coarse step of the best.
 const RICERCA_GRADI: f64 = 45.0;
 const PASSO_GROSSO_GRADI: f64 = 3.0;
 const PASSO_FINE_GRADI: f64 = 0.5;
 
 /// The turn of the geometric shadow, either way, whose cost in cells tells
-/// whether [`verso_geometrico`] can measure a pair.
+/// whether [`scarto_dalla_geometria`] can measure a pair.
 const GIRO_PER_IL_VERSO_GRADI: f64 = 12.0;
 
 /// Least disagreement, in cells, that turning the geometric shadow by
-/// [`GIRO_PER_IL_VERSO_GRADI`] either way must add for [`verso_geometrico`]
-/// to measure the pair. On the bench the NOTA of `[verifica_ombra]` describes,
-/// the most it strays with no error is 17.5° with no minimum, 12.5° with 8
-/// cells, 9° with 20 and 8.5° with 30, which measures 6% fewer pairs than 20.
+/// [`GIRO_PER_IL_VERSO_GRADI`] either way must add for
+/// [`scarto_dalla_geometria`] to measure the pair. On the bench the NOTA of
+/// `[verifica_ombra]` describes, the most it strays with no error is 17.5° with
+/// no minimum, 12.5° with 8 cells, 9° with 20 and 8.5° with 30, which measures
+/// 6% fewer pairs than 20.
 const CELLE_PER_IL_VERSO: f64 = 20.0;
 
 /// Whether turning the geometric shadow by [`GIRO_PER_IL_VERSO_GRADI`] adds
@@ -1531,7 +1532,7 @@ fn insensibile(aggiunte: f64) -> bool {
 /// shadow falls where the geometry puts it, which is the direction of the rows
 /// and the azimuth convention, and not whether the sun itself or the rotation is
 /// right.
-fn verso_geometrico(
+fn scarto_dalla_geometria(
     impronta: &[(Range<usize>, Range<usize>)],
     isolata: &OmbraIsolata,
     ny: usize,
@@ -1809,7 +1810,7 @@ struct VersiDelleOmbre {
     coperte: usize,
     /// The Corsa's shadow against the expected one, [`verso_dell_edificio`].
     dall_attesa: Scarti,
-    /// The Motore's shadow against the geometric one, [`verso_geometrico`]:
+    /// The Motore's shadow against the geometric one, [`scarto_dalla_geometria`]:
     /// reported, never raising the flag.
     geometrico: Scarti,
     /// (Edificio, Ora) of the first pair over [`SCARTO_AMMESSO_GRADI`].
@@ -2663,9 +2664,14 @@ fn marcia(
                 };
                 versi.osserva(ora as usize, edificio, verso);
                 if let Lunghezza::Rapporto(_) = lunghezza {
-                    if let Some(scarto) =
-                        verso_geometrico(impronta, isolata, forma.0, attesa, griglia.passo_m, sole)
-                    {
+                    if let Some(scarto) = scarto_dalla_geometria(
+                        impronta,
+                        isolata,
+                        forma.0,
+                        attesa,
+                        griglia.passo_m,
+                        sole,
+                    ) {
                         versi.osserva_geometrico(scarto.abs());
                     }
                 }
@@ -4149,7 +4155,7 @@ mod prove {
                     finestra: (0..61, 0..61),
                     celle: ombra_a_mano(&t.impronta, 61, attesa, azimut + girata),
                 };
-                let delta = verso_geometrico(&t.impronta, &isolata, 61, attesa, 1.0, s);
+                let delta = scarto_dalla_geometria(&t.impronta, &isolata, 61, attesa, 1.0, s);
                 assert!(
                     delta.is_some_and(|d| (d - girata).abs() <= PASSO_FINE_GRADI),
                     "{rettangoli:?} {azimut}: {delta:?}"
@@ -4186,8 +4192,8 @@ mod prove {
                     .collect(),
             };
             assert!(accorciata.celle.len() < intera.celle.len());
-            let prima = verso_geometrico(&t.impronta, &intera, 61, attesa, 1.0, s);
-            let dopo = verso_geometrico(&t.impronta, &accorciata, 61, attesa, 1.0, s);
+            let prima = scarto_dalla_geometria(&t.impronta, &intera, 61, attesa, 1.0, s);
+            let dopo = scarto_dalla_geometria(&t.impronta, &accorciata, 61, attesa, 1.0, s);
             assert!(
                 prima
                     .zip(dopo)
@@ -4217,7 +4223,7 @@ mod prove {
                 |_| true,
                 &illuminata,
             ),
-            verso_geometrico(
+            scarto_dalla_geometria(
                 &b.impronta,
                 &isolata,
                 41,
@@ -4322,7 +4328,7 @@ mod prove {
         }
     }
 
-    /// The most [`verso_geometrico`] strays with no error, as the NOTA of
+    /// The most [`scarto_dalla_geometria`] strays with no error, as the NOTA of
     /// `[verifica_ombra]` declares it.
     const RUMORE_DICHIARATO_GRADI: f64 = 9.0;
 
@@ -4341,7 +4347,8 @@ mod prove {
                     let s = sole(altezza, 3.0 * f64::from(k));
                     let attesa = ombra_attesa_m(10.0, s);
                     let isolata = ombra_isolata(&t.costruite, &t.impronta, passo, attesa, s);
-                    let scarto = verso_geometrico(&t.impronta, &isolata, 81, attesa, passo, s);
+                    let scarto =
+                        scarto_dalla_geometria(&t.impronta, &isolata, 81, attesa, passo, s);
                     misurate += usize::from(scarto.is_some());
                     assert!(
                         scarto.is_none_or(|d| d.abs() <= RUMORE_DICHIARATO_GRADI),
@@ -4367,7 +4374,7 @@ mod prove {
             let s = sole(altezza, 160.0);
             let attesa = ombra_attesa_m(10.0, s);
             let isolata = ombra_isolata(&b.costruite, &b.impronta, 1.0, attesa, s);
-            verso_geometrico(&b.impronta, &isolata, 41, attesa, 1.0, s)
+            scarto_dalla_geometria(&b.impronta, &isolata, 41, attesa, 1.0, s)
         };
         assert_eq!(misura(75.0), None);
         assert!(misura(30.0).is_some());
@@ -4417,7 +4424,7 @@ mod prove {
             let s = sole(altezza, azimut);
             let attesa = ombra_attesa_m(f64::from(h), s);
             let isolata = ombra_isolata(&t.costruite, &t.impronta, passo, attesa, s);
-            let scarto = verso_geometrico(&t.impronta, &isolata, lato, attesa, passo, s);
+            let scarto = scarto_dalla_geometria(&t.impronta, &isolata, lato, attesa, passo, s);
             assert!(
                 scarto.is_some_and(|d| d.abs() <= RUMORE_DICHIARATO_GRADI),
                 "{rettangoli:?}: {scarto:?}"
@@ -4431,13 +4438,13 @@ mod prove {
         let isolata = ombra_isolata(&t.costruite, &t.impronta, 2.0, attesa, s);
         assert!(!isolata.celle.is_empty());
         assert_eq!(
-            verso_geometrico(&t.impronta, &isolata, 101, attesa, 2.0, s),
+            scarto_dalla_geometria(&t.impronta, &isolata, 101, attesa, 2.0, s),
             None
         );
     }
 
     #[test]
-    fn un_oggetto_altissimo_non_blocca_il_verso_geometrico() {
+    fn un_oggetto_altissimo_non_blocca_la_verifica_del_motore() {
         // A raster 10 m high under an object of 1e30 m: the length check
         // flags the pair, and the direction must not walk 1e30 cells.
         let b = blocco(41, 19..22, 19..22, 10.0);
@@ -4445,12 +4452,12 @@ mod prove {
         let isolata = ombra_isolata(&b.costruite, &b.impronta, 1.0, 1e30, s);
         assert!(!isolata.celle.is_empty());
         assert_eq!(
-            verso_geometrico(&b.impronta, &isolata, 41, 1e30, 1.0, s),
+            scarto_dalla_geometria(&b.impronta, &isolata, 41, 1e30, 1.0, s),
             None
         );
         // A NaN length would walk forever too: f64::min drops the NaN.
         assert_eq!(
-            verso_geometrico(&b.impronta, &isolata, 41, f64::NAN, 1.0, s),
+            scarto_dalla_geometria(&b.impronta, &isolata, 41, f64::NAN, 1.0, s),
             None
         );
     }
@@ -4459,10 +4466,9 @@ mod prove {
     fn la_guardia_lascia_misurare_un_ombra_lunga_e_valida() {
         // 30 m cast 130 m north-west across a Griglia of 101, against 185 m
         // expected: a Motore short of the expected length but in range, which
-        // the guard must leave to the second mode. 0.65 × 185 = 120.25 lies
-        // between a side of the Griglia and its rows plus columns, 1.15 × 185 =
-        // 212.75 above both: a guard on one side, or on the upper bound, takes
-        // the pair.
+        // the guard must let through. 0.65 × 185 = 120.25 lies between a side of
+        // the Griglia and its rows plus columns, 1.15 × 185 = 212.75 above both:
+        // a guard on one side, or on the upper bound, takes the pair.
         let b = blocco(101, 96..99, 96..99, 30.0);
         let s = sole(30.0_f64.atan2(130.0).to_degrees(), 135.0);
         let attesa = 185.0;
@@ -4475,7 +4481,7 @@ mod prove {
             "{r}"
         );
         assert_eq!(
-            verso_geometrico(&b.impronta, &isolata, 101, attesa, 1.0, s),
+            scarto_dalla_geometria(&b.impronta, &isolata, 101, attesa, 1.0, s),
             Some(0.0)
         );
     }
