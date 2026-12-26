@@ -257,16 +257,26 @@ fn un_argomento_di_troppo_e_un_errore_e_non_un_argomento_ignorato() {
 }
 
 #[test]
-fn un_argomento_che_manca_viene_nominato() {
-    let esito = ombra(&["--lingua", "it", "costruisci"]);
-    assert_eq!(codice(&esito), USO_SBAGLIATO);
-    assert!(
-        errori(&esito).contains("<modello.inx>"),
-        "{}",
-        errori(&esito)
-    );
-    let esito = ombra(&["--lingua", "it", "costruisci", "modello.inx"]);
-    assert!(errori(&esito).contains("<cartella>"), "{}", errori(&esito));
+fn un_argomento_che_manca_ha_il_nome_che_gli_da_l_aiuto() {
+    for (lingua, manca, modello, cartella) in [
+        ("it", "errore: manca", "<modello.inx>", "<cartella>"),
+        ("en", "error: missing", "<model.inx>", "<folder>"),
+    ] {
+        let casi: [(&[&str], &str); 4] = [
+            (&["costruisci"], modello),
+            (&["costruisci", "modello.inx"], cartella),
+            (&["esegui"], cartella),
+            (&["interroga"], "<giornale.toml>"),
+        ];
+        for (comando, nome) in casi {
+            let esito = ombra(&[&["--lingua", lingua], comando].concat());
+            assert_eq!(codice(&esito), USO_SBAGLIATO);
+            let detto = errori(&esito);
+            let (errore, aiuto) = detto.split_once('\n').expect("l'aiuto segue l'errore");
+            assert_eq!(errore, format!("{manca} {nome}"));
+            assert!(aiuto.contains(nome), "{nome} non è nell'aiuto: {aiuto}");
+        }
+    }
 }
 
 #[test]
@@ -711,4 +721,99 @@ fn esegui_esce_con_uno_se_anche_una_sola_corsa_fallisce() {
         "{detto}"
     );
     assert_eq!(detto.matches("giornale: ").count(), 2, "{detto}");
+}
+
+#[test]
+fn ogni_comando_che_fallisce_lo_dice_nella_lingua_chiesta() {
+    // One row for each error that stops a whole command: reading the `.INX`,
+    // converting it, writing the Progetto, running it. The failure of a single
+    // Corsa has the next test.
+    let dir = tempdir("cli-errori-nelle-due-lingue");
+    let buono = fs::read_to_string(scrivi_inx(&dir)).unwrap();
+    let con = |nome: &str, da: &str, a: &str| -> String {
+        assert!(buono.contains(da), "il modello non ha «{da}»");
+        let percorso = dir.join(nome);
+        fs::write(&percorso, buono.replace(da, a)).unwrap();
+        percorso.to_str().unwrap().to_owned()
+    };
+    let non_numero = con("non-numero.INX", "<grids-I> 4", "<grids-I> quattro");
+    let due_passi = con("due-passi.INX", "<dy> 1.00000", "<dy> 2.00000");
+    let una_cella = con("una-cella.INX", "<grids-I> 4", "<grids-I> 1");
+    let uscita_dir = dir.join("mai-scritto");
+    let uscita_dir = uscita_dir.to_str().unwrap();
+
+    let progetto = dir.join("progetto");
+    fs::create_dir(&progetto).unwrap();
+    scrivi_progetto(&progetto);
+    let manifesto = progetto.join("progetto.toml");
+    let testo = fs::read_to_string(&manifesto).unwrap();
+    fs::write(&manifesto, testo.replace("nx = 6", "nx = 1")).unwrap();
+    let progetto = progetto.to_str().unwrap();
+
+    let casi: [(&[&str], &str, &str); 4] = [
+        (
+            &["costruisci", &non_numero, uscita_dir],
+            "«quattro» non è un numero",
+            "'quattro' is not a number",
+        ),
+        (
+            &["costruisci", &due_passi, uscita_dir],
+            "la Griglia di OMBRA ha un passo solo",
+            "the Griglia of OMBRA has a single step",
+        ),
+        (
+            &["costruisci", &una_cella, uscita_dir],
+            "griglia non valida: nx e ny devono essere almeno 2",
+            "the Griglia is not valid: nx and ny must be at least 2",
+        ),
+        (
+            &["esegui", progetto],
+            "progetto: griglia non valida: nx e ny devono essere almeno 2",
+            "Progetto: the Griglia is not valid: nx and ny must be at least 2",
+        ),
+    ];
+    for (comando, italiano, inglese) in casi {
+        for (lingua, prefisso, atteso) in [("it", "errore: ", italiano), ("en", "error: ", inglese)]
+        {
+            let esito = ombra(&[&["--lingua", lingua], comando].concat());
+            let detto = errori(&esito);
+            assert_eq!(codice(&esito), 1, "{detto}");
+            assert!(detto.starts_with(prefisso), "{detto}");
+            assert!(
+                detto.contains(atteso),
+                "{lingua}: manca «{atteso}» in {detto}"
+            );
+        }
+    }
+}
+
+#[test]
+fn una_corsa_fallita_parla_la_lingua_chiesta_e_il_suo_giornale_italiano() {
+    let dir = tempdir("cli-corsa-fallita-in-inglese");
+    scrivi_progetto(&dir);
+    let mut progetto = ombra::progetto::leggi(&dir).unwrap();
+    progetto.periodi[0].meteo = "non-esiste.epw".into();
+    ombra::progetto::scrivi(&dir, &progetto).unwrap();
+
+    let esito = ombra(&["--lingua", "en", "esegui", dir.to_str().unwrap()]);
+    let detto = uscita(&esito);
+    assert_eq!(codice(&esito), 1, "{detto}");
+    assert!(
+        detto.contains("estate: failed — the weather file non-esiste.epw is not there"),
+        "{detto}"
+    );
+    // The reason quoted in that sentence is an error of its own.
+    assert!(!detto.contains("non si legge"), "{detto}");
+
+    // The language of the terminal does not change what the Giornale says.
+    let giornale = detto
+        .lines()
+        .find_map(|r| r.trim().strip_prefix("giornale: "))
+        .expect("il rapporto porta il percorso del Giornale");
+    let tabella = rileggi(Path::new(giornale));
+    let errore = tabella["conclusione"]["errore"].as_str().unwrap();
+    assert!(
+        errore.starts_with("il file meteo non-esiste.epw non c'è"),
+        "{errore}"
+    );
 }

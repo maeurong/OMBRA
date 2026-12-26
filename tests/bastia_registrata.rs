@@ -277,7 +277,7 @@ fn campi_di_bastia(
         &etichetta,
     )
     .expect("il Giornale si scrive");
-    assert_eq!(esito.errore, None, "{etichetta}");
+    assert!(esito.errore.is_none(), "{etichetta}: {:?}", esito.errore);
     esito.campi.expect("una Corsa riuscita ha i campi")
 }
 

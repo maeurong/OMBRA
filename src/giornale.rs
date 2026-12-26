@@ -20,6 +20,7 @@
 
 use crate::derivazione::Raster;
 use crate::dominio::{FonteAltezza, Scenario};
+use crate::lingua::{Messaggi, ITALIANO};
 use crate::motore::VersioneMotore;
 use serde::Serialize;
 use std::fmt;
@@ -27,6 +28,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+/// Why a Giornale was not written. The texts are in `src/lingua.rs`, except for
+/// what the system said, which `Io` repeats: [`fmt::Display`] speaks Italian,
+/// [`GiornaleError::messaggio`] any language.
 #[derive(Debug)]
 pub enum GiornaleError {
     Io {
@@ -40,19 +44,22 @@ pub enum GiornaleError {
     Collegamento(PathBuf),
 }
 
+impl GiornaleError {
+    /// The message in the language of `m`.
+    pub fn messaggio(&self, m: &Messaggi) -> String {
+        match self {
+            Self::Io { percorso, causa } => format!("{}: {causa}", percorso.display()),
+            Self::Sezione { sezione, causa } => (m.giornale_sezione)(sezione, causa),
+            Self::Collegamento(percorso) => {
+                (m.giornale_collegamento)(&percorso.display().to_string())
+            }
+        }
+    }
+}
+
 impl fmt::Display for GiornaleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Io { percorso, causa } => write!(f, "{}: {causa}", percorso.display()),
-            Self::Sezione { sezione, causa } => {
-                write!(f, "la sezione [{sezione}] non diventa TOML: {causa}")
-            }
-            Self::Collegamento(percorso) => write!(
-                f,
-                "{}: un Giornale non scrive attraverso un collegamento simbolico",
-                percorso.display()
-            ),
-        }
+        f.write_str(&self.messaggio(&ITALIANO))
     }
 }
 

@@ -15,6 +15,7 @@
 //! Row 0 of every raster is the northernmost, as everywhere else in the project.
 
 use crate::dominio::{Griglia, Periodo, Posizione, Rettangolo, Scenario, TipoSuperficie};
+use crate::lingua::{Messaggi, ITALIANO};
 use crate::motore::PassataDelCielo;
 use crate::specie;
 use ndarray::{Array2, Zip};
@@ -348,6 +349,8 @@ pub struct RasterDiScenario {
     pub scelte: ScelteDiDerivazione,
 }
 
+/// Why the Derivazione refused. The text of each variant is in `src/lingua.rs`:
+/// [`fmt::Display`] speaks Italian, [`DerivazioneError::messaggio`] any language.
 #[derive(Debug)]
 pub enum DerivazioneError {
     /// A Griglia whose two sides multiply to more than a `usize`. Refused before
@@ -355,15 +358,18 @@ pub enum DerivazioneError {
     GrigliaSmisurata { nx: usize, ny: usize },
 }
 
+impl DerivazioneError {
+    /// The message in the language of `m`.
+    pub fn messaggio(&self, m: &Messaggi) -> String {
+        match self {
+            Self::GrigliaSmisurata { nx, ny } => (m.derivazione_griglia_smisurata)(*nx, *ny),
+        }
+    }
+}
+
 impl fmt::Display for DerivazioneError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::GrigliaSmisurata { nx, ny } => write!(
-                f,
-                "la griglia di {nx} × {ny} celle non sta in memoria su questa macchina: \
-                 il prodotto dei due lati non è nemmeno un numero rappresentabile"
-            ),
-        }
+        f.write_str(&self.messaggio(&ITALIANO))
     }
 }
 

@@ -18,7 +18,8 @@ use crate::giornale::{
     arrotonda, conta_provenienza, inviluppo, inviluppo_per_ora, Giornale, GiornaleError, Impronta,
     Ingresso, Inviluppo,
 };
-use crate::meteo::{Epw, MeteoError, ValoriOrari};
+use crate::lingua::{Messaggi, ITALIANO};
+use crate::meteo::{Epw, MeseGiornoOra, MeteoError, ValoriOrari};
 use crate::motore::{
     self, ConteggioDeiMuri, IngressiDelloScenario, MotoreError, PassoDelloScenario, SkyViewFactor,
 };
@@ -31,7 +32,7 @@ use crate::{scalari, stato_termico, suolo};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -110,6 +111,8 @@ const TOLLERANZA_DEI_LIMITI_WM2: f64 = 1.0;
 /// the step gave negative shortwave.
 const INTERVALLO_K_WM2: (f64, f64) = (0.0, 1410.0);
 
+/// Why a Corsa stopped. The text of each variant is in `src/lingua.rs`:
+/// [`fmt::Display`] speaks Italian, [`CorsaError::messaggio`] any language.
 #[derive(Debug)]
 pub enum CorsaError {
     /// A Periodo whose first date is not a date. Without a day of the year there
@@ -117,7 +120,7 @@ pub enum CorsaError {
     /// so, rather than picking a day nobody asked for.
     DataImpossibile {
         periodo: String,
-        giorno: String,
+        inizio: Data,
     },
     /// A Griglia whose origin is not a latitude and a longitude. The sun needs
     /// the place; nothing here reprojects, so the alternative to failing is
@@ -129,37 +132,32 @@ pub enum CorsaError {
     /// A weather file that was read and is not hourly: every error
     /// `MeteoError::non_orario` answers yes to. The Corsa stops before the
     /// Motore is called.
-    MeteoNonOrario(String),
+    MeteoNonOrario(MeteoError),
     /// The Periodo's weather file is not there (`assente`) or does not read.
     /// Without it there is no time zone and no weather, and the Corsa stops:
-    /// nothing stands in for either. `motivo` is the reader's error, in its
-    /// words.
+    /// nothing stands in for either. `motivo` is the reader's error.
     SenzaMeteo {
         file: PathBuf,
         assente: bool,
-        motivo: String,
+        motivo: MeteoError,
     },
-    /// The weather file was read and does not fit the Periodo: a day it lacks
-    /// or has only in part, a Periodo longer than a file that is not a whole
-    /// year, a time zone an Ora cannot be written against. The text is the
-    /// reason, in the words of the reader.
-    MeteoNonAbbinato(String),
+    /// The weather file was read and does not fit the Periodo.
+    MeteoNonAbbinato(NonAbbinato),
     /// A value the Ora needs and the file declares missing. `ora` is the Ora
-    /// as ISO 8601 writes it, `campo` the quantity. The wind is not here: an
-    /// Ora without wind has no UTCI, and everything else of it stands.
+    /// as ISO 8601 writes it. The wind is not here: an Ora without wind has no
+    /// UTCI, and everything else of it stands.
     MeteoMancante {
         ora: String,
-        campo: &'static str,
+        campo: Grandezza,
     },
     /// A value outside the range upstream accepts for it: humidity, pressure
-    /// or one of the radiations. `ammesso` says the range, and for the pressure
-    /// also the unit: the pressure is in hPa and the file writes pascal, so one
-    /// of the wrong unit lands far outside.
+    /// or one of the radiations. The message says the range, and for the
+    /// pressure also the unit: the pressure is in hPa and the file writes
+    /// pascal, so one of the wrong unit lands far outside.
     ValoreFuoriIntervallo {
         ora: String,
-        campo: &'static str,
+        campo: Grandezza,
         valore: f64,
-        ammesso: &'static str,
     },
     Derivazione(DerivazioneError),
     Progetto(ProgettoError),
@@ -169,63 +167,131 @@ pub enum CorsaError {
     Motore(MotoreError),
 }
 
+/// Why a weather file that was read does not fit a Periodo. An `ora` is an Ora
+/// of the Periodo, counted from zero.
+#[derive(Debug, Clone)]
+pub enum NonAbbinato {
+    /// A time zone, in hours, an Ora cannot be written against.
+    Fuso(f64),
+    /// A Periodo longer than what is left of a file that is not a whole year.
+    FileCorto {
+        periodo: String,
+        ore: u32,
+        inizio: Data,
+    },
+    /// A day the file lacks or has only in part, as the reader says it.
+    Giorno(MeteoError),
+    /// An Ora that ISO 8601 cannot write.
+    OraNonScrivibile { periodo: String, ora: u32 },
+    /// A record that is not the one of its Ora.
+    AltroRecord {
+        periodo: String,
+        ora: u32,
+        record: MeseGiornoOra,
+    },
+}
+
+/// A quantity of the weather file no Ora can do without.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grandezza {
+    Temperatura,
+    Umidita,
+    Pressione,
+    Globale,
+    Diretta,
+    Diffusa,
+}
+
+impl Grandezza {
+    /// The values a Corsa accepts, in the unit it reads them in.
+    ///
+    /// The ranges are upstream's `Weather.__post_init__`
+    /// (`solweig@41840b7 pysrc/solweig/models/weather.py:107-117`): humidity in
+    /// [0, 100], pressure in [300, 1100] hPa, the three radiations not below
+    /// zero. Upstream has no range for the air temperature, and neither has
+    /// this.
+    pub fn ammesso(self) -> RangeInclusive<f64> {
+        match self {
+            Self::Temperatura => f64::NEG_INFINITY..=f64::INFINITY,
+            Self::Umidita => 0.0..=100.0,
+            Self::Pressione => 300.0..=1100.0,
+            Self::Globale | Self::Diretta | Self::Diffusa => 0.0..=f64::INFINITY,
+        }
+    }
+}
+
+impl CorsaError {
+    /// The message in the language of `m`.
+    pub fn messaggio(&self, m: &Messaggi) -> String {
+        let di = |chi: &str, testo: String| format!("{chi}: {testo}");
+        match self {
+            Self::DataImpossibile { periodo, inizio } => {
+                let giorno = (m.giorno_e_mese)(inizio.giorno, inizio.mese);
+                (m.corsa_data_impossibile)(periodo, &giorno, inizio.anno)
+            }
+            Self::SenzaLatitudine { crs, origine } => (m.corsa_senza_latitudine)(crs, *origine),
+            Self::MeteoNonOrario(e) => di(m.corsa_file_meteo, e.messaggio(m)),
+            Self::SenzaMeteo {
+                file,
+                assente,
+                motivo,
+            } => {
+                let testo = if *assente {
+                    m.corsa_meteo_assente
+                } else {
+                    m.corsa_meteo_illeggibile
+                };
+                testo(&file.display().to_string(), &motivo.messaggio(m))
+            }
+            Self::MeteoNonAbbinato(perche) => di(m.corsa_file_meteo, perche.messaggio(m)),
+            Self::MeteoMancante { ora, campo } => di(
+                m.corsa_file_meteo,
+                (m.corsa_valore_mancante)((m.grandezza)(*campo), ora),
+            ),
+            Self::ValoreFuoriIntervallo { ora, campo, valore } => {
+                let (nome, ammesso) = ((m.grandezza)(*campo), (m.intervallo_ammesso)(*campo));
+                di(
+                    m.corsa_file_meteo,
+                    (m.corsa_valore_fuori_intervallo)(nome, ora, *valore, &ammesso),
+                )
+            }
+            Self::Derivazione(e) => di(m.corsa_derivazione, e.messaggio(m)),
+            Self::Progetto(e) => di(m.corsa_progetto, e.messaggio(m)),
+            Self::Giornale(e) => di(m.corsa_giornale, e.messaggio(m)),
+            Self::Motore(e) => di(m.corsa_motore, e.messaggio(m)),
+        }
+    }
+}
+
+impl NonAbbinato {
+    fn messaggio(&self, m: &Messaggi) -> String {
+        match self {
+            Self::Fuso(ore) => (m.corsa_fuso)(*ore),
+            Self::FileCorto {
+                periodo,
+                ore,
+                inizio,
+            } => {
+                let giorno = (m.giorno_e_mese)(inizio.giorno, inizio.mese);
+                (m.corsa_file_corto)(periodo, *ore, &giorno)
+            }
+            Self::Giorno(e) => e.messaggio(m),
+            Self::OraNonScrivibile { periodo, ora } => (m.corsa_ora_non_scrivibile)(*ora, periodo),
+            Self::AltroRecord {
+                periodo,
+                ora,
+                record,
+            } => {
+                let giorno = (m.giorno_e_mese)(record.giorno, record.mese);
+                (m.corsa_altro_record)(&giorno, record.ora, *ora, periodo)
+            }
+        }
+    }
+}
+
 impl fmt::Display for CorsaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::DataImpossibile { periodo, giorno } => write!(
-                f,
-                "il periodo «{periodo}» comincia il {giorno}, che non è una data: \
-                 senza giorno dell'anno non c'è posizione solare"
-            ),
-            Self::SenzaLatitudine { crs, origine } => write!(
-                f,
-                "la griglia è in {crs} con origine ({}, {}): senza latitudine non c'è \
-                 posizione solare, e questo programma non riproietta",
-                origine.0, origine.1
-            ),
-            Self::MeteoNonOrario(e) => write!(f, "file meteo: {e}"),
-            Self::SenzaMeteo {
-                file,
-                assente: true,
-                motivo,
-            } => write!(
-                f,
-                "il file meteo {} non c'è: controlla il percorso «meteo» del Periodo, che, \
-                 se relativo, parte dalla cartella da cui si lancia ombra ({motivo}). Senza \
-                 fuso orario e senza valori meteorologici la Corsa non calcola niente",
-                file.display()
-            ),
-            Self::SenzaMeteo {
-                file,
-                assente: false,
-                motivo,
-            } => write!(
-                f,
-                "il file meteo {} c'è ma non si legge: {motivo}. Senza fuso orario e senza \
-                 valori meteorologici la Corsa non calcola niente",
-                file.display()
-            ),
-            Self::MeteoNonAbbinato(motivo) => write!(f, "file meteo: {motivo}"),
-            Self::MeteoMancante { ora, campo } => write!(
-                f,
-                "file meteo: manca il valore «{campo}» dell'Ora {ora}, o non è un numero \
-                 finito: completa il valore nel file o cambia Periodo"
-            ),
-            Self::ValoreFuoriIntervallo {
-                ora,
-                campo,
-                valore,
-                ammesso,
-            } => write!(
-                f,
-                "file meteo: il valore «{campo}» dell'Ora {ora} è {valore}, fuori \
-                 dall'intervallo che il Weather di monte accetta: {ammesso}"
-            ),
-            Self::Derivazione(e) => write!(f, "derivazione: {e}"),
-            Self::Progetto(e) => write!(f, "progetto: {e}"),
-            Self::Giornale(e) => write!(f, "giornale: {e}"),
-            Self::Motore(e) => write!(f, "motore: {e}"),
-        }
+        f.write_str(&self.messaggio(&ITALIANO))
     }
 }
 
@@ -302,8 +368,8 @@ pub struct Esito {
     pub etichetta: String,
     pub impronta: Impronta,
     pub giornale: PathBuf,
-    /// `None` when the Corsa succeeded. The same text the Giornale carries.
-    pub errore: Option<String>,
+    /// `None` when the Corsa succeeded. The Giornale carries its Italian text.
+    pub errore: Option<CorsaError>,
     /// `None` when the Corsa failed before computing anything.
     pub campi: Option<Campi>,
     pub tempo_motore: Duration,
@@ -918,12 +984,12 @@ fn coordinate<'a>(
     }
     let epw = match meteo {
         Ok(epw) => epw,
-        Err(e) if e.non_orario() => return Err(CorsaError::MeteoNonOrario(e.to_string())),
+        Err(e) if e.non_orario() => return Err(CorsaError::MeteoNonOrario(e.clone())),
         Err(e) => {
             return Err(CorsaError::SenzaMeteo {
                 file: file.to_path_buf(),
                 assente: !file.exists(),
-                motivo: e.to_string(),
+                motivo: e.clone(),
             })
         }
     };
@@ -976,87 +1042,52 @@ pub fn record_delle_ore<'a>(
     periodo: &Periodo,
 ) -> Result<Vec<&'a ValoriOrari>, CorsaError> {
     if !epw.fuso_ore.is_finite() || epw.fuso_ore.abs() > 24.0 {
-        return Err(CorsaError::MeteoNonAbbinato(format!(
-            "il fuso orario del file è {} ore, e un'Ora non si scrive su un fuso che non è \
-             un numero entro 24 ore da UTC",
-            epw.fuso_ore
+        return Err(CorsaError::MeteoNonAbbinato(NonAbbinato::Fuso(
+            epw.fuso_ore,
         )));
     }
     if epw.si_avvolge(periodo.inizio, periodo.ore) && !epw.e_anno_intero() {
-        return Err(CorsaError::MeteoNonAbbinato(format!(
-            "il Periodo «{}» chiede {} ore dal {}/{}, e il file ne ha meno di quante gliene \
-             servono: ricominciare dalla sua prima ora vale solo per un anno intero, e questo \
-             file non lo è",
-            periodo.nome, periodo.ore, periodo.inizio.giorno, periodo.inizio.mese
-        )));
+        return Err(CorsaError::MeteoNonAbbinato(NonAbbinato::FileCorto {
+            periodo: periodo.nome.clone(),
+            ore: periodo.ore,
+            inizio: periodo.inizio,
+        }));
     }
     let record = epw
         .ore_dal(periodo.inizio, periodo.ore)
-        .map_err(|e| CorsaError::MeteoNonAbbinato(e.to_string()))?;
+        .map_err(|e| CorsaError::MeteoNonAbbinato(NonAbbinato::Giorno(e)))?;
     for (ora, valori) in (0u32..).zip(&record) {
         let iso = || {
             ore::intervallo_iso(periodo.inizio, ora, epw.fuso_ore).ok_or_else(|| {
-                CorsaError::MeteoNonAbbinato(format!(
-                    "l'Ora {ora} del Periodo «{}» non si scrive in ISO 8601 sul fuso del file",
-                    periodo.nome
-                ))
+                CorsaError::MeteoNonAbbinato(NonAbbinato::OraNonScrivibile {
+                    periodo: periodo.nome.clone(),
+                    ora,
+                })
             })
         };
-        // The ranges are upstream's `Weather.__post_init__`
-        // (`solweig@41840b7 pysrc/solweig/models/weather.py:107-117`): humidity
-        // in [0, 100], pressure in [300, 1100] hPa, the three radiations not
-        // below zero. Upstream has no range for the air temperature, and
-        // neither has this.
         let del_record = [
-            (
-                valori.temperatura_c,
-                "temperatura",
-                f64::NEG_INFINITY..=f64::INFINITY,
-                "",
-            ),
-            (valori.umidita_relativa, "umidità", 0.0..=100.0, "0–100 %"),
-            (
-                valori.pressione_hpa,
-                "pressione",
-                300.0..=1100.0,
-                "300–1100 hPa. Il file scrive la pressione in Pa, e qui è letta in hPa dopo \
-                 la divisione per 100",
-            ),
-            (
-                valori.globale_orizzontale_wm2,
-                "globale",
-                0.0..=f64::INFINITY,
-                "0 W/m² o più",
-            ),
-            (
-                valori.diretta_normale_wm2,
-                "diretta",
-                0.0..=f64::INFINITY,
-                "0 W/m² o più",
-            ),
-            (
-                valori.diffusa_orizzontale_wm2,
-                "diffusa",
-                0.0..=f64::INFINITY,
-                "0 W/m² o più",
-            ),
+            (Grandezza::Temperatura, valori.temperatura_c),
+            (Grandezza::Umidita, valori.umidita_relativa),
+            (Grandezza::Pressione, valori.pressione_hpa),
+            (Grandezza::Globale, valori.globale_orizzontale_wm2),
+            (Grandezza::Diretta, valori.diretta_normale_wm2),
+            (Grandezza::Diffusa, valori.diffusa_orizzontale_wm2),
         ];
         // A value that is not a finite number is as missing as a sentinel: the
         // reader takes "NaN" and "inf" for numbers, and a NaN would pass every
         // range below.
-        if let Some((_, campo, ..)) = del_record
+        if let Some(&(campo, _)) = del_record
             .iter()
-            .find(|(valore, ..)| !valore.is_some_and(f64::is_finite))
+            .find(|(_, valore)| !valore.is_some_and(f64::is_finite))
         {
             return Err(CorsaError::MeteoMancante { ora: iso()?, campo });
         }
-        for (valore, campo, intervallo, ammesso) in &del_record {
-            if let Some(valore) = valore.filter(|v| !intervallo.contains(v)) {
+        for (campo, valore) in del_record {
+            if let Some(valore) = valore.filter(|v| !campo.ammesso().contains(v)) {
                 return Err(CorsaError::ValoreFuoriIntervallo {
                     ora: iso()?,
                     campo,
                     valore,
-                    ammesso,
                 });
             }
         }
@@ -2339,10 +2370,7 @@ fn marcia(
     let forma = modello_di_superficie.dim();
     let data_impossibile = || CorsaError::DataImpossibile {
         periodo: periodo.nome.clone(),
-        giorno: format!(
-            "{}/{}/{}",
-            periodo.inizio.giorno, periodo.inizio.mese, periodo.inizio.anno
-        ),
+        inizio: periodo.inizio,
     };
     // `record_delle_ore` has already refused a time zone an Ora cannot be written
     // against, so what stops this is a date that is not one.
@@ -2510,10 +2538,11 @@ fn marcia(
         let (meteo, portato_dopo) =
             scalari::scalari_dell_ora(valori, periodo.inizio, ora, luogo, sole, altmax, &portato)
                 .ok_or_else(|| {
-                CorsaError::MeteoNonAbbinato(format!(
-                    "il record del {}/{} ore {} non è quello dell'Ora {ora} del Periodo «{}»",
-                    valori.giorno, valori.mese, valori.ora, periodo.nome
-                ))
+                CorsaError::MeteoNonAbbinato(NonAbbinato::AltroRecord {
+                    periodo: periodo.nome.clone(),
+                    ora,
+                    record: valori.quando(),
+                })
             })?;
         portato = portato_dopo;
         if scalari::diretta_a_zero(sole) && valori.diretta_normale_wm2.is_some_and(|d| d > 0.0) {
@@ -3209,9 +3238,12 @@ pub fn esegui(
             giornale.annota("verifica_cielo_aperto", &fatto.cielo_aperto)?;
             (Some(fatto.campi), None, fatto.tempo_motore)
         }
-        Err(e) => (None, Some(e.to_string()), Duration::ZERO),
+        Err(e) => (None, Some(e), Duration::ZERO),
     };
-    let tempo_scrittura = giornale.concludi(errore.as_deref())?;
+    // In Italian whatever language the user asked for: the language of the
+    // terminal does not change what a Giornale says.
+    let detto = errore.as_ref().map(|e| e.messaggio(&ITALIANO));
+    let tempo_scrittura = giornale.concludi(detto.as_deref())?;
 
     Ok(Esito {
         etichetta: etichetta.to_owned(),

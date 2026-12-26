@@ -8,7 +8,7 @@
 //! worse than no test.
 
 use ombra::dominio::Data;
-use ombra::meteo::Epw;
+use ombra::meteo::{CampoEpw, Epw, MeteoError};
 use std::path::Path;
 
 const LUOGO: &str = "LOCATION,Perugia,-,ITA,IGDG,161810,43.08,12.50,1.0,213.0";
@@ -78,7 +78,7 @@ fn con_data(mese: &str, giorno: &str, ora: &str) -> String {
     riga_piena(1, 1, 1).replacen("2005,1,1,1,", &format!("2005,{mese},{giorno},{ora},"), 1)
 }
 
-fn leggi(testo: &str) -> Result<Epw, ombra::meteo::MeteoError> {
+fn leggi(testo: &str) -> Result<Epw, MeteoError> {
     Epw::da_testo(Path::new("prova.epw"), testo)
 }
 
@@ -269,6 +269,39 @@ fn un_campo_presente_che_non_e_un_numero_ferma_la_lettura() {
     let errore = leggi(&testo).unwrap_err().to_string();
     assert!(errore.contains("sette"), "{errore}");
     assert!(errore.contains("temperatura"), "{errore}");
+}
+
+#[test]
+fn un_campo_che_non_e_un_numero_ha_il_nome_della_sua_colonna() {
+    // Lines and columns counted from one, as the format counts them.
+    for (riga, colonna, atteso) in [
+        (1, 7, CampoEpw::Latitudine),
+        (1, 8, CampoEpw::Longitudine),
+        (1, 9, CampoEpw::FusoOrario),
+        (1, 10, CampoEpw::QuotaDellaStazione),
+        (9, 7, CampoEpw::Temperatura),
+        (9, 9, CampoEpw::Umidita),
+        (9, 10, CampoEpw::Pressione),
+        (9, 14, CampoEpw::Globale),
+        (9, 15, CampoEpw::Diretta),
+        (9, 16, CampoEpw::Diffusa),
+        (9, 21, CampoEpw::DirezioneDelVento),
+        (9, 22, CampoEpw::VelocitaDelVento),
+    ] {
+        let testo = epw(vec![riga_piena(1, 1, 1)]);
+        let mut righe: Vec<_> = testo.lines().map(str::to_owned).collect();
+        let mut campi: Vec<_> = righe[riga - 1].split(',').collect();
+        campi[colonna - 1] = "boh";
+        righe[riga - 1] = campi.join(",");
+        let errore = leggi(&righe.join("\n")).unwrap_err();
+        let MeteoError::NonNumerico {
+            riga: dove, campo, ..
+        } = errore
+        else {
+            panic!("riga {riga}, colonna {colonna}: {errore:?}");
+        };
+        assert_eq!((dove, campo), (riga, atteso), "colonna {colonna}");
+    }
 }
 
 #[test]

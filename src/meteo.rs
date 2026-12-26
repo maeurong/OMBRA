@@ -17,7 +17,7 @@
 //! cannot be summed, averaged or plotted as if it had been measured.
 
 use crate::dominio::Data;
-use crate::lingua::ITALIANO;
+use crate::lingua::{Messaggi, ITALIANO};
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -61,7 +61,7 @@ pub struct ValoriOrari {
 
 impl ValoriOrari {
     /// The month, day and hour of this record.
-    fn quando(&self) -> MeseGiornoOra {
+    pub(crate) fn quando(&self) -> MeseGiornoOra {
         MeseGiornoOra {
             mese: self.mese,
             giorno: self.giorno,
@@ -94,11 +94,9 @@ impl MeseGiornoOra {
         };
         Self { mese, giorno, ora }
     }
-}
 
-impl fmt::Display for MeseGiornoOra {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "il {}/{}, ora {}", self.giorno, self.mese, self.ora)
+    fn messaggio(self, m: &Messaggi) -> String {
+        (m.meteo_quando)(&(m.giorno_e_mese)(self.giorno, self.mese), self.ora)
     }
 }
 
@@ -121,7 +119,30 @@ pub struct Epw {
     ore: Vec<ValoriOrari>,
 }
 
-#[derive(Debug)]
+/// A field of the file, as an error names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CampoEpw {
+    Latitudine,
+    Longitudine,
+    FusoOrario,
+    QuotaDellaStazione,
+    Mese,
+    Giorno,
+    Ora,
+    Temperatura,
+    Umidita,
+    Pressione,
+    Globale,
+    Diretta,
+    Diffusa,
+    DirezioneDelVento,
+    VelocitaDelVento,
+}
+
+/// Why a weather file was refused, whole or for one Periodo. The text of each
+/// variant is in `src/lingua.rs`: [`fmt::Display`] speaks Italian,
+/// [`MeteoError::messaggio`] any language.
+#[derive(Debug, Clone)]
 pub enum MeteoError {
     NonLeggibile {
         percorso: PathBuf,
@@ -136,7 +157,7 @@ pub enum MeteoError {
     NonNumerico {
         percorso: PathBuf,
         riga: usize,
-        campo: &'static str,
+        campo: CampoEpw,
         testo: String,
     },
     /// A record with fewer fields than the columns OMBRA reads.
@@ -170,7 +191,7 @@ pub enum MeteoError {
     FuoriCalendario {
         percorso: PathBuf,
         riga: usize,
-        campo: &'static str,
+        campo: CampoEpw,
         testo: String,
         massimo: u32,
     },
@@ -186,7 +207,8 @@ pub enum MeteoError {
     /// carries no 29 February, so a Periodo starting there ends up here.
     GiornoAssente {
         percorso: PathBuf,
-        giorno: String,
+        mese: u32,
+        giorno: u32,
     },
     /// A Periodo that reaches a day the file carries only part of. Its first
     /// day is in the file without its hour 1, or the Periodo runs off the end
@@ -201,59 +223,49 @@ pub enum MeteoError {
 
 impl fmt::Display for MeteoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.messaggio(&ITALIANO))
+    }
+}
+
+impl std::error::Error for MeteoError {}
+
+impl MeteoError {
+    /// The message in the language of `m`.
+    pub fn messaggio(&self, m: &Messaggi) -> String {
+        let file = |percorso: &Path| percorso.display().to_string();
         match self {
             Self::NonLeggibile { percorso, causa } => {
-                write!(f, "{}: non si legge: {causa}", percorso.display())
+                (m.meteo_non_leggibile)(&file(percorso), causa)
             }
-            Self::SenzaLuogo { percorso } => write!(
-                f,
-                "{}: la prima riga non è un LOCATION con latitudine, longitudine e fuso: \
-                 senza fuso orario le ore del file non sono collocabili nel giorno",
-                percorso.display()
-            ),
+            Self::SenzaLuogo { percorso } => (m.meteo_senza_luogo)(&file(percorso)),
             Self::NonNumerico {
                 percorso,
                 riga,
                 campo,
                 testo,
-            } => write!(
-                f,
-                "{}, riga {riga}: «{testo}» non è un numero, e lì ci va {campo}",
-                percorso.display()
-            ),
+            } => {
+                let campo = (m.campo_epw)(*campo);
+                (m.meteo_non_numerico)(&file(percorso), *riga, testo, campo)
+            }
             Self::RigaCorta {
                 percorso,
                 riga,
                 campi,
-            } => write!(
-                f,
-                "{}, riga {riga}: {campi} campi invece dei {} che servono",
-                percorso.display(),
-                CAMPI_MINIMI
-            ),
-            Self::SenzaOre { percorso } => write!(
-                f,
-                "{}: nessuna riga di dati dopo le otto di intestazione",
-                percorso.display()
-            ),
-            Self::GiornoAssente { percorso, giorno } => write!(
-                f,
-                "{}: non porta nessuna ora del {giorno}, e il Periodo deve cominciare in \
-                 un giorno che il file ha. Un anno tipo non ha il 29 febbraio, e un file \
-                 ritagliato ha solo i giorni del ritaglio",
-                percorso.display()
-            ),
+            } => (m.meteo_riga_corta)(&file(percorso), *riga, *campi, CAMPI_MINIMI),
+            Self::SenzaOre { percorso } => (m.meteo_senza_ore)(&file(percorso)),
+            Self::GiornoAssente {
+                percorso,
+                mese,
+                giorno,
+            } => {
+                let giorno = (m.giorno_e_mese)(*giorno, *mese);
+                (m.meteo_giorno_assente)(&file(percorso), &giorno)
+            }
             Self::MinutoNonOrario {
                 percorso,
                 riga,
                 testo,
-            } => write!(
-                f,
-                "{}, riga {riga}: il campo minuto è «{testo}», e un file orario porta 0 o \
-                 60. OMBRA legge solo file orari: serve un EPW con una riga di dati per \
-                 ora",
-                percorso.display()
-            ),
+            } => (m.meteo_minuto_non_orario)(&file(percorso), *riga, testo),
             Self::OraRipetuta {
                 percorso,
                 riga,
@@ -261,58 +273,49 @@ impl fmt::Display for MeteoError {
                 mese,
                 giorno,
                 ora,
-            } => write!(
-                f,
-                "{}, riga {riga}: due righe di dati per il {giorno}/{mese}, ora {ora}: \
-                 la prima è alla riga {prima}. Un file orario ne porta una per ora: se è \
-                 un doppione va tolto, se il file è sub-orario serve la sua versione \
-                 oraria",
-                percorso.display()
-            ),
+            } => {
+                let quando = MeseGiornoOra {
+                    mese: *mese,
+                    giorno: *giorno,
+                    ora: *ora,
+                };
+                (m.meteo_ora_ripetuta)(&file(percorso), *riga, &quando.messaggio(m), *prima)
+            }
             Self::FuoriCalendario {
                 percorso,
                 riga,
                 campo,
                 testo,
                 massimo,
-            } => write!(
-                f,
-                "{}, riga {riga}: {campo} è «{testo}», e lì ci va un numero intero da 1 a \
-                 {massimo}",
-                percorso.display()
-            ),
+            } => {
+                let campo = (m.campo_epw)(*campo);
+                (m.meteo_fuori_calendario)(&file(percorso), *riga, campo, testo, *massimo)
+            }
             Self::OraFuoriPosto {
                 percorso,
                 riga,
                 attesa,
                 trovata,
-            } => write!(
-                f,
-                "{}, riga {riga}: qui ci va {attesa}{}, e c'è {trovata}. Un file orario \
-                 porta tutte le ore, una dopo l'altra: se ne mancano serve un file che le \
-                 abbia, se sono fuori ordine vanno rimesse in fila",
-                percorso.display(),
-                o_il_primo_marzo(*attesa)
-            ),
+            } => {
+                let mut qui = attesa.messaggio(m);
+                // Never tell the owner of a typical year that a 29 February is
+                // missing.
+                if *attesa == VENTINOVE_FEBBRAIO {
+                    qui = (m.meteo_oppure)(&qui, &PRIMO_MARZO.messaggio(m));
+                }
+                (m.meteo_ora_fuori_posto)(&file(percorso), *riga, &qui, &trovata.messaggio(m))
+            }
             Self::GiornoMonco {
                 percorso,
                 attesa,
                 trovata,
-            } => write!(
-                f,
-                "{}: il Periodo chiede {attesa}, e il file a quel punto porta {trovata}. \
-                 Il file comincia o finisce a metà di un giorno, e un Periodo che arriva in \
-                 fondo al file ricomincia dal primo record del file: serve un file con \
-                 giorni interi, o un Periodo che stia nei giorni che il file porta interi",
-                percorso.display()
-            ),
+            } => {
+                let (attesa, trovata) = (attesa.messaggio(m), trovata.messaggio(m));
+                (m.meteo_giorno_monco)(&file(percorso), &attesa, &trovata)
+            }
         }
     }
-}
 
-impl std::error::Error for MeteoError {}
-
-impl MeteoError {
     /// Whether the file was read and found not to be hourly, as opposed to not
     /// read at all. The Corsa stops on both and says which: `SenzaMeteo` for a
     /// file that is not there or does not read, `MeteoNonOrario` for one that is not hourly,
@@ -355,12 +358,7 @@ const ASSENTE_VENTO: f64 = 999.0;
 const ASSENTE_DIREZIONE: f64 = 999.0;
 const ASSENTE_PRESSIONE: f64 = 999_999.0;
 
-fn numero(
-    testo: &str,
-    percorso: &Path,
-    riga: usize,
-    campo: &'static str,
-) -> Result<f64, MeteoError> {
+fn numero(testo: &str, percorso: &Path, riga: usize, campo: CampoEpw) -> Result<f64, MeteoError> {
     testo
         .trim()
         .parse::<f64>()
@@ -413,16 +411,6 @@ fn al_suo_posto(attesa: MeseGiornoOra, trovata: MeseGiornoOra) -> bool {
     trovata == attesa || (attesa == VENTINOVE_FEBBRAIO && trovata == PRIMO_MARZO)
 }
 
-/// What a message adds after naming `attesa`, so it never tells the owner of
-/// a typical year that a 29 February is missing.
-fn o_il_primo_marzo(attesa: MeseGiornoOra) -> &'static str {
-    if attesa == VENTINOVE_FEBBRAIO {
-        " (o il 1/3, ora 1)"
-    } else {
-        ""
-    }
-}
-
 const VENTINOVE_FEBBRAIO: MeseGiornoOra = MeseGiornoOra {
     mese: 2,
     giorno: 29,
@@ -473,10 +461,10 @@ impl Epw {
                 percorso: percorso.to_path_buf(),
             });
         }
-        let latitudine_gradi = numero(luogo[6], percorso, 1, "la latitudine")?;
-        let longitudine_gradi = numero(luogo[7], percorso, 1, "la longitudine")?;
-        let fuso_ore = numero(luogo[8], percorso, 1, "il fuso orario")?;
-        let quota_m = numero(luogo[9], percorso, 1, "la quota della stazione")?;
+        let latitudine_gradi = numero(luogo[6], percorso, 1, CampoEpw::Latitudine)?;
+        let longitudine_gradi = numero(luogo[7], percorso, 1, CampoEpw::Longitudine)?;
+        let fuso_ore = numero(luogo[8], percorso, 1, CampoEpw::FusoOrario)?;
+        let quota_m = numero(luogo[9], percorso, 1, CampoEpw::QuotaDellaStazione)?;
 
         let mut ore: Vec<ValoriOrari> = Vec::new();
         let mut minuti = Vec::new();
@@ -499,12 +487,12 @@ impl Epw {
                     campi: campi.len(),
                 });
             }
-            let leggi = |colonna: usize, campo: &'static str| {
+            let leggi = |colonna: usize, campo: CampoEpw| {
                 numero(campi[colonna - 1], percorso, numero_di_riga, campo)
             };
             // As for the minute below: a field that is not a number ends up
             // here rather than in `NonNumerico`, which the Corsa survives.
-            let del_calendario = |colonna: usize, campo: &'static str, massimo: u32| {
+            let del_calendario = |colonna: usize, campo: CampoEpw, massimo: u32| {
                 intero_fino_a(campi[colonna - 1], massimo).ok_or_else(|| {
                     MeteoError::FuoriCalendario {
                         percorso: percorso.to_path_buf(),
@@ -515,9 +503,9 @@ impl Epw {
                     }
                 })
             };
-            let mese = del_calendario(2, "il mese", 12)?;
-            let giorno = del_calendario(3, "il giorno", GIORNI_DEL_MESE[mese as usize - 1])?;
-            let ora = del_calendario(4, "l'ora", 24)?;
+            let mese = del_calendario(2, CampoEpw::Mese, 12)?;
+            let giorno = del_calendario(3, CampoEpw::Giorno, GIORNI_DEL_MESE[mese as usize - 1])?;
+            let ora = del_calendario(4, CampoEpw::Ora, 24)?;
             // The minute is compared as read, not truncated: 0.5 is not 0. A field
             // that is not a number is not 0 or 60 either, and ends up here
             // rather than in `NonNumerico`, which the Corsa survives.
@@ -573,30 +561,27 @@ impl Epw {
                 mese,
                 giorno,
                 ora,
-                temperatura_c: misurato(leggi(7, "la temperatura dell'aria")?, ASSENTE_TEMPERATURA),
-                umidita_relativa: misurato(leggi(9, "l'umidità relativa")?, ASSENTE_PERCENTO),
+                temperatura_c: misurato(leggi(7, CampoEpw::Temperatura)?, ASSENTE_TEMPERATURA),
+                umidita_relativa: misurato(leggi(9, CampoEpw::Umidita)?, ASSENTE_PERCENTO),
                 globale_orizzontale_wm2: misurato_sotto(
-                    leggi(14, "la radiazione globale orizzontale")?,
+                    leggi(14, CampoEpw::Globale)?,
                     ASSENTE_RADIAZIONE,
                 ),
                 diretta_normale_wm2: misurato_sotto(
-                    leggi(15, "la radiazione diretta normale")?,
+                    leggi(15, CampoEpw::Diretta)?,
                     ASSENTE_RADIAZIONE,
                 ),
                 diffusa_orizzontale_wm2: misurato_sotto(
-                    leggi(16, "la radiazione diffusa orizzontale")?,
+                    leggi(16, CampoEpw::Diffusa)?,
                     ASSENTE_RADIAZIONE,
                 ),
-                vento_ms: misurato(leggi(22, "la velocità del vento")?, ASSENTE_VENTO),
+                vento_ms: misurato(leggi(22, CampoEpw::VelocitaDelVento)?, ASSENTE_VENTO),
                 direzione_vento_gradi: misurato(
-                    leggi(21, "la direzione del vento")?,
+                    leggi(21, CampoEpw::DirezioneDelVento)?,
                     ASSENTE_DIREZIONE,
                 ),
-                pressione_hpa: misurato_sotto(
-                    leggi(10, ITALIANO.pressione_atmosferica)?,
-                    ASSENTE_PRESSIONE,
-                )
-                .map(|pa| pa / 100.0),
+                pressione_hpa: misurato_sotto(leggi(10, CampoEpw::Pressione)?, ASSENTE_PRESSIONE)
+                    .map(|pa| pa / 100.0),
             });
         }
         if ore.is_empty() {
@@ -660,7 +645,8 @@ impl Epw {
                 },
                 None => MeteoError::GiornoAssente {
                     percorso: self.percorso.clone(),
-                    giorno: format!("{}/{}", inizio.giorno, inizio.mese),
+                    mese: inizio.mese,
+                    giorno: inizio.giorno,
                 },
             });
         };

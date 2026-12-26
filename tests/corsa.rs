@@ -500,12 +500,18 @@ fn un_giornale_che_e_un_collegamento_e_rifiutato() {
 // La Corsa
 // ---------------------------------------------------------------------------
 
-use ombra::corsa::{self, CorsaError};
+use ombra::corsa::{self, CorsaError, Esito, Grandezza, NonAbbinato};
 use ombra::dominio::{
     Albero, Data, Edificio, FonteAltezza, Griglia, ModelloDiCielo, Periodo, Postura, Progetto,
     Provenienza, PuntoDiOsservazione, Rettangolo, ScelteDiProgetto, Scenario, Superficie,
     TipoSuperficie,
 };
+use ombra::lingua::ITALIANO;
+
+/// Why a Corsa failed, in the words of its Giornale. `None` when it did not.
+fn errore_di(esito: &Esito) -> Option<String> {
+    esito.errore.as_ref().map(ToString::to_string)
+}
 
 /// A Progetto with one flat Scenario and a tower in the middle of it.
 fn progetto_di_prova(lato: usize, periodi: Vec<Periodo>) -> Progetto {
@@ -627,7 +633,7 @@ fn un_periodo_con_una_data_impossibile_fa_fallire_la_corsa_invece_di_andare_in_p
     let (_, rapporto) = scrivi_ed_esegui("data-impossibile", &progetto);
 
     let esito = &rapporto.corse[0];
-    let errore = esito.errore.as_deref().expect("la Corsa deve fallire");
+    let errore = errore_di(esito).expect("la Corsa deve fallire");
     assert!(
         errore.contains("29/2/2021"),
         "l'errore nomina la data: {errore}"
@@ -653,10 +659,7 @@ fn una_griglia_senza_latitudine_fa_fallire_la_corsa_invece_di_indovinarla() {
     progetto.griglia.crs = "EPSG:32633".into();
     let (_, rapporto) = scrivi_ed_esegui("crs-proiettato", &progetto);
 
-    let errore = rapporto.corse[0]
-        .errore
-        .as_deref()
-        .expect("senza latitudine non c'è sole");
+    let errore = errore_di(&rapporto.corse[0]).expect("senza latitudine non c'è sole");
     assert!(errore.contains("EPSG:32633"), "{errore}");
 }
 
@@ -682,7 +685,7 @@ fn una_griglia_stretta_porta_a_termine_la_corsa() {
         let nome = format!("griglia-{postura:?}-{nx}-{ny}-{passo_m}");
         let (_, mut rapporto) = scrivi_ed_esegui(&nome, &progetto);
         let esito = rapporto.corse.remove(0);
-        assert_eq!(esito.errore, None, "{nome}");
+        assert_eq!(errore_di(&esito), None, "{nome}");
         let conclusione = &rileggi(&esito.giornale)["conclusione"];
         assert_eq!(conclusione["esito"].as_str(), Some("riuscita"), "{nome}");
         esito.campi.unwrap().temperatura_media_radiante
@@ -732,7 +735,7 @@ fn il_limite_lascia_i_passi_che_il_nucleo_accetta() {
             progetto.scenari[0].superfici = superfici;
             let nome = format!("{nome}-{postura:?}-{ny}");
             let (_, rapporto) = scrivi_ed_esegui(&nome, &sulla_griglia(progetto, 7, ny, 2.0));
-            assert_eq!(rapporto.corse[0].errore, None, "{nome}");
+            assert_eq!(errore_di(&rapporto.corse[0]), None, "{nome}");
             let campi = rapporto.corse[0].campi.as_ref().unwrap();
             campi.temperatura_media_radiante[8].row(0).to_vec()
         };
@@ -766,7 +769,7 @@ fn il_giornale_di_una_corsa_si_rilegge_col_parser_anche_con_testo_ostile() {
     let (_, rapporto) = scrivi_ed_esegui("corsa-ostile", &progetto);
 
     let esito = &rapporto.corse[0];
-    assert_eq!(esito.errore, None);
+    assert_eq!(errore_di(esito), None);
     let tabella = rileggi(&esito.giornale);
     assert_eq!(tabella["corsa"]["progetto"].as_str(), Some(TESTO_OSTILE));
     assert_eq!(
@@ -1021,7 +1024,7 @@ fn cammina_col_sole_al_centro(nome: &str, latitudine: f64, fuso: f64) -> (Vec<f6
     progetto.punti = vec![punto(1, (6.5, 11.5))];
     ombra::progetto::scrivi(&dir, &progetto).unwrap();
     let rapporto = corsa::esegui_progetto(&dir).unwrap();
-    assert_eq!(rapporto.corse[0].errore, None);
+    assert_eq!(errore_di(&rapporto.corse[0]), None);
     let campi = rapporto.corse[0].campi.as_ref().unwrap();
     let serie = &campi.serie[0];
 
@@ -1179,7 +1182,7 @@ fn il_giornale_dichiara_l_istante_del_sole_e_il_minuto_del_file_meteo() {
         progetto.periodi[0].meteo = epw;
         ombra::progetto::scrivi(&dir, &progetto).unwrap();
         let rapporto = corsa::esegui_progetto(&dir).unwrap();
-        assert_eq!(rapporto.corse[0].errore, None, "minuto {minuto}");
+        assert_eq!(errore_di(&rapporto.corse[0]), None, "minuto {minuto}");
         let tabella = rileggi(&rapporto.corse[0].giornale);
 
         assert_eq!(tabella["sole"]["istante"].as_str(), Some("centro dell'Ora"));
@@ -1241,10 +1244,7 @@ fn un_file_meteo_non_orario_ferma_la_corsa_prima_del_calcolo() {
         let rapporto = corsa::esegui_progetto(&dir).unwrap();
 
         let esito = &rapporto.corse[0];
-        let errore = esito
-            .errore
-            .as_deref()
-            .unwrap_or_else(|| panic!("{nome}: la Corsa deve fallire"));
+        let errore = errore_di(esito).unwrap_or_else(|| panic!("{nome}: la Corsa deve fallire"));
         assert!(errore.contains(atteso), "{nome}: {errore}");
         assert!(errore.contains("prova.epw"), "{nome}: {errore}");
         assert!(esito.campi.is_none(), "{nome}: niente è stato calcolato");
@@ -1283,12 +1283,10 @@ fn ogni_periodo_risponde_del_suo_file_meteo_e_non_di_quello_di_un_altro() {
     let rapporto = corsa::esegui_progetto(&dir).unwrap();
 
     assert_eq!(rapporto.corse.len(), 3);
-    assert_eq!(rapporto.corse[0].errore, None);
-    assert_eq!(rapporto.corse[1].errore, None);
-    let errore = rapporto.corse[2]
-        .errore
-        .as_deref()
-        .expect("il terzo Periodo ha un file che non è orario");
+    assert_eq!(errore_di(&rapporto.corse[0]), None);
+    assert_eq!(errore_di(&rapporto.corse[1]), None);
+    let errore =
+        errore_di(&rapporto.corse[2]).expect("il terzo Periodo ha un file che non è orario");
     assert!(errore.contains("guasto.epw"), "{errore}");
     assert!(errore.contains("«30»"), "{errore}");
 
@@ -1381,7 +1379,8 @@ fn un_valore_non_finito_vale_mancante() {
         let epw = epw_con_il_secondo_record_cambiato(&[(colonna, valore)]);
         let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
         assert!(
-            matches!(&errore, CorsaError::MeteoMancante { campo: c, .. } if *c == campo),
+            matches!(&errore, CorsaError::MeteoMancante { campo: c, .. }
+                if (ITALIANO.grandezza)(*c) == campo),
             "{campo} = {valore}: {errore:?}"
         );
     }
@@ -1410,7 +1409,7 @@ fn un_valore_fuori_dall_intervallo_di_monte_ferma_la_corsa() {
                 ..
             } => {
                 assert_eq!(ora, "2021-07-15T01:00+01:00/PT1H", "{campo}");
-                assert_eq!(*c, campo);
+                assert_eq!((ITALIANO.grandezza)(*c), campo);
                 assert_eq!(*v, valore.parse::<f64>().unwrap());
             }
             altro => panic!("{campo} = {valore}: {altro:?}"),
@@ -1503,9 +1502,9 @@ fn il_giornale_dice_se_il_periodo_si_avvolge_sul_file_meteo() {
 
         let esito = &rapporto.corse[0];
         match errore_atteso {
-            None => assert_eq!(esito.errore, None, "{nome}"),
+            None => assert_eq!(errore_di(esito), None, "{nome}"),
             Some(testo) => {
-                let errore = esito.errore.as_deref().expect(nome);
+                let errore = errore_di(esito).expect(nome);
                 assert!(errore.contains(testo), "{nome}: {errore}");
             }
         }
@@ -1529,19 +1528,15 @@ fn senza_file_meteo_la_corsa_si_ferma() {
     let rapporto = corsa::esegui_progetto(&dir).unwrap();
 
     let esito = &rapporto.corse[0];
-    let errore = esito.errore.as_deref().expect("la Corsa deve fermarsi");
-    // The variant, through its text: `esegui` hands the error back as a string.
     let file = dir.join("questo-file-non-esiste.epw");
     let motivo = ombra::meteo::Epw::leggi(&file).unwrap_err().to_string();
-    assert_eq!(
-        errore,
-        CorsaError::SenzaMeteo {
-            file,
-            assente: true,
-            motivo: motivo.clone(),
-        }
-        .to_string()
+    assert!(
+        matches!(&esito.errore, Some(CorsaError::SenzaMeteo { file: f, assente: true, .. })
+            if *f == file),
+        "variante: {:?}",
+        esito.errore
     );
+    let errore = errore_di(esito).expect("la Corsa deve fermarsi");
     assert!(errore.contains("non c'è:"), "{errore}");
     assert!(errore.contains("controlla il percorso"), "{errore}");
     assert!(errore.contains(&motivo), "{errore}");
@@ -1549,7 +1544,10 @@ fn senza_file_meteo_la_corsa_si_ferma() {
 
     let tabella = rileggi(&esito.giornale);
     assert_eq!(tabella["conclusione"]["esito"].as_str(), Some("fallita"));
-    assert_eq!(tabella["conclusione"]["errore"].as_str(), Some(errore));
+    assert_eq!(
+        tabella["conclusione"]["errore"].as_str(),
+        Some(errore.as_str())
+    );
     // Before any step: no sun was written, and nothing the steps write.
     for sezione in ["sole", "cielo", "campo", "serie", "verifica_ombra"] {
         assert!(!tabella.contains_key(sezione), "{sezione}");
@@ -1568,10 +1566,7 @@ fn un_file_meteo_che_non_si_legge_dice_perche() {
     ombra::progetto::scrivi(&dir, &progetto).unwrap();
     let rapporto = corsa::esegui_progetto(&dir).unwrap();
 
-    let errore = rapporto.corse[0]
-        .errore
-        .as_deref()
-        .expect("la Corsa deve fermarsi");
+    let errore = errore_di(&rapporto.corse[0]).expect("la Corsa deve fermarsi");
     let motivo = ombra::meteo::Epw::leggi(&file).unwrap_err().to_string();
     assert!(motivo.contains("LOCATION"), "{motivo}");
     assert!(errore.contains("c'è ma non si legge"), "{errore}");
@@ -1643,7 +1638,7 @@ fn esegui_su(progetto: &Progetto, epw: &ombra::meteo::Epw, nome: &str) -> corsa:
         nome,
     )
     .unwrap();
-    assert_eq!(esito.errore, None, "{nome}");
+    assert_eq!(errore_di(&esito), None, "{nome}");
     esito
 }
 
@@ -1939,9 +1934,10 @@ fn un_file_che_comincia_a_meta_giornata_ferma_la_corsa() {
         .collect();
     let epw = epw_da_righe(1.0, &righe);
     let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
-    let CorsaError::MeteoNonAbbinato(testo) = &errore else {
+    let CorsaError::MeteoNonAbbinato(NonAbbinato::Giorno(_)) = &errore else {
         panic!("variante: {errore:?}");
     };
+    let testo = errore.to_string();
     assert!(testo.contains("chiede il 15/7, ora 1"), "{testo}");
     assert!(testo.contains("porta il 15/7, ora 13"), "{testo}");
 }
@@ -1962,9 +1958,10 @@ fn un_periodo_piu_lungo_di_un_file_che_non_e_un_anno_ferma_la_corsa() {
         48
     );
     let errore = corsa::record_delle_ore(&epw, &periodo("b", 7, 15, 49)).unwrap_err();
-    let CorsaError::MeteoNonAbbinato(testo) = &errore else {
+    let CorsaError::MeteoNonAbbinato(NonAbbinato::FileCorto { .. }) = &errore else {
         panic!("variante: {errore:?}");
     };
+    let testo = errore.to_string();
     assert!(testo.contains("anno intero"), "{testo}");
 }
 
@@ -1978,9 +1975,10 @@ fn un_fuso_che_non_si_scrive_ferma_la_corsa() {
             testo_epw(1.0, &righe).replacen("12.56,1,213.0", &format!("12.56,{fuso},213.0"), 1);
         let epw = ombra::meteo::Epw::da_testo(std::path::Path::new("prova.epw"), &testo).unwrap();
         let errore = corsa::record_delle_ore(&epw, &periodo("estate", 7, 15, 3)).unwrap_err();
-        let CorsaError::MeteoNonAbbinato(testo) = &errore else {
+        let CorsaError::MeteoNonAbbinato(NonAbbinato::Fuso(_)) = &errore else {
             panic!("fuso {fuso}, variante: {errore:?}");
         };
+        let testo = errore.to_string();
         assert!(testo.contains("fuso"), "fuso {fuso}: {testo}");
     }
 }
@@ -2015,7 +2013,7 @@ fn un_valore_mancante_ferma_la_corsa_e_dice_quale() {
                 campo: trovato,
             } => {
                 assert_eq!(ora, "2021-07-15T01:00+01:00/PT1H", "{campo}");
-                assert_eq!(*trovato, campo);
+                assert_eq!((ITALIANO.grandezza)(*trovato), campo);
             }
             altro => panic!("{campo}, variante: {altro:?}"),
         }
@@ -2041,7 +2039,7 @@ fn un_valore_mancante_prima_dell_ultima_ora_ferma_la_corsa_prima_di_ogni_passo()
     let rapporto = corsa::esegui_progetto(&dir).unwrap();
 
     let esito = &rapporto.corse[0];
-    let errore = esito.errore.as_deref().expect("la Corsa deve fermarsi");
+    let errore = errore_di(esito).expect("la Corsa deve fermarsi");
     assert!(errore.contains("2021-07-15T01:00+01:00/PT1H"), "{errore}");
     assert!(errore.contains("temperatura"), "{errore}");
     assert!(esito.campi.is_none());
@@ -2070,7 +2068,7 @@ fn una_pressione_fuori_dall_intervallo_ferma_la_corsa_e_dice_ora_e_valore() {
                 ora, campo, valore, ..
             } => {
                 assert_eq!(ora, "2021-07-15T02:00+01:00/PT1H");
-                assert_eq!(*campo, "pressione");
+                assert_eq!(*campo, Grandezza::Pressione);
                 assert!((valore - pascal.parse::<f64>().unwrap() / 100.0).abs() < 1e-9);
             }
             altro => panic!("{pascal} Pa, variante: {altro:?}"),
@@ -2717,13 +2715,13 @@ fn il_caso_di_riferimento_sta_sotto_i_sessanta_secondi() {
         println!(
             "  {} → {}",
             esito.etichetta,
-            esito.errore.as_deref().unwrap_or("riuscita")
+            errore_di(esito).as_deref().unwrap_or("riuscita")
         );
     }
 
     assert_eq!(rapporto.corse.len(), 4, "due Scenari per due Periodi");
     for esito in &rapporto.corse {
-        assert_eq!(esito.errore, None, "{}", esito.etichetta);
+        assert_eq!(errore_di(esito), None, "{}", esito.etichetta);
     }
     assert!(
         totale < std::time::Duration::from_secs(60),
@@ -2772,7 +2770,7 @@ fn il_tetto_di_progetto_sta_sotto_i_dieci_minuti() {
     println!("  Motore .......... {:?}", rapporto.tempo_motore);
     println!("  scrittura ....... {:?}", rapporto.tempo_scrittura);
     assert_eq!(rapporto.corse.len(), 1);
-    assert_eq!(rapporto.corse[0].errore, None);
+    assert_eq!(errore_di(&rapporto.corse[0]), None);
     assert!(
         totale < std::time::Duration::from_secs(600),
         "il tetto di progetto ha impiegato {totale:?}"
@@ -2930,7 +2928,7 @@ fn ogni_scelta_cambia_l_impronta() {
             "prova",
         )
         .unwrap();
-        assert_eq!(esito.errore, None, "la Corsa di prova deve riuscire");
+        assert_eq!(errore_di(&esito), None, "la Corsa di prova deve riuscire");
         esito.impronta
     };
     let predefinita = impronta_con("scelte-base", ScelteDiProgetto::default());
@@ -3880,7 +3878,7 @@ fn una_cella_fuori_dai_limiti_finisce_nel_giornale_coi_suoi_limiti() {
         "prova",
     )
     .unwrap();
-    assert_eq!(esito.errore, None);
+    assert_eq!(errore_di(&esito), None);
 
     let tabella = rileggi(&esito.giornale);
     let v = &tabella["verifica_cielo_aperto"];

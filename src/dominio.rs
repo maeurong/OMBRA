@@ -8,14 +8,15 @@ use std::path::PathBuf;
 
 /// A terrain written as runs of equal values: `[[0.0, 2500]]` instead of 2500
 /// zeros. Reading expands the runs, so the field stays one value per cell.
-mod terreno {
+pub(crate) mod terreno {
+    use crate::lingua::ITALIANO;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     /// The longest terrain a run list may expand to. A run count is a number in a
     /// file a user may edit, and eleven characters of it would otherwise ask for
     /// any amount of memory at all; `progetto::valida` only gets to compare the
     /// length once it exists.
-    const CELLE_MASSIME: usize = 10_000_000;
+    pub const CELLE_MASSIME: usize = 10_000_000;
 
     pub fn serialize<S: Serializer>(valori: &[f32], s: S) -> Result<S::Ok, S::Error> {
         let mut tratti: Vec<(f32, usize)> = Vec::new();
@@ -33,9 +34,10 @@ mod terreno {
         let mut valori: Vec<f32> = Vec::new();
         for (valore, quante) in tratti {
             if quante > CELLE_MASSIME - valori.len().min(CELLE_MASSIME) {
-                return Err(serde::de::Error::custom(format!(
-                    "il terreno supera {CELLE_MASSIME} celle"
-                )));
+                // serde carries a text and not a value: `ProgettoError` finds
+                // this one in the TOML error and puts it in the language asked.
+                let perche = (ITALIANO.progetto_terreno_oltre_il_limite)(CELLE_MASSIME);
+                return Err(serde::de::Error::custom(perche));
             }
             valori.resize(valori.len() + quante, valore);
         }
