@@ -55,17 +55,20 @@ const SCARTO_AMMESSO_GRADI: f64 = 45.0;
 /// Shortest expected shadow, in cells, that the length check measures. Below
 /// four cells the quantisation at 1 m takes the ratio of the unaltered pipeline
 /// down to 0.61, and a Motore with `passo_m` doubled stands only 0.098 away
-/// from it (Bastia, maeurong/OMBRA#71).
+/// from it (Bastia with the rotation of the Griglia at zero, maeurong/OMBRA#71).
 const CELLE_MINIME_DELL_OMBRA: f64 = 4.0;
 
 /// Range of measured over expected shadow length, each Edificio cast alone on
 /// ideal flat ground. Measured on the Bastia Progetto with `ITA_Perugia.161810_IGDG.epw`
-/// (maeurong/OMBRA#71): the unaltered pipeline gives 0.796 to 1.004 over 36
-/// Edificio-Ora pairs in summer and 34 in winter; `passo_m` doubled in the
-/// Motore alone gives at most 0.491; the heights of the surface model doubled
-/// give at least 1.818, and 3 m more on every Edificio at least 1.342. The
-/// bounds sit about halfway. One Progetto only, 3 Edifici at 1 m: on another
-/// the unaltered range may be wider.
+/// and the rotation of the Griglia at zero (maeurong/OMBRA#71): the unaltered
+/// pipeline gives 0.796 to 1.004 over 36 Edificio-Ora pairs in summer and 34 in
+/// winter; `passo_m` doubled in the Motore alone gives at most 0.491; the heights
+/// of the surface model doubled give at least 1.818, and 3 m more on every
+/// Edificio at least 1.342. The bounds sit about halfway. With the 21° of Bastia
+/// applied, on `casi/bastia/meteo-48-ore-*.epw`, the unaltered pipeline gives
+/// 0.941 to 1.022 over 34 pairs in summer and 0.826 to 0.972 over 34 in winter.
+/// One Progetto only, 3 Edifici at 1 m: on another the unaltered range may be
+/// wider.
 const RAPPORTO_AMMESSO: (f64, f64) = (0.65, 1.15);
 
 /// The step passes a minimum sun altitude of 3° (`vendor/solweig/src/pipeline.rs:324`),
@@ -83,23 +86,23 @@ const ALTEZZA_DEL_PASSO_GRADI: f64 = 3.0;
 /// is a margin chosen and not derived from the measure.
 const SOGLIA_DUE_OMBRE: f64 = 0.01;
 
-/// Largest gap between the step's K↓ and `DNI · sin h + DHI`, W/m². Measured
-/// on 2026-12-20 on the eight Corse of Bastia, as (row, column) and Ora of the
-/// maximum. Synthetic weather (`casi/bastia/meteo-48-ore-*.epw`):
-/// stato-di-fatto summer 16.89 at (40,0), 2021-07-16T07:00; interventi summer
-/// 18.85 at (49,0), 2021-07-15T15:00; stato-di-fatto winter 5.46 at (48,1),
-/// 2021-01-16T12:00; interventi winter 7.11 at (49,1), 2021-01-16T12:00. On
-/// `materiale università/ITA_Perugia.161810_IGDG.epw`: stato-di-fatto summer
-/// 31.65 at (48,1), 2021-07-16T08:00; interventi summer 35.70 at (49,0),
-/// 2021-07-16T08:00; stato-di-fatto winter 8.37 at (48,1), 2021-01-15T11:00;
-/// interventi winter 9.61 at (49,1), 2021-01-15T11:00. Every maximum sits on
-/// the edge of the 50 × 50 Griglia (row 49 or column 0) or one cell inside it.
-/// The gap is not the step's error alone: the chosen cell has a sky view
-/// factor below 1 (0.92541 at cell (48,1)), so it holds `(1 − svf) · DHI` and
-/// what the surroundings reflect. 40 is the largest measure, 35.70, times 1.1
-/// and rounded up to the whole W/m², and still separates a broken chain:
-/// choosing the cell of least sky gives 145.16 and 87.87 on the real file.
-const SOGLIA_CIELO_APERTO_WM2: f64 = 40.0;
+/// The diffuse the minimum of [`limiti_al_sole`] gives up past the covered share
+/// of the sky, because that share can be the brightest: this share of `DHI`,
+/// and [`DIFFUSA_CEDUTA_WM2`] on top.
+///
+/// Neither depends on the geometry. Both come from the worst case, the one with
+/// the brightest patches covered: past the covered share and 30% of `DHI` the
+/// diffuse loses at most 25.0 W/m² in a year of the Perugia file, and 29.4 in
+/// ten years of random skies between the equator and 60° of latitude
+/// (maeurong/OMBRA#81). They hold for the anisotropic sky of today: if upstream
+/// changes it, they are to be measured again.
+const QUOTA_DI_DIFFUSA_CEDUTA: f64 = 0.3;
+
+/// W/m²; [`QUOTA_DI_DIFFUSA_CEDUTA`] says where it comes from.
+const DIFFUSA_CEDUTA_WM2: f64 = 30.0;
+
+/// Numerical tolerance on the two limits of [`limiti_al_sole`], W/m².
+const TOLLERANZA_DEI_LIMITI_WM2: f64 = 1.0;
 
 /// The plausible range of K↓ and K↑ in every cell of every Ora, W/m². The lower
 /// bound is 0 with no margin: the direct goes to zero with the sun at or under
@@ -399,6 +402,9 @@ struct SoleCitato<'a> {
     fuso_da: &'static str,
     /// Height of the sun's observer above sea level: the station's.
     quota_m: f64,
+    /// What the Corsa takes from the azimuth: the rotation of the Griglia. No
+    /// check sees a wrong one, so the reader has it here.
+    rotazione_applicata_gradi: f64,
     /// Which instant of an Ora the sun is computed at. One value today, and
     /// written all the same: a Giornale of version 0.1.0 has the sun half an
     /// hour earlier, and nothing else in the file would tell a reader why two
@@ -506,16 +512,23 @@ struct VerificaNotteBuia {
     nota: &'static str,
 }
 
-/// K↓ of the lit cell that sees most sky, against `DNI · sin h + DHI`.
+/// K↓ of every cell in the sun, against the two limits of [`limiti_al_sole`].
 #[derive(Serialize)]
 struct VerificaCieloAperto {
+    /// Ore with at least one cell in the sun.
     ore_verificate: usize,
-    scarto_massimo_wm2: f64,
+    celle_ore_verificate: usize,
+    celle_ore_fuori: usize,
+    /// The first cell out, with its limits before the tolerance.
     #[serde(skip_serializing_if = "Option::is_none")]
     ora: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cella: Option<(usize, usize)>,
-    soglia_wm2: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    k_giu_wm2: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limiti_wm2: Option<(f64, f64)>,
+    tolleranza_wm2: f64,
     bandiera: bool,
     nota: &'static str,
 }
@@ -540,6 +553,9 @@ struct ConRiga<T> {
 
 #[derive(Serialize)]
 struct PersonaCitata {
+    /// Which way the person looks, said of a seated one only (maeurong/OMBRA#81).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nota: Option<&'static str>,
     postura: ConRiga<Postura>,
     altezza_del_baricentro_m: ConRiga<f64>,
     abs_k: ConRiga<f64>,
@@ -684,17 +700,22 @@ const RIGA_DEL_RIPIEGO: &str = "solweig@41840b7 pysrc/solweig/timeseries.py:138"
 const NOTA_SULL_ACQUA: &str = "l'acqua resta alla classe 7 di monte senza una temperatura \
     sua: il passo la cerca alla classe 3. Una divergenza nota e dichiarata, non corretta: \
     https://github.com/umep-dev/umep-solweig/issues/4";
+const NOTA_DELLA_PERSONA_SEDUTA: &str = "la persona seduta guarda lungo gli assi della Griglia: \
+    il Motore dà al suo corpo quattro facce, allineate a quegli assi. Su un sito vuoto, con il \
+    meteo di Perugia, la direzione in cui la persona guarda sposta la Tmrt fino a 2,3 °C \
+    d'estate e 1,8 d'inverno, e la UTCI fino a 0,6: scarti misurati a partire dagli assi di una \
+    Griglia ruotata di 21°, nelle 48 Ore dal 15 luglio e dal 15 gennaio";
 const NOTA_SOTTO_EDIFICIO: &str = "sotto gli Edifici il suolo prende la classe 2 di monte, \
     i tetti, qualunque sia la classe della cella (src/suolo.rs:163-171). Misura a mano del \
-    2026-12-20 su Bastia d'estate, Corse registrate contro monte: dando invece a quelle celle \
-    la loro classe, la Tmrt fuori dagli Edifici non cambia (scarto massimo 0 °C) e sotto cambia \
-    fino a 5,25 °C";
+    2026-12-20 su Bastia d'estate, con la rotazione della Griglia a zero, Corse registrate \
+    contro monte: dando invece a quelle celle la loro classe, la Tmrt fuori dagli Edifici non \
+    cambia (scarto massimo 0 °C) e sotto cambia fino a 5,25 °C";
 /// Appended to the note of each Strato di chioma when there are more than one.
 const NOTA_SUI_DUE_STRATI: &str = " OMBRA tiene due Strati di chioma dove monte ne tiene uno \
-    solo. Misura a mano del 2026-12-20 su Bastia d'inverno, Corse registrate contro monte: due \
-    Strati contro uno, raggio e cielo insieme, spostano la Tmrt fino a 17,03 °C in una cella, \
-    0,18 °C al 95° percentile, con 46579 celle × Ore oltre 1e-3 °C su 120000. Con uno Strato \
-    solo OMBRA e monte stanno entro 3,1e-5 °C.";
+    solo. Misura a mano del 2026-12-20 su Bastia d'inverno, con la rotazione della Griglia a \
+    zero, Corse registrate contro monte: due Strati contro uno, raggio e cielo insieme, spostano \
+    la Tmrt fino a 17,03 °C in una cella, 0,18 °C al 95° percentile, con 46579 celle × Ore \
+    oltre 1e-3 °C su 120000. Con uno Strato solo OMBRA e monte stanno entro 3,1e-5 °C.";
 const NOTA_DELLO_STATO_TERMICO: &str = "ore_dallo_stato_iniziale ha tre casi. Vale 0 se l'Ora 0 è di notte: parte dallo \
     stato iniziale, ma si conta zero perché il ritorno all'inizio la segue subito. Se il Periodo \
     comincia di giorno, vale l'indice della prima Ora di notte, contato da zero, più uno: \
@@ -764,6 +785,10 @@ fn muri_citati(soglia_m: f64, conteggio: &ConteggioDeiMuri) -> MuriCitati {
 fn persona_citata(postura: Postura) -> PersonaCitata {
     let persona = motore::persona(postura);
     PersonaCitata {
+        nota: match postura {
+            Postura::Seduta => Some(NOTA_DELLA_PERSONA_SEDUTA),
+            Postura::InPiedi => None,
+        },
         postura: ConRiga {
             valore: postura,
             riga: RIGA_DELLA_POSTURA,
@@ -1035,8 +1060,12 @@ const CENTRO_DELL_ORA_H: f64 = 0.5;
 /// What `[sole]` says in every Giornale, followed by what the weather file
 /// adds.
 const NOTA_DEL_SOLE: &str = "posizione solare dallo SPA di solweig (NREL/TP-560-34302), \
-    portato in OMBRA e non chiesto al Motore. La verifica dell'ombra controlla il verso delle \
-    righe, l'orientamento e la convenzione dell'azimut, non il sole. \
+    portato in OMBRA e non chiesto al Motore. Lo SPA conta l'azimut dal nord vero, in senso \
+    orario. rotazione_applicata_gradi dice a quanti gradi dal nord vero, in senso orario, \
+    punta l'asse y della Griglia: la Corsa la sottrae all'azimut e riporta il risultato fra 0 \
+    e 360. Ombre, passo e verifiche leggono l'azimut contato da quell'asse. La verifica \
+    dell'ombra controlla il verso delle righe e la convenzione dell'azimut, non il sole né la \
+    rotazione: se nel Progetto la rotazione è scritta male, può accorgersene solo chi legge. \
     L'Ora k di un Periodo, contata da zero, va da k a k + 1 ore dopo la mezzanotte del primo \
     giorno, nel fuso scritto in fuso_ore. \
     Il sole dell'Ora sta al suo centro, a k + 0:30, ed è uno solo per le ombre, le ore di sole, \
@@ -1064,7 +1093,8 @@ const NOTA_DEL_VERSO: &str =
     ci arriva sopra la sua quota, con gli stessi passi del calcolo delle ombre. La \
     soglia è scarto_ammesso_gradi, 45°. Il primo modo vede un sole sbagliato nella \
     sola Corsa: a Bastia, sul file meteo di Perugia, nello stato di fatto, con \
-    l'azimut del sole della Corsa spostato di +5, -5, +10, -10, +15, -15, +20, \
+    la rotazione della Griglia a zero e l'azimut del sole della Corsa spostato di \
+    +5, -5, +10, -10, +15, -15, +20, \
     -20, +30 e -30° lo scarto massimo arriva d'estate a 15, 18, 24, 36, 32, 79, \
     64, 81, 90 e 94°, d'inverno a 17, 13, 28, 24, 38, 33, 42, 41, 44,8 e 49°. \
     D'estate la bandiera si alza da -15° e da +20°, d'inverno solo con -30°: +30° \
@@ -1119,7 +1149,8 @@ const NOTA_DEL_VERSO: &str =
     2.353.902, questo ne misura 2.608.575: più su L, U, T, Z e corti, meno sui \
     rettangoli. Il secondo modo vede un errore dentro il calcolo delle ombre del \
     Motore, che sposta insieme l'ombra della Corsa e quella attesa e che il primo \
-    modo per questo non vede: a Bastia, nello stato di fatto, con l'azimut \
+    modo per questo non vede: a Bastia, nello stato di fatto, con la rotazione \
+    della Griglia a zero e l'azimut \
     spostato dentro il Motore di +5, -5, +10, -10, +15, -15, +20, -20, +30 e -30°, \
     lo scarto geometrico massimo arriva d'estate a 7,5, 8,5, 10,5, 13, 18, 17, \
     21,5, 22, 32,5 e 33°, d'inverno a 7,5, 6, 12, 12, 17,5, 18, 22, 21,5, 32 e \
@@ -1161,11 +1192,11 @@ const NOTA_DEL_VERSO: &str =
     per misurarla, quindi l'errore si compensa (il passo della Griglia raddoppiato \
     nel solo Motore è un altro difetto, e [verifica_lunghezza_ombra] lo coglie); \
     gli errori d'azimut della sola Corsa più piccoli di quelli che sopra alzano la \
-    bandiera; un azimut sbagliato prima di tutte e due, nel calcolo del sole, come \
-    in maeurong/OMBRA#73, «La rotazione della Griglia non entra nel calcolo del \
-    sole»";
+    bandiera; un azimut sbagliato prima di tutte e due, per un errore nel calcolo \
+    del sole o per una rotazione della Griglia scritta male nel Progetto: quella \
+    applicata sta in [sole], in rotazione_applicata_gradi";
 
-/// The centre of `celle`, in cells, `x` east and `y` north: cell (riga,
+/// The centre of `celle`, in cells, along the axes of the Griglia: cell (riga,
 /// colonna) spans `x` from `colonna` to `colonna + 1` and `y` from
 /// `ny - 1 - riga` to `ny - riga`, so row 0 is the northernmost. `None` with no
 /// cell.
@@ -1177,7 +1208,7 @@ fn centro(celle: impl Iterator<Item = (usize, usize)>, ny: usize) -> Option<(f64
             n + 1,
         )
     });
-    (n > 0).then(|| (x / n as f64, y / n as f64))
+    (n > 0).then_some((x / n as f64, y / n as f64))
 }
 
 /// Whether `impronta` covers the cell at (riga, colonna).
@@ -1205,8 +1236,8 @@ fn celle_dell_impronta(
         })
 }
 
-/// The azimuth, in degrees clockwise from north, of the line from `da` to
-/// `a`; `None` with the two in the same place.
+/// The azimuth, in degrees clockwise from the `y` axis of the Griglia, of the
+/// line from `da` to `a`; `None` with the two in the same place.
 fn azimut_fra((x_da, y_da): (f64, f64), (x_a, y_a): (f64, f64)) -> Option<f64> {
     let (dx, dy) = (x_a - x_da, y_a - y_da);
     (dx != 0.0 || dy != 0.0).then(|| dx.atan2(dy).to_degrees().rem_euclid(360.0))
@@ -1446,10 +1477,11 @@ fn insensibile(aggiunte: f64) -> bool {
 /// more, gains under [`CELLE_PER_IL_VERSO`] cells of disagreement with itself
 /// turned by [`GIRO_PER_IL_VERSO_GRADI`] one way or the other.
 ///
-/// The sun position comes from `crate::sole`, and the Motore receives the same
-/// angles: this verifies that the Motore's shadow falls where the geometry
-/// puts it, which is the orientation, the direction of the rows and the
-/// azimuth convention, and not whether the sun itself is right.
+/// The sun position comes from `crate::sole` less the rotation of the Griglia,
+/// and the Motore receives the same angles: this verifies that the Motore's
+/// shadow falls where the geometry puts it, which is the direction of the rows
+/// and the azimuth convention, and not whether the sun itself or the rotation is
+/// right.
 fn verso_geometrico(
     impronta: &[(Range<usize>, Range<usize>)],
     isolata: &OmbraIsolata,
@@ -1889,8 +1921,8 @@ fn ombra_isolata(
 /// the height of its object.
 ///
 /// The length is the furthest shadow cell minus the furthest footprint cell
-/// along the direction opposite the sun, `x` east and `y` north with row 0 the
-/// northernmost, times `passo_m`; the expected one is `attesa_m`, from
+/// along the direction opposite the sun, on the axes of the Griglia with row 0
+/// the northernmost, times `passo_m`; the expected one is `attesa_m`, from
 /// [`ombra_attesa_m`].
 fn lunghezza_dell_ombra(
     impronta: &[(Range<usize>, Range<usize>)],
@@ -2050,11 +2082,14 @@ impl LunghezzeDelleOmbre {
                    passata: succede senza Edifici nello Scenario o senza Ore con il sole a \
                    10° o più, e la causa sta scritta nel Progetto stesso; con tutte le \
                    coppie escluse la dicono i quattro contatori. L'intervallo viene da un Progetto solo, Bastia, con 3 \
-                   Edifici e passo di 1 m. Senza errori introdotti il rapporto va da \
-                   0,796 a 1,004, su 36 coppie d'estate e 34 d'inverno. Col passo della \
-                   Griglia raddoppiato nel solo Motore arriva al massimo a 0,491; con le \
-                   altezze del modello di superficie raddoppiate parte da 1,818, e con 3 \
-                   m in più su ogni Edificio da 1,342. Su un altro Progetto \
+                   Edifici, passo di 1 m e la rotazione della Griglia a zero. Senza \
+                   errori introdotti il rapporto va da 0,796 a 1,004, su 36 coppie \
+                   d'estate e 34 d'inverno. Col passo della Griglia raddoppiato nel solo \
+                   Motore arriva al massimo a 0,491; con le altezze del modello di \
+                   superficie raddoppiate parte da 1,818, e con 3 m in più su ogni \
+                   Edificio da 1,342. Con la rotazione di Bastia applicata, 21°, e senza \
+                   errori introdotti il rapporto va da 0,941 a 1,022 su 34 coppie \
+                   d'estate e da 0,826 a 0,972 su 34 d'inverno. Su un altro Progetto \
                    l'intervallo senza errori introdotti può allargarsi",
         }
     }
@@ -2105,74 +2140,113 @@ fn verifica_due_ombre(
     }
 }
 
-/// The lit cell, by the step's own shadow, that sees most sky. First in row and
-/// column order on a tie.
-fn cella_piu_aperta(illuminata: &Raster, visibile: &Raster) -> Option<(usize, usize)> {
-    let mut scelta: Option<((usize, usize), f32)> = None;
-    for (cella, &luce) in illuminata.indexed_iter() {
-        let cielo = visibile[cella];
-        if luce > 0.5 && scelta.is_none_or(|(_, meglio)| cielo > meglio) {
-            scelta = Some((cella, cielo));
-        }
-    }
-    scelta.map(|(cella, _)| cella)
+/// The two limits of K↓ in a cell in the sun, W/m² (maeurong/OMBRA#81).
+/// `diretta` is `DNI · sin h`, `diffusa` and `globale` are `DHI` and `GHI` of the
+/// record, `svf` is the sky view factor with the canopies.
+///
+/// The maximum adds up all that can arrive: the direct, the whole diffuse and
+/// what the Muri reflect. The minimum wants the whole direct, and the diffuse
+/// less the covered share of the sky and [`QUOTA_DI_DIFFUSA_CEDUTA`].
+fn limiti_al_sole(diretta: f64, diffusa: f64, globale: f64, svf: f64) -> (f64, f64) {
+    let diffusa_minima = ((svf - QUOTA_DI_DIFFUSA_CEDUTA) * diffusa - DIFFUSA_CEDUTA_WM2).max(0.0);
+    let riflessa = f64::from(motore::ALBEDO_DEI_MURI) * (1.0 - svf) * globale.max(diffusa);
+    (diretta + diffusa_minima, diretta + diffusa + riflessa)
 }
 
-/// The largest gap of the open-sky check so far, and where it was.
+/// Whether the K↓ of a cell stands out of its limits, `None` when the cell is
+/// not in the sun. In the sun the step leaves it more than half of the direct,
+/// `luce`: half, exactly, is what a bare canopy lets through.
+fn fuori_dai_limiti(luce: f32, k_giu: f64, (minimo, massimo): (f64, f64)) -> Option<bool> {
+    let ammessi = minimo - TOLLERANZA_DEI_LIMITI_WM2..=massimo + TOLLERANZA_DEI_LIMITI_WM2;
+    // A NaN is not between the limits, so it is out.
+    (luce > 0.5).then_some(!ammessi.contains(&k_giu))
+}
+
+/// A cell in the sun out of its limits.
+#[derive(Clone, Copy)]
+struct CellaFuori {
+    ora: usize,
+    cella: (usize, usize),
+    k_giu: f64,
+    limiti: (f64, f64),
+}
+
+/// The cells in the sun of a Corsa against their limits.
 #[derive(Default)]
-struct ScartoDelCielo {
+struct CelleAlSole {
     ore: usize,
-    massimo: f64,
-    /// Ora and cell of the first occurrence of the maximum.
-    dove: Option<(usize, (usize, usize))>,
+    celle_ore: usize,
+    fuori: usize,
+    prima_fuori: Option<CellaFuori>,
 }
 
-impl ScartoDelCielo {
-    fn osserva(&mut self, ora: usize, cella: (usize, usize), scarto: f64) {
-        self.ore += 1;
-        // A NaN is kept, not skipped: `>` would drop it.
-        if self.dove.is_none()
-            || (!self.massimo.is_nan() && (scarto.is_nan() || scarto > self.massimo))
-        {
-            self.massimo = scarto;
-            self.dove = Some((ora, cella));
+impl CelleAlSole {
+    /// One Ora: `illuminata` and `k_giu` are the step's, `limiti` gives the two
+    /// of a cell.
+    fn osserva(
+        &mut self,
+        ora: usize,
+        illuminata: &Raster,
+        k_giu: &Raster,
+        limiti: impl Fn((usize, usize)) -> (f64, f64),
+    ) {
+        let prima = self.celle_ore;
+        for (cella, &luce) in illuminata.indexed_iter() {
+            let (k_giu, limiti) = (f64::from(k_giu[cella]), limiti(cella));
+            if let Some(fuori) = fuori_dai_limiti(luce, k_giu, limiti) {
+                self.celle_ore += 1;
+                if fuori {
+                    self.fuori += 1;
+                    self.prima_fuori.get_or_insert(CellaFuori {
+                        ora,
+                        cella,
+                        k_giu,
+                        limiti,
+                    });
+                }
+            }
         }
+        self.ore += usize::from(self.celle_ore > prima);
     }
 
     fn verifica(self, intervalli: &[String]) -> VerificaCieloAperto {
         VerificaCieloAperto {
             ore_verificate: self.ore,
-            scarto_massimo_wm2: arrotonda(self.massimo),
-            ora: self.dove.map(|(ora, _)| intervalli[ora].clone()),
-            cella: self.dove.map(|(_, cella)| cella),
-            soglia_wm2: SOGLIA_CIELO_APERTO_WM2,
-            bandiera: self.ore == 0
-                || self.massimo.is_nan()
-                || self.massimo > SOGLIA_CIELO_APERTO_WM2,
-            nota: "K↓ del passo nella cella illuminata, secondo l'ombra del passo, che \
-                   vede più cielo (a parità, la prima per riga e colonna), contro \
-                   DNI · sin h + DHI del record, in ogni Ora con il sole al centro \
-                   sopra l'orizzonte. Si scrivono lo scarto massimo, la sua Ora e la sua \
-                   cella. La bandiera si alza se lo scarto massimo supera la soglia, e \
-                   anche quando nessuna Ora ha una cella illuminata: una verifica non \
-                   eseguita non è una verifica passata. Lo scarto non è solo l'errore \
-                   del passo: la cella ha uno Sky view factor sotto 1 (0,92541 nella \
-                   cella (48,1)), quindi contiene (1 − svf) · DHI e ciò che riflette \
-                   l'intorno. Misure del 2026-12-20 sulle otto Corse di Bastia, con \
-                   cella (riga, colonna) e Ora del massimo. Meteo sintetico: \
-                   stato-di-fatto estate 16,89 W/m² in (40,0) alle 2021-07-16T07:00, \
-                   interventi estate 18,85 in (49,0) alle 2021-07-15T15:00, \
-                   stato-di-fatto inverno 5,46 in (48,1) alle 2021-01-16T12:00, \
-                   interventi inverno 7,11 in (49,1) alle 2021-01-16T12:00. File \
-                   ITA_Perugia.161810_IGDG.epw: stato-di-fatto estate 31,65 in (48,1) \
-                   alle 2021-07-16T08:00, interventi estate 35,70 in (49,0) alle \
-                   2021-07-16T08:00, stato-di-fatto inverno 8,37 in (48,1) alle \
-                   2021-01-15T11:00, interventi inverno 9,61 in (49,1) alle \
-                   2021-01-15T11:00. Tutti i massimi stanno sul bordo della Griglia \
-                   (riga 49 o colonna 0) o a una cella da esso. La soglia di 40 W/m² è \
-                   il massimo, 35,70, per 1,1, arrotondato per eccesso al W/m² intero, \
-                   e separa ancora una catena rotta (cella di minor cielo: 145,16 e \
-                   87,87 sul file vero)",
+            celle_ore_verificate: self.celle_ore,
+            celle_ore_fuori: self.fuori,
+            ora: self.prima_fuori.map(|c| intervalli[c.ora].clone()),
+            cella: self.prima_fuori.map(|c| c.cella),
+            k_giu_wm2: self.prima_fuori.map(|c| arrotonda(c.k_giu)),
+            limiti_wm2: self
+                .prima_fuori
+                .map(|c| (arrotonda(c.limiti.0), arrotonda(c.limiti.1))),
+            tolleranza_wm2: TOLLERANZA_DEI_LIMITI_WM2,
+            bandiera: self.fuori > 0 || self.celle_ore == 0,
+            nota: "K↓ del passo in ogni cella al sole, a ogni Ora con il sole al centro \
+                   sopra l'orizzonte, contro due limiti, con la tolleranza numerica \
+                   scritta in `tolleranza_wm2`. Una cella è al sole quando il passo le \
+                   lascia più di metà della diretta. Il minimo è DNI · sin h + max(0, \
+                   (svf − 0,3) · DHI − 30), il massimo è DNI · sin h + DHI + 0,2 · \
+                   (1 − svf) · max(GHI, DHI). DNI, DHI e GHI sono la diretta normale, la \
+                   diffusa e la globale del record, h è l'altezza del sole al centro \
+                   dell'Ora, svf lo Sky view factor con le chiome, 0,2 l'albedo dei Muri. \
+                   Il massimo somma tutto ciò che può arrivare: la diretta, la diffusa \
+                   intera e la riflessione dei Muri. Il minimo vuole la diretta intera, e \
+                   dalla diffusa toglie la parte di cielo nascosta, un altro 30% di DHI e \
+                   30 W/m², perché la parte nascosta può essere la più luminosa. Il 30% e \
+                   i 30 W/m² non dipendono dalla geometria, e sono misurati sul cielo \
+                   anisotropo di oggi: se monte lo cambia, si rimisurano. Vengono dal \
+                   caso peggiore, quello in cui sono nascoste proprio le patch più \
+                   luminose: oltre la parte nascosta e il 30% di DHI si perdono al più \
+                   25,0 W/m² in un anno del file di Perugia, e 29,4 in dieci anni di cieli \
+                   casuali fra l'equatore e i 60° di latitudine. La bandiera si alza alla \
+                   prima cella fuori dai limiti, e `ora`, `cella`, `k_giu_wm2` e \
+                   `limiti_wm2` dicono quale. `cella` è (riga, colonna), contate da zero, \
+                   con la riga 0 a nord nel disegno. La bandiera si alza anche quando \
+                   nessuna cella è stata controllata: una verifica non eseguita non è una \
+                   verifica passata. Un cielo luminoso dalla parte opposta al sole può \
+                   restare fra i due limiti, e la verifica non lo vede. Decisione su \
+                   maeurong/OMBRA#81",
         }
     }
 }
@@ -2345,7 +2419,7 @@ fn marcia(
     let mut celle_ora_estrapolate = CelleEstrapolate::default();
     let (mut ore_due_ombre, mut ore_sole_basso, mut celle_ore_diverse) = (0usize, 0usize, 0usize);
     let (mut ore_notte_piena, mut celle_non_buie) = (0usize, 0usize);
-    let mut cielo_aperto = ScartoDelCielo::default();
+    let mut cielo_aperto = CelleAlSole::default();
 
     // The length check reads each Edificio's footprint from its object, once.
     let impronte: Vec<Vec<_>> = scenario
@@ -2389,6 +2463,14 @@ fn marcia(
             luogo.quota_m,
         )
         .ok_or_else(data_impossibile)?;
+        // From true north to the `y` axis of the Griglia, here and nowhere else:
+        // the scalars, the shadows, the step and the checks all read this one
+        // (ADR 0007). The whole turns go first: in a rotation of many of them the
+        // azimuth would be lost to rounding.
+        let sole = PosizioneSolare {
+            azimut_gradi: (sole.azimut_gradi - griglia.rotazione_gradi % 360.0).rem_euclid(360.0),
+            ..sole
+        };
         // The day of the record's label, which is the day after for Ora 23:
         // `scalari_dell_ora` takes the `altmax` of that day.
         let giorno =
@@ -2577,19 +2659,19 @@ fn marcia(
                 .count();
         }
 
-        // The open sky: the lit cell that sees most of it, against what the
-        // record says arrives there.
+        // The open sky: every cell the step leaves in the sun, against what the
+        // record says can arrive there.
         if sole.altezza_gradi > 0.0 {
-            if let (Some(dni), Some(dhi)) =
-                (valori.diretta_normale_wm2, valori.diffusa_orizzontale_wm2)
-            {
-                if let Some(cella) =
-                    cella_piu_aperta(&uscita.illuminata, &sky_view_factor.con_le_chiome)
-                {
-                    let atteso = dni * sole.altezza_gradi.to_radians().sin() + dhi;
-                    let scarto = (f64::from(uscita.k_giu[cella]) - atteso).abs();
-                    cielo_aperto.osserva(ora as usize, cella, scarto);
-                }
+            if let (Some(dni), Some(dhi), Some(ghi)) = (
+                valori.diretta_normale_wm2,
+                valori.diffusa_orizzontale_wm2,
+                valori.globale_orizzontale_wm2,
+            ) {
+                let diretta = dni * sole.altezza_gradi.to_radians().sin();
+                let visibile = &sky_view_factor.con_le_chiome;
+                cielo_aperto.osserva(ora as usize, &uscita.illuminata, &uscita.k_giu, |cella| {
+                    limiti_al_sole(diretta, dhi, ghi, f64::from(visibile[cella]))
+                });
             }
         }
 
@@ -3020,6 +3102,7 @@ pub fn esegui(
                         fuso_ore: luogo.fuso_ore,
                         fuso_da: FONTE_FILE_METEO,
                         quota_m: luogo.quota_m,
+                        rotazione_applicata_gradi: progetto.griglia.rotazione_gradi,
                         istante: "centro dell'Ora",
                         minuti_del_file_meteo: &epw.minuti,
                         nota: format!("{NOTA_DEL_SOLE}{NOTA_DEL_FILE_METEO}"),
@@ -3254,50 +3337,90 @@ mod prove {
     }
 
     #[test]
-    fn la_cella_piu_aperta_e_illuminata_e_a_parita_la_prima() {
-        let illuminata = raster([[0.0, 1.0], [1.0, 0.0]]);
-        let visibile = raster([[0.99, 0.9], [0.9, 0.99]]);
-        assert_eq!(cella_piu_aperta(&illuminata, &visibile), Some((0, 1)));
-        assert_eq!(cella_piu_aperta(&raster([[0.0; 2]; 2]), &visibile), None);
+    fn i_due_limiti_del_k_giu_escono_dal_record_e_dal_cielo_visto() {
+        for ((diretta, diffusa, globale, svf), (minimo, massimo)) in [
+            // 400 + (0.5 · 200 - 30), and 400 + 200 + 0.2 · 0.2 · 600.
+            ((400.0, 200.0, 600.0, 0.8), (470.0, 624.0)),
+            // With 40% of the sky the minimum owes nothing past the direct.
+            ((400.0, 200.0, 600.0, 0.4), (400.0, 672.0)),
+            // A global under the diffuse: the Muri reflect the diffuse.
+            ((0.0, 100.0, 50.0, 0.5), (0.0, 110.0)),
+        ] {
+            let limiti = limiti_al_sole(diretta, diffusa, globale, svf);
+            assert!(
+                (limiti.0 - minimo).abs() < 1e-5 && (limiti.1 - massimo).abs() < 1e-5,
+                "{limiti:?} invece di {:?}",
+                (minimo, massimo)
+            );
+        }
     }
 
     #[test]
-    fn lo_scarto_massimo_porta_la_prima_ora_e_cella() {
-        let mut s = ScartoDelCielo::default();
-        s.osserva(1, (0, 0), 5.0);
-        s.osserva(2, (1, 1), 9.0);
-        s.osserva(3, (2, 2), 9.0);
-        s.osserva(4, (3, 3), 1.0);
-        let intervalli: Vec<String> = (0..5).map(|o| format!("ora {o}")).collect();
-        let v = s.verifica(&intervalli);
-        assert_eq!(v.ore_verificate, 4);
-        assert_eq!(v.scarto_massimo_wm2, 9.0);
-        assert_eq!(v.ora.as_deref(), Some("ora 2"));
-        assert_eq!(v.cella, Some((1, 1)));
-        assert!(!v.bandiera);
+    fn una_cella_al_sole_esce_dai_limiti_oltre_un_watt() {
+        let fuori = |k_giu| fuori_dai_limiti(1.0, k_giu, (470.0, 624.0));
+        assert_eq!(fuori(469.0), Some(false));
+        assert_eq!(fuori(468.9), Some(true));
+        assert_eq!(fuori(625.0), Some(false));
+        assert_eq!(fuori(625.1), Some(true));
     }
 
     #[test]
-    fn uno_scarto_sopra_la_soglia_alza_la_bandiera() {
-        let mut s = ScartoDelCielo::default();
-        s.osserva(0, (0, 0), SOGLIA_CIELO_APERTO_WM2 + 1.0);
-        assert!(s.verifica(&["ora 0".to_owned()]).bandiera);
-        let mut s = ScartoDelCielo::default();
-        s.osserva(0, (0, 0), SOGLIA_CIELO_APERTO_WM2);
-        assert!(!s.verifica(&["ora 0".to_owned()]).bandiera);
+    fn un_nan_e_fuori_dai_limiti() {
+        assert_eq!(fuori_dai_limiti(1.0, f64::NAN, (470.0, 624.0)), Some(true));
+        // A sky view factor that is not a number leaves the cell no maximum.
+        let limiti = limiti_al_sole(400.0, 200.0, 600.0, f64::NAN);
+        assert_eq!(fuori_dai_limiti(1.0, 500.0, limiti), Some(true));
     }
 
     #[test]
-    fn un_nan_non_si_perde_e_alza_la_bandiera() {
-        let mut s = ScartoDelCielo::default();
-        s.osserva(0, (0, 0), 3.0);
-        s.osserva(1, (1, 1), f64::NAN);
-        s.osserva(2, (2, 2), 50.0);
+    fn con_meta_della_diretta_una_cella_non_e_al_sole() {
+        // Half, exactly, is what a bare canopy lets through.
+        assert_eq!(fuori_dai_limiti(0.5, 0.0, (470.0, 624.0)), None);
+        assert_eq!(fuori_dai_limiti(0.51, 0.0, (470.0, 624.0)), Some(true));
+    }
+
+    #[test]
+    fn la_prima_cella_fuori_dai_limiti_resta_nel_giornale() {
+        let limiti = |_| (470.0, 624.0);
+        let in_ombra = raster([[0.0; 2]; 2]);
+        let mut s = CelleAlSole::default();
+        s.osserva(0, &in_ombra, &in_ombra, limiti);
+        s.osserva(
+            1,
+            &raster([[1.0, 1.0], [0.0, 0.0]]),
+            &raster([[500.0, 600.0], [0.0, 0.0]]),
+            limiti,
+        );
+        s.osserva(
+            2,
+            &raster([[1.0, 1.0], [1.0, 0.0]]),
+            &raster([[500.0, 700.0], [100.0, 0.0]]),
+            limiti,
+        );
         let intervalli: Vec<String> = (0..3).map(|o| format!("ora {o}")).collect();
         let v = s.verifica(&intervalli);
-        assert!(v.scarto_massimo_wm2.is_nan());
-        assert_eq!(v.ora.as_deref(), Some("ora 1"));
+        assert_eq!(
+            (v.ore_verificate, v.celle_ore_verificate, v.celle_ore_fuori),
+            (2, 5, 2)
+        );
+        assert_eq!(v.ora.as_deref(), Some("ora 2"));
+        assert_eq!(v.cella, Some((0, 1)));
+        assert_eq!(v.k_giu_wm2, Some(700.0));
+        assert_eq!(v.limiti_wm2, Some((470.0, 624.0)));
         assert!(v.bandiera);
+    }
+
+    #[test]
+    fn senza_celle_al_sole_la_bandiera_del_cielo_aperto_si_alza() {
+        let mut s = CelleAlSole::default();
+        let chioma = raster([[0.5; 2]; 2]);
+        s.osserva(0, &chioma, &chioma, |_| (470.0, 624.0));
+        let v = s.verifica(&["ora 0".to_owned()]);
+        assert_eq!(
+            (v.ore_verificate, v.celle_ore_verificate, v.celle_ore_fuori),
+            (0, 0, 0)
+        );
+        assert!(v.bandiera && v.ora.is_none() && v.cella.is_none());
     }
 
     #[test]
@@ -3305,12 +3428,6 @@ mod prove {
         let k = |v: f32| inviluppo("K↓", "W/m²", [v], INTERVALLO_K_WM2, "");
         assert!(k(-0.0434).fuori_intervallo);
         assert!(!k(0.0).fuori_intervallo);
-    }
-
-    #[test]
-    fn senza_ore_il_cielo_aperto_alza_la_bandiera_e_non_ha_ora() {
-        let v = ScartoDelCielo::default().verifica(&[]);
-        assert!(v.bandiera && v.ora.is_none() && v.cella.is_none());
     }
 
     fn sole(altezza_gradi: f64, azimut_gradi: f64) -> PosizioneSolare {

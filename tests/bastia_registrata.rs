@@ -218,6 +218,9 @@ fn campi_di_bastia(
 ) -> Campi {
     let mut progetto = comune::caso_con_meteo_sintetico();
     progetto.scelte.postura = postura;
+    // The generator tells upstream of no rotation, so the records have the sun
+    // counted from true north: the Corsa set beside them has none either.
+    progetto.griglia.rotazione_gradi = 0.0;
     let scenario = progetto
         .scenari
         .iter()

@@ -329,6 +329,39 @@ fn a_grid_step_that_is_not_a_positive_finite_number_is_rejected() {
 }
 
 #[test]
+fn una_rotazione_che_non_e_un_numero_finito_si_rifiuta() {
+    // TOML has `nan` and `inf`, so a manifest written by hand can carry one.
+    for rotazione in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let dir = tempdir_di_prova("rotazione-rifiutata");
+        let mut p = progetto_di_prova();
+        p.griglia.rotazione_gradi = rotazione;
+        let err = progetto::scrivi(&dir, &p).unwrap_err();
+        assert!(
+            matches!(err, progetto::ProgettoError::Griglia(_)),
+            "scrivi, {rotazione}: {err:?}"
+        );
+
+        progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+        ritocca_il_manifesto(&dir, |t| {
+            t["griglia"]["rotazione_gradi"] = toml::Value::Float(rotazione);
+        });
+        let err = progetto::leggi(&dir).unwrap_err();
+        assert!(
+            matches!(err, progetto::ProgettoError::Griglia(_)),
+            "leggi, {rotazione}: {err:?}"
+        );
+    }
+    // Every finite number is a rotation: negative, or past a whole turn.
+    for rotazione in [-21.0, 381.0] {
+        let dir = tempdir_di_prova("rotazione-ammessa");
+        let mut p = progetto_di_prova();
+        p.griglia.rotazione_gradi = rotazione;
+        progetto::scrivi(&dir, &p).unwrap();
+        assert_eq!(progetto::leggi(&dir).unwrap(), p);
+    }
+}
+
+#[test]
 fn a_terrain_that_does_not_match_the_grid_is_rejected() {
     let dir = tempdir_di_prova("terreno-corto");
     let mut p = progetto_di_prova();

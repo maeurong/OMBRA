@@ -18,13 +18,16 @@
 //! names are kept on purpose, so each line can be found upstream.
 //!
 //! The shadow check of the Giornale compares the shadow the Motore casts with
-//! the angles the Motore was given: it verifies the orientation, the direction
-//! of the rows and the azimuth convention, and says nothing about whether the
-//! sun itself is right. An error shared by the wheel and this port escapes both
-//! that check and the record; only the NREL reference case in `tests/sole.rs`
-//! catches it, and only above about 0.005 degrees.
+//! the angles the Motore was given: it verifies the direction of the rows and
+//! the azimuth convention, and says nothing about whether the sun itself is
+//! right. An error shared by the wheel and this port escapes both that check and
+//! the record; only the NREL reference case in `tests/sole.rs` catches it, and
+//! only above about 0.005 degrees.
 //!
-//! Azimuth is degrees from north, clockwise, as everywhere else in the project.
+//! Azimuth is degrees clockwise, and [`posizione`] counts it from true north. A
+//! Corsa subtracts the rotation of the Griglia from it, and from there on the
+//! same [`PosizioneSolare`] carries the azimuth counted from the `y` axis of the
+//! Griglia (ADR 0007).
 
 use std::f64::consts::PI;
 
@@ -56,7 +59,9 @@ pub fn giorni_dopo(data: Data, giorni: u32) -> Option<Data> {
 pub struct PosizioneSolare {
     /// Degrees above the horizon, refraction included. Negative at night.
     pub altezza_gradi: f64,
-    /// Degrees from north, clockwise: 90 is east, 180 south, 270 west.
+    /// Degrees clockwise, 0 to 360. From true north as [`posizione`] gives it:
+    /// 90 is east, 180 south, 270 west. From the `y` axis of the Griglia once the
+    /// Corsa has subtracted its rotation.
     pub azimut_gradi: f64,
 }
 

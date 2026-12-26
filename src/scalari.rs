@@ -423,7 +423,8 @@ pub(crate) fn diretta_a_zero(sole: PosizioneSolare) -> bool {
 /// `ora` counts from zero from the first Ora of the Periodo that starts on
 /// `inizio`, and `record` is the EPW record of that Ora: record `ora + 1`,
 /// counted from hour 1 of the first day. `sole` is the sun at the centre of
-/// the Ora, and `altmax_gradi` the highest the sun gets on
+/// the Ora, its azimuth counted from the `y` axis of the Griglia as the step
+/// wants it, and `altmax_gradi` the highest the sun gets on
 /// [`data_dell_etichetta`], which is the day after for hour 24.
 ///
 /// `psi` is not here: the step no longer takes it. `patch_option` is the

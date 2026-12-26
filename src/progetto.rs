@@ -183,6 +183,12 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
             p.griglia.passo_m
         )));
     }
+    if !p.griglia.rotazione_gradi.is_finite() {
+        return Err(ProgettoError::Griglia(format!(
+            "la rotazione di {} gradi non è un angolo: dev'essere un numero finito",
+            p.griglia.rotazione_gradi
+        )));
+    }
     // The Motore binarizes walls at 0.5 (`wall_aspect.rs:156`): under it the
     // orientation stays north. `nan` and `inf` parse from TOML, so the test is
     // on the number and not only on its sign.

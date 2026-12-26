@@ -823,9 +823,10 @@ def bastia():
                     "pysrc/solweig/postprocess.py:25",
                 ],
                 f"Upstream run of the Bastia case, Scenario stato-di-fatto, Periodo {periodo_nome}, posture "
-                f"{postura}, on casi/bastia/{epw.name}, CPU only, anisotropic sky. Upstream applies one scalar "
-                "`psi` to every canopy, so this record stands for every OMBRA Corsa on this Periodo and Postura, "
-                "uniform or as-is: they differ only on OMBRA's side. Layers: Tmrt per Ora in degrees C, named by "
+                f"{postura}, on casi/bastia/{epw.name}, CPU only, anisotropic sky. This run is told of no "
+                "rotation, and upstream applies one scalar `psi` to every canopy, so this record stands for every "
+                "OMBRA Corsa on this Periodo and Postura with the rotation of the Griglia at zero, uniform or "
+                "as-is: they differ only on OMBRA's side. Layers: Tmrt per Ora in degrees C, named by "
                 "upstream's label at the end of the hour. [[punto]]: the Punto's cell, row 0 north, and its UTCI "
                 "per Ora, nan where upstream gives none. Place as the Corsa takes it: latitude and longitude from "
                 "the Griglia origine, altitude and UTC offset from the EPW header. Canopies and trunk zones go in "
