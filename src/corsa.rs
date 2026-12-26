@@ -1921,8 +1921,9 @@ impl ScartiDelMotore {
     fn osserva(&mut self, ora: usize, edificio: usize, giro_gradi: f64) {
         let scarto = giro_gradi.abs();
         self.scarti.aggiungi(scarto);
-        // A NaN is not under the threshold, so it is over.
-        if scarto.is_nan() || scarto > self.soglia_gradi {
+        // Asked this way round, a NaN on either side is not within.
+        let entro = scarto <= self.soglia_gradi;
+        if !entro {
             self.prima_fuori.get_or_insert((edificio, ora));
         }
     }
@@ -1939,9 +1940,9 @@ impl ScartiDelMotore {
             ora: self
                 .prima_fuori
                 .and_then(|(_, ora)| intervalli.get(ora).cloned()),
-            // Unlike the other checks, down when it never ran: Edifici of 3 m on
-            // cells of 2 m never cast 12 cells, and a flag up on every sound
-            // Progetto of theirs would say nothing.
+            // Unlike the other checks, down when it never ran: with the sun at
+            // 10° or more Edifici of 3 m on cells of 2 m never cast 12 cells, and
+            // a flag up on every sound Progetto of theirs would say nothing.
             bandiera: self.prima_fuori.is_some(),
             nota: nota_del_motore(self.soglia_gradi),
         }
@@ -3098,7 +3099,7 @@ pub fn esegui(
         scelte: &progetto.scelte,
         verifiche: &progetto.verifiche,
     })
-    .expect("Griglia, Scenario e Periodo si serializzano già in un Progetto");
+    .expect("Griglia, Scenario, Periodo, scelte e verifiche si serializzano già in un Progetto");
     let impronta = Impronta::calcola(ingressi, versione_binario, &motore, &parametri);
 
     // The folder is named by the Impronta and by nothing else: two Corse with
@@ -4663,6 +4664,11 @@ mod prove {
                 "{oltre}"
             );
         }
+        // Nothing is under a threshold that is not a number: `progetto` refuses
+        // it, and a caller of the library can still write one.
+        let mut v = ScartiDelMotore::con_la_soglia(f64::NAN);
+        v.osserva(0, 0, 0.0);
+        assert!(v.verifica(&[]).bandiera);
     }
 
     #[test]
