@@ -77,6 +77,10 @@ apre. Niente GDAL, niente PROJ, niente NetCDF, niente toolchain da installare.
 Prima di aggiungere una dipendenza, controlla su crates.io se tira dietro una
 libreria C.
 
+**L'interfaccia sarà un'applicazione locale.** Si scarica, si apre con un doppio
+clic e funziona senza rete, su Windows e macOS. Sostituisce la pagina nel browser
+([ADR 0008](docs/adr/0008-app-locale.md)).
+
 **Il colore è un'unità di misura.** L'interfaccia è carta, inchiostro, filetti e
 un solo inchiostro segnale. Non aggiungere colore alla grafica: ogni pixel
 colorato deve essere un dato. Regole in [`DESIGN.md`](DESIGN.md), valori in

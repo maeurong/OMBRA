@@ -8,9 +8,11 @@ web
 
 ## Stack
 
-Rust per tutto — nucleo di calcolo, riga di comando e server web — distribuito
-come **binario singolo senza installazione**. La scelta è di Mario, presa contro
-la raccomandazione iniziale di un guscio Python: il ragionamento è che l'utente
+Rust per tutto — nucleo di calcolo, riga di comando e interfaccia — distribuito
+come **applicazione da scaricare**: un doppio clic e funziona, senza rete e senza
+altro da installare, su Windows e macOS
+([ADR 0008](docs/adr/0008-app-locale.md)). La scelta di Rust è di Mario, presa
+contro la raccomandazione iniziale di un guscio Python: il ragionamento è che l'utente
 primario non ha Python né alcun gestore di pacchetti, e non installerà nessuno
 dei due.
 
@@ -20,9 +22,8 @@ dipendenza git **pinnata a un tag**, dopo una richiesta a monte che esponga
 un'API Rust nativa. Il vendoring del sorgente è il ripiego; il prodotto non
 dipende dall'esito di quella richiesta.
 
-**Aperto:** il modo in cui è costruita l'interfaccia nel browser. Il binario
-serve la pagina, ma se questa sia HTML e CSS scritti a mano o passi da uno
-strumento di costruzione non è deciso.
+**Aperto:** con quale tecnologia si costruisce la finestra dell'applicazione
+([ADR 0008](docs/adr/0008-app-locale.md)).
 
 ## Users
 

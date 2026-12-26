@@ -23,7 +23,8 @@ ombreggiamento, radiazione, temperatura media radiante e indici di comfort su un
 griglia, e ne produce mappe, serie temporali e un Giornale.
 
 Due superfici sullo stesso nucleo: una **riga di comando** headless e una
-**pagina servita nel browser**. La riga di comando è la base, non un ripiego: gli
+**applicazione locale**, da scaricare e aprire con un doppio clic
+([ADR 0008](adr/0008-app-locale.md)). La riga di comando è la base, non un ripiego: gli
 studi parametrici e l'integrazione continua passano da lì.
 
 Il calcolo radiativo **non si scrive**: si riusa il nucleo Rust di
@@ -61,7 +62,7 @@ import GIS    ─┘   (oggetti)         └─ cache SVF ───┘          
                         └──────────────→  Giornale  ←───────────────  verifiche
                                               │
                                               ▼
-                                   pagina · CLI · foglio di stampa
+                                   app · CLI · foglio di stampa
 ```
 
 **Lettori di ingresso** — producono oggetti, mai raster. Il lettore `.INX`
@@ -77,7 +78,7 @@ scelte di modellazione, e per questo finisce nel Giornale.
 
 **Le verifiche** — leggono i campi e producono numeri per il Giornale.
 
-**Le superfici** — CLI, pagina, foglio di stampa. Non contengono logica di
+**Le superfici** — CLI, applicazione, foglio di stampa. Non contengono logica di
 dominio: rendono ciò che le altre cinque producono.
 
 ## 4. Il Progetto su disco
@@ -161,7 +162,7 @@ riferimento è su un portatile.
 
 ## 7. Il Giornale
 
-Un file TOML nella cartella della Corsa. La vista nella pagina e l'appendice
+Un file TOML nella cartella della Corsa. La vista nell'applicazione e l'appendice
 stampata sono **rese** di quel file, mai artefatti paralleli.
 
 **Registra** gli ingressi con le loro somme di controllo; la versione del binario
@@ -206,13 +207,14 @@ corsa `a3f9c1`. Il Giornale porta una riga di citazione già scritta.
 una o più Corse; interrogare un Giornale. Headless, adatta a uno studio
 parametrico e all'integrazione continua.
 
-**Pagina nel browser**, servita dal binario. Una vista sola: le mappe degli
+**Applicazione locale**, che funziona senza rete. Una vista sola: le mappe degli
 Scenari affiancate come celle dello stesso oggetto rigato, i Punti di
 osservazione sovrapposti alle mappe, le serie temporali come figure, il Giornale
 come indice. Comandi per Periodo, grandezza e ora.
 
-**Foglio di stampa.** Non una seconda interfaccia: un `@media print` sulla stessa
-pagina. Regole in [`DESIGN.md`](../DESIGN.md) sotto *La stampa*.
+**Foglio di stampa.** Non una seconda interfaccia: è la stessa vista, stampata.
+Regole in [`DESIGN.md`](../DESIGN.md) sotto *La stampa*, scritte per una pagina
+HTML: si rivedranno se la finestra non lo sarà.
 
 **Lingua**: italiano e inglese dal primo giorno, nessuna stringa annidata nel
 codice. I termini tecnici del dominio restano inglesi in entrambe.
@@ -232,7 +234,7 @@ Numeri, non intenzioni. Un'opzione che non li rispetta è fuori.
 | Verifica dell'ombra contro posizione solare analitica | esatta sulle celle binarie |
 | Parità contro l'implementazione di riferimento | entro tolleranza **misurata**, non assunta zero, fissata su versione **e** percorso di calcolo |
 | Confronto con le misure di Göteborg | non peggiore dei numeri pubblicati dal Motore, riportato e non gated |
-| Installazione | scaricare un file ed eseguirlo |
+| Installazione | scaricare un file, doppio clic; funziona senza rete, su Windows e macOS |
 
 Il caso di riferimento completo sono due Scenari per due Periodi, cioè quattro
 Corse, su 50 × 50 celle a 1 m per 48 ore. Materiale in
@@ -251,7 +253,7 @@ Ogni passo produce qualcosa di verificabile, e nessuno richiede il successivo.
    se non tornano l'architettura va rivista prima di costruirci sopra.
 4. **Giornale** — verifiche per Corsa, impronta, contratto di riproducibilità.
 5. **Riga di comando** — costruire, eseguire, interrogare.
-6. **Pagina e foglio di stampa** — mappe, figure, Giornale, stampa.
+6. **Applicazione e foglio di stampa** — mappe, figure, Giornale, stampa.
 7. **Validazione** — parità in integrazione continua, poi il confronto di
    Göteborg recuperato dal repository del Motore a un tag pinnato, **mai copiato**
    nel nostro.
@@ -265,13 +267,14 @@ tutto ciò che lo segue presuppone che il budget regga.
 
 Registrate, non risolte. Nessuna blocca l'inizio.
 
-- **Come è costruita la pagina** — HTML e CSS scritti a mano o uno strumento di
-  costruzione. Il binario serve la pagina in ogni caso.
+- **Come è costruita la finestra dell'applicazione** — HTML e CSS in una finestra
+  propria, o un toolkit grafico ([ADR 0008](adr/0008-app-locale.md)).
 - **Il valore predefinito dell'altezza** quando ogni anello della catena fallisce,
   e con quale avviso.
 - **Il protocollo di confronto** con i risultati pubblicati del caso di
   riferimento, dato che OMBRA produce comfort radiativo e la relazione riporta
   temperatura dell'aria.
-- **Packaging e distribuzione**: piattaforme, rilasci, versionamento.
+- **Packaging e distribuzione**: formato del pacchetto, firma, rilasci,
+  versionamento. Le piattaforme sono Windows e macOS.
 - **La tolleranza numerica** del contratto di riproducibilità, che va misurata e
   non decisa a tavolino.
