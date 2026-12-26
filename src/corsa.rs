@@ -60,8 +60,9 @@ const SCARTO_AMMESSO_GRADI: f64 = 45.0;
 const CELLE_MINIME_DELL_OMBRA: f64 = 4.0;
 
 /// Shortest expected shadow, in cells, that the Verifica del Motore looks at.
-/// With a sound Motore the scarto reaches 9° under it and 3.5° from it up
-/// (docs/ricerca/08-secondo-modo-ombra.md:114).
+/// With a sound Motore, under footprints along the axes of the Griglia, the
+/// scarto reaches 5.5° from 8 to 12 cells, past the default threshold of 5°,
+/// and 3.5° from 12 up (`src/corsa/prove/banco_del_motore.rs`).
 const CELLE_MINIME_PER_IL_MOTORE: f64 = 12.0;
 
 /// Range of measured over expected shadow length, each Edificio cast alone on
@@ -1215,53 +1216,67 @@ fn nota_del_motore(soglia_gradi: f64) -> String {
     let soglia = soglia_gradi.to_string().replace('.', ",");
     format!(
         "La direzione dell'ombra che il Motore proietta per ogni Edificio da solo, \
-         confrontata con quella che la geometria prevede: l'ombra di un prisma alto \
-         quanto l'Edificio sulla sua impronta, su un suolo piano, cioè l'impronta \
-         trascinata in senso opposto al sole, calcolata sulla geometria continua e senza \
-         il Motore. Lo scarto è il giro dell'azimut che sovrappone meglio l'ombra \
-         geometrica a quella del Motore, cioè che lascia la minore area coperta da una \
-         sola delle due. A ogni giro l'ombra geometrica prende la lunghezza che si \
-         sovrappone meglio fra 0,65 e 1,15 volte quella attesa, le lunghezze che \
+         confrontata con quella che la geometria prevede: l'ombra di un prisma alto quanto \
+         l'Edificio sulla sua impronta, su un suolo piano, cioè l'impronta trascinata in \
+         senso opposto al sole, calcolata sulla geometria continua e senza il Motore. Lo \
+         scarto è il giro dell'azimut, contato senza segno, che sovrappone meglio l'ombra \
+         geometrica a quella del Motore, cioè che lascia la minore area coperta da una sola \
+         delle due. A ogni giro l'ombra geometrica prende la lunghezza che si sovrappone \
+         meglio fra 0,65 e 1,15 volte quella attesa, che è l'altezza dell'Edificio divisa \
+         per la tangente dell'altezza del sole. Sono le lunghezze che \
          [verifica_lunghezza_ombra] lascia passare: un'ombra del Motore più corta o più \
-         lunga di una cella sposta la lunghezza, non il giro. Il giro si cerca fino a 45° \
-         da una parte e dall'altra ogni 3°, poi ogni 0,5° fino a 3° attorno al migliore: \
-         la risoluzione è 0,5° e un giro trovato vale al più 48°. Se il giro migliore non \
-         copre nessuna cella del Motore lo scarto è 180°. La soglia in uso è {soglia}°. \
-         La sceglie il Progetto, da 4 a 45°, con soglia_del_motore_gradi nella sezione \
-         [verifiche] di progetto.toml; se non la scrive vale 5°. La bandiera si alza alla \
-         prima coppia Edificio-Ora con lo scarto oltre la soglia: edificio e ora dicono \
-         quale, contando gli Edifici da zero. Una bandiera alzata dice che il Motore e la \
+         lunga di una cella sposta la lunghezza, non il giro. Il giro si cerca ogni 0,5°, \
+         fino a 48° da una parte e dall'altra. Se il giro migliore non copre nessuna cella \
+         del Motore lo scarto è 180°. La soglia in uso è {soglia}°. La sceglie l'utente per \
+         l'intero Progetto, da 4 a 45°, con soglia_del_motore_gradi nella sezione \
+         [verifiche] di progetto.toml; se manca vale 5°. La bandiera si alza alla prima \
+         coppia Edificio-Ora con lo scarto oltre la soglia: edificio e ora dicono quale, \
+         contando gli Edifici da zero. Una bandiera alzata dice che il Motore e la \
          geometria non concordano; dallo scarto non si capisce quale dei due sbaglia. Si \
-         guardano le coppie che [verifica_lunghezza_ombra] misura, ma solo con l'ombra \
-         attesa lunga almeno 12 celle e con il verso riconoscibile: l'ombra geometrica, \
-         girata di 12° da una parte o dall'altra, deve scostarsi da sé stessa di almeno \
-         20 celle. Le ombre sotto le 12 celle non si guardano, perché lì lo scarto cresce \
-         anche con il Motore sano. Non si guardano nemmeno le coppie senza ombra del \
-         Motore e quelle in cui 0,65 volte la lunghezza attesa, in celle, supera la somma \
-         delle righe e delle colonne della Griglia: [verifica_lunghezza_ombra] le segnala \
-         già, con un rapporto sotto 0,65. coppie_verificate conta le coppie guardate. Se \
-         non c'è nemmeno una coppia da guardare, la verifica non è stata eseguita: il \
-         campo eseguita vale false, gli scarti mancano e la bandiera resta giù, al \
-         contrario di quelle di [verifica_ombra] e [verifica_lunghezza_ombra]. Può \
-         succedere a un Progetto sano: con Edifici di 3 m e il passo di 2 m le 12 celle \
-         non si raggiungono mai. Con il Motore sano lo scarto arriva al più a 3,5°, su un \
-         banco di 430 impronte con ombre da 12 a 70 celle: rettangoli fino a 100 per 100 \
-         celle, L, U, T, Z e corti con il lato da 6 a 100 celle e i bracci spessi da 2 a \
-         16, L con i bracci diversi e due blocchi staccati, alte 3, 6, 10, 20 e 40 m, a \
-         passo 1 e 2 m, con il sole da 10° a 75° ogni 5° e l'azimut ogni 5°. È una \
-         misura, non un limite garantito: il banco non copre tutte le forme. Su 167 di \
-         quelle impronte l'azimut è stato girato nel solo Motore di 2,5°, 5°, 7,5°, 10°, \
-         15°, 20° e 30°, da una parte e dall'altra. L'errore più piccolo che la verifica \
-         vede nel 95% delle coppie, con ombre da 12 a 20 celle, da 20 a 40 e da 40 a 70, \
-         è di 7,5°, 7,5° e 5° con la soglia a 4°; di 7,5° in tutte e tre le fasce con la \
-         soglia a 5°; di 10°, 7,5° e 7,5° con la soglia a 6°. Per le altre soglie non è \
+         guardano le coppie che [verifica_lunghezza_ombra] misura, quindi con il sole a 10° \
+         o più, ma solo con l'ombra attesa lunga almeno 12 celle e con il verso \
+         riconoscibile: girando l'ombra geometrica di 12°, da una parte e dall'altra, \
+         l'area coperta da una sola delle due posizioni deve crescere di almeno 20 celle. \
+         Le ombre sotto le 12 celle non si guardano, perché lì lo scarto cresce anche con \
+         il Motore sano. Non si guardano nemmeno le coppie senza ombra del Motore e quelle \
+         in cui 0,65 volte la lunghezza attesa, in celle, supera la somma delle righe e \
+         delle colonne della Griglia: [verifica_lunghezza_ombra] le segnala già, con un \
+         rapporto sotto 0,65. coppie_verificate conta le coppie guardate. Se non c'è \
+         nemmeno una coppia da guardare, la verifica non è stata eseguita: il campo \
+         eseguita vale false, gli scarti mancano e la bandiera resta giù, al contrario di \
+         quelle di [verifica_ombra] e [verifica_lunghezza_ombra]. Può succedere a un \
+         Progetto sano: con Edifici di 3 m e il passo di 2 m le 12 celle non si raggiungono \
+         mai. Con il Motore sano lo scarto arriva al più a 3,5° su un banco di 430 impronte \
+         con i lati paralleli agli assi della Griglia e ombre da 12 a 70 celle: rettangoli \
+         fino a 100 per 100 celle; L, U, T, Z e impronte a corte con il lato da 6 a 100 \
+         celle e i bracci spessi da 2 a 16; L con i bracci diversi; due blocchi staccati. \
+         Gli Edifici sono alti 3, 6, 10, 20 e 40 m, il passo è di 1 e 2 m, il sole va da \
+         10° a 75° ogni 5° e l'azimut cambia ogni 5°. Con le impronte girate rispetto a \
+         quegli assi lo scarto del Motore sano può essere più grande, ma di rado. Su \
+         stecche lunghe 45, 60 e 90 celle, girate di 10°, 17,5°, 25° e 45°, con ombre da 12 \
+         a 14 celle e l'azimut ogni 2,5°, arriva a 3,5° se sono larghe da 6 a 12 celle. Se \
+         sono larghe da 2 a 4 arriva a 7,5°, e supera i 5° in 4 coppie su 20.036: l'ombra \
+         di una stecca così sottile è una striscia lungo il fianco, e un'ombra più corta e \
+         più girata copre quasi le stesse celle. Con un Edificio di questa forma la \
+         bandiera può alzarsi anche se il Motore è sano. Sono misure, non limiti garantiti: \
+         il banco non copre tutte le forme. Su 167 delle 430 impronte, con l'azimut ogni \
+         15°, il sole è stato girato nel solo Motore di 2,5°, 5°, 7,5°, 10°, 15°, 20° e \
+         30°, da una parte e dall'altra. Il più piccolo di questi errori che la verifica \
+         vede in almeno il 95% delle coppie, con ombre da 12 a 20 celle, da 20 a 40 e da 40 \
+         a 70, è di 7,5°, 7,5° e 5° con la soglia a 4°; di 7,5° in tutte e tre le fasce con \
+         la soglia a 5°; di 10°, 7,5° e 7,5° con la soglia a 6°. Per le altre soglie non è \
          misurato. Un errore d'azimut uguale nel Motore e nella geometria non si vede, a \
-         nessuna soglia: per esempio se è sbagliata la posizione del sole, che è la \
-         stessa per tutti e due. Un errore nella lunghezza attesa lo prende \
-         [verifica_lunghezza_ombra], da 0,85 volte quella vera in giù e da 1,5 in su; uno \
-         nella lunghezza del prisma, fra 0,85 e 1,45 volte quella vera, non lo vede \
-         nessuna delle due verifiche. Le misure sono in \
-         docs/ricerca/08-secondo-modo-ombra.md e docs/ricerca/10-geometria-nelle-corse.md"
+         nessuna soglia: per esempio se è sbagliata la posizione del sole, che è la stessa \
+         per tutti e due. Un errore nella lunghezza attesa lo prende \
+         [verifica_lunghezza_ombra], da 0,85 volte quella vera in giù e da 1,5 in su, in \
+         quasi tutte le Corse simulate sul banco. Uno nella sola lunghezza dell'ombra \
+         geometrica, fra 0,85 e 1,45 volte quella vera, non lo vede nessuna delle due \
+         verifiche; fuori da quei limiti lo vede solo questa, e solo in una parte delle \
+         coppie. I metodi sono in docs/ricerca/08-secondo-modo-ombra.md, \
+         docs/ricerca/09-verifica-geometria.md e docs/ricerca/10-geometria-nelle-corse.md, \
+         che cercavano il giro in due passate, prima ogni 3° e poi ogni 0,5°. Le misure con \
+         il Motore sano e quelle con il sole girato nel solo Motore sono rifatte con \
+         src/corsa/prove/banco_del_motore.rs."
     )
 }
 
@@ -1516,10 +1531,11 @@ const GIRO_PER_IL_VERSO_GRADI: f64 = 12.0;
 
 /// Least disagreement, in cells, that turning the geometric shadow by
 /// [`GIRO_PER_IL_VERSO_GRADI`] either way must add for
-/// [`scarto_dalla_geometria`] to measure the pair. On the bench of
-/// `src/corsa/prove/banco_del_motore.rs` the most it strays with no error is
-/// 17.5° with no minimum, 12.5° with 8 cells, 9° with 20 and 8.5° with 30,
-/// which measures 6% fewer pairs than 20.
+/// [`scarto_dalla_geometria`] to measure the pair. With the search that tried
+/// every 3° first, the most it strayed with no error was 17.5° with no minimum,
+/// 12.5° with 8 cells, 9° with 20 and 8.5° with 30, which measures 6% fewer
+/// pairs than 20 (maeurong/OMBRA#71). The bench of
+/// `src/corsa/prove/banco_del_motore.rs` measures it with 20 alone.
 const CELLE_PER_IL_VERSO: f64 = 20.0;
 
 /// Whether turning the geometric shadow by [`GIRO_PER_IL_VERSO_GRADI`] adds
@@ -4421,10 +4437,10 @@ mod prove {
 
     /// The most [`scarto_dalla_geometria`] strays with no error on the bench of
     /// [`banco_del_motore`], whatever the length of the shadow.
-    const RUMORE_DICHIARATO_GRADI: f64 = 9.0;
+    const RUMORE_DEL_BANCO_GRADI: f64 = 8.5;
 
     #[test]
-    fn senza_errore_l_u_e_t_restano_sotto_il_rumore_dichiarato() {
+    fn senza_errore_l_u_e_t_restano_sotto_il_rumore_del_banco() {
         let forme: [&[Riquadro]; 3] = [
             &[(0..6, 0..2), (4..6, 2..6)],
             &[(0..6, 0..2), (0..6, 4..6), (4..6, 2..4)],
@@ -4442,7 +4458,7 @@ mod prove {
                         scarto_dalla_geometria(&t.impronta, &isolata, 81, attesa, passo, s);
                     misurate += usize::from(scarto.is_some());
                     assert!(
-                        scarto.is_none_or(|d| d.abs() <= RUMORE_DICHIARATO_GRADI),
+                        scarto.is_none_or(|d| d.abs() <= RUMORE_DEL_BANCO_GRADI),
                         "{rettangoli:?} {altezza} {passo} {k}: {scarto:?}"
                     );
                 }
@@ -4472,7 +4488,7 @@ mod prove {
     }
 
     #[test]
-    fn le_forme_che_hanno_ingannato_la_stima_restano_sotto_il_rumore_dichiarato() {
+    fn le_forme_che_hanno_ingannato_la_stima_restano_sotto_il_rumore_del_banco() {
         // Four L whose arms the Motore shades a band short or long, which
         // turned the line between the two centres by 12 to 18°; and a U whose
         // arms along the axes turned 11.5° with the points of every line at
@@ -4517,7 +4533,7 @@ mod prove {
             let isolata = ombra_isolata(&t.costruite, &t.impronta, passo, attesa, s);
             let scarto = scarto_dalla_geometria(&t.impronta, &isolata, lato, attesa, passo, s);
             assert!(
-                scarto.is_some_and(|d| d.abs() <= RUMORE_DICHIARATO_GRADI),
+                scarto.is_some_and(|d| d.abs() <= RUMORE_DEL_BANCO_GRADI),
                 "{rettangoli:?}: {scarto:?}"
             );
         }

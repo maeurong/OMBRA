@@ -1,37 +1,33 @@
 //! The bench of the Verifica del Motore, behind the numbers its NOTA declares
 //! ([`nota_del_motore`]): the noise, how far [`scarto_dalla_geometria`] strays
 //! with a sound Motore, and the power, the least azimuth error in the Motore
-//! that it sees. Method and tables are in
-//! `docs/ricerca/08-secondo-modo-ombra.md`.
+//! that it sees. The method is in `docs/ricerca/08-secondo-modo-ombra.md` and,
+//! for the least errors at 4 and 5°, in `docs/ricerca/09-verifica-geometria.md`.
+//! Their tables come from a search that tried every 3° first, which strayed
+//! further.
 //!
 //! The rounds are `#[ignore]` and CI never runs them: run them by hand, in
-//! release, when the upstream pin moves. One that fails says the NOTA declares
-//! numbers that no longer hold.
+//! release, when the upstream pin moves, or when [`scarto_dalla_geometria`] or
+//! one of its constants changes. One that fails says a number no longer holds
+//! in the NOTA, in a comment or in the message that refuses a threshold.
 //!
 //! ```text
 //! cargo test -p ombra --release --lib il_giro_ridotto -- --ignored --nocapture
+//! cargo test -p ombra --release --lib le_stecche_girate -- --ignored --nocapture
 //! cargo test -p ombra --release --lib il_rumore -- --ignored --nocapture
 //! cargo test -p ombra --release --lib la_potenza -- --ignored --nocapture
 //! ```
 //!
-//! On six cores the first takes ten seconds, the second about 80 minutes, the
-//! third almost three hours.
+//! On six cores the first takes ten seconds, the second two minutes, the third
+//! about 80 minutes and the fourth about four hours.
 //!
-//! The worst cases of the noise all have a shadow under 12 cells, which the
-//! check does not look at:
+//! The worst cases of the noise, to hold against those a new run prints:
 //!
-//! - 9° in six pairs alone, with the sun at 65° and a shadow of 9.33 cells:
-//!   `rett 5x100` at 31.3° and 211.3°, and `Lasim 100x10 braccio 2` at 121.3°,
-//!   each 20 m high on cells of 1 m and 40 m on cells of 2 m. Turning their
-//!   shadow by 12° costs 26.5 to 26.7 cells, little over
-//!   [`CELLE_PER_IL_VERSO`]. No other shadow of 8 to 12 cells strays past 6°;
-//! - 8.5° under 5 cells, at three lengths alone: 4.28 cells with the sun at
-//!   35°, 4.20 at 55° and 4.195 at 50°. Every family has them, a square of
-//!   30 × 30 included, except the two blocks, which stop at 3°: they come from
-//!   cutting the shadow into cells, not from the shape;
-//! - [`CELLE_PER_IL_VERSO`] passes close to some of them. Of the pairs at 8.5°
-//!   of `T 16 braccio 3` it keeps two, one at 20.04 cells, and leaves out four,
-//!   one at 19.63.
+//! - from 12 cells up, where the check looks, 3.5° in two pairs alone:
+//!   `rett 2x100`, 40 m high on cells of 1 m, with the sun at 70° and at an
+//!   azimuth of 6.3° or 186.3°, a shadow of 14.56 cells;
+//! - from 6 to 12 cells, 5.5° in ten pairs;
+//! - from 5 to 6 cells 7.5°, and under 5 cells 8.5°, under many footprints.
 
 use super::*;
 use std::collections::{HashMap, HashSet};
@@ -162,7 +158,8 @@ fn forme() -> Vec<Forma> {
 }
 
 /// The 167 footprints of the power: every rectangle, every L with unequal arms
-/// and the two blocks, a third of each other family, and five known worst cases.
+/// and the two blocks, a third of each other family, and five L the research
+/// lists among the worst cases.
 fn un_terzo(forme: Vec<Forma>) -> Vec<Forma> {
     const PEGGIORI: [&str; 5] = [
         "L 90 braccio 16",
@@ -180,6 +177,27 @@ fn un_terzo(forme: Vec<Forma>) -> Vec<Forma> {
             let quante = per_famiglia.entry(famiglia).or_insert(0);
             *quante += 1;
             intera || *quante % 3 == 1 || PEGGIORI.contains(&nome.as_str())
+        })
+        .collect()
+}
+
+/// A slab of `lunga` by `larga` cells turned by `gradi` from the axes: the cells
+/// whose centre it covers, a run of them per row.
+fn girata(lunga: f64, larga: f64, gradi: f64) -> Vec<Riquadro> {
+    let (seno, coseno) = gradi.to_radians().sin_cos();
+    let lato = lunga.hypot(larga).ceil() as usize;
+    let dal_centro = |i: usize| i as f64 + 0.5 - lato as f64 / 2.0;
+    let dentro = |riga: usize, colonna: usize| {
+        let (x, y) = (dal_centro(colonna), dal_centro(riga));
+        (x * coseno + y * seno).abs() <= lunga / 2.0 && (y * coseno - x * seno).abs() <= larga / 2.0
+    };
+    (0..lato)
+        .filter_map(|riga| {
+            let prima = (0..lato).find(|&colonna| dentro(riga, colonna))?;
+            let dopo = (prima..lato)
+                .find(|&colonna| !dentro(riga, colonna))
+                .unwrap_or(lato);
+            Some((riga..riga + 1, prima..dopo))
         })
         .collect()
 }
@@ -433,7 +451,7 @@ fn il_giro_ridotto_trova_il_rumore_e_un_errore_di_7_gradi_e_mezzo() {
     let corte = massimo(&scarti(&misure, |m| m.errore_gradi == 0.0 && !lunga(m)));
     let lunghe = massimo(&scarti(&misure, |m| m.errore_gradi == 0.0 && lunga(m)));
     println!("rumore: {corte}° sotto le 12 celle, {lunghe}° da 12 in su");
-    assert_eq!((corte, lunghe), (9.0, 3.0));
+    assert_eq!((corte, lunghe), (3.0, 3.0));
     for errore in [7.5, -7.5] {
         let guardate = scarti(&misure, |m| m.errore_gradi == errore && lunga(m));
         let oltre = guardate.iter().filter(|&&scarto| scarto > 5.0).count();
@@ -481,12 +499,60 @@ fn il_rumore_e_quello_che_dichiara_la_nota() {
             massimo
         })
         .collect();
-    assert_eq!(massimi, [8.5, 7.5, 6.0, 9.0, 3.5, 1.5, 1.0]);
+    assert_eq!(massimi, [8.5, 7.5, 5.5, 5.5, 3.5, 1.5, 1.0]);
     assert_eq!(scarti(&misure, |_| true).len(), 2_608_575);
 }
 
+/// No footprint of [`forme`] is turned from the axes of the Griglia. The shadow
+/// of a slab a few cells wide is a strip along it, and a shorter shadow turned
+/// further covers almost the same strip: there the scarto can pass the default
+/// threshold with a sound Motore.
 #[test]
-#[ignore = "three hours of bench in release, by hand when the upstream pin moves"]
+#[ignore = "two minutes of bench in release, by hand when the upstream pin moves"]
+fn le_stecche_girate_hanno_il_rumore_che_dichiara_la_nota() {
+    for (larghezze, atteso) in [([2.0, 3.0, 4.0], (7.5, 4)), ([6.0, 9.0, 12.0], (3.5, 0))] {
+        let mut forme = Vec::new();
+        for lunga in [45.0, 60.0, 90.0] {
+            for larga in larghezze {
+                for gradi in [10.0, 17.5, 25.0, 45.0] {
+                    let nome = format!("{lunga}x{larga} girata di {gradi}°");
+                    forme.push((nome, girata(lunga, larga, gradi)));
+                }
+            }
+        }
+        // The shortest shadows looked at, the worst, under a sun every 2.5°.
+        let compiti: Vec<Compito> = forme
+            .iter()
+            .flat_map(|forma| {
+                [12.0_f64, 12.5, 13.0, 14.0].map(|ombra| Compito {
+                    forma,
+                    altezza_m: 10.0,
+                    passo_m: 1.0,
+                    altezza_del_sole_gradi: (10.0 / ombra).atan().to_degrees(),
+                    azimut_gradi: (0..144).map(|k| 2.5 * f64::from(k)).collect(),
+                    ombra,
+                })
+            })
+            .collect();
+        let misure = gira(&compiti, &[0.0]);
+        let oltre = |scarti: &[f64]| scarti.iter().filter(|&&scarto| scarto > 5.0).count();
+        for forma in &forme {
+            let sue = scarti(&misure, |m| m.compito.forma.0 == forma.0);
+            let (nome, massimo) = (&forma.0, massimo(&sue));
+            println!(
+                "{nome}: al più {massimo}°, oltre i 5° {} su {}",
+                oltre(&sue),
+                sue.len()
+            );
+        }
+        let tutte = scarti(&misure, |_| true);
+        println!("larghe {larghezze:?}: {} coppie guardate", tutte.len());
+        assert_eq!((massimo(&tutte), oltre(&tutte)), atteso, "{larghezze:?}");
+    }
+}
+
+#[test]
+#[ignore = "four hours of bench in release, by hand when the upstream pin moves"]
 fn la_potenza_e_quella_che_dichiara_la_nota() {
     let forme = un_terzo(forme());
     let compiti = compiti(&forme, 3, true);
