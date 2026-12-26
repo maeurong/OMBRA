@@ -3103,6 +3103,14 @@ fn la_sezione_muri() {
     for chiave in ["celle_muro_senza_edificio", "edifici_sul_bordo"] {
         assert!(muri[chiave].as_integer().unwrap() >= 0, "{chiave}");
     }
+    // The seven Muri of the Edificio nearest the east edge, in the band upstream's filter skips.
+    assert_eq!(
+        muri["celle_muro_orientate_dal_gradiente"].as_integer(),
+        Some(7)
+    );
+    let nota = muri["nota_sull_orientamento"].as_str().unwrap();
+    assert!(nota.contains("può scostarsi da quello di monte"), "{nota}");
+    assert!(nota.contains("rust/src/wall_aspect.rs:358-365"), "{nota}");
     let materiale = &muri["materiale"];
     let valori =
         ["albedo", "emissivita", "tgk", "tstart", "tmaxlst"].map(|k| numero(&materiale[k]));
@@ -3111,6 +3119,23 @@ fn la_sezione_muri() {
         .as_str()
         .unwrap()
         .contains("solweig@41840b7 pysrc/solweig/computation.py:323-327"));
+}
+
+/// The Giornale carries the note only when some Muri are oriented by the
+/// gradient: elsewhere the orientation is upstream's.
+#[test]
+fn senza_muri_ricalcolati_il_giornale_non_porta_la_nota_sull_orientamento() {
+    // One Edificio in the middle of 20 x 20 cells: its Muri are all the filter's.
+    let progetto = progetto_di_prova(20, vec![periodo("estate", 7, 15, 2)]);
+    let (_, rapporto) = scrivi_ed_esegui("senza-muri-ricalcolati", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let muri = &tabella["muri"];
+    assert!(muri["celle_muro"].as_integer().unwrap() > 0);
+    assert_eq!(
+        muri["celle_muro_orientate_dal_gradiente"].as_integer(),
+        Some(0)
+    );
+    assert!(muri.get("nota_sull_orientamento").is_none());
 }
 
 /// A Periodo of 48 Ore at Tromsø from `mese`/`giorno`, on a weather file of
