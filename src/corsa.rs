@@ -1265,14 +1265,18 @@ fn nota_del_motore(soglia_gradi: f64) -> String {
          vede in almeno il 95% delle coppie, con ombre da 12 a 20 celle, da 20 a 40 e da 40 \
          a 70, è di 7,5°, 7,5° e 5° con la soglia a 4°; di 7,5° in tutte e tre le fasce con \
          la soglia a 5°; di 10°, 7,5° e 7,5° con la soglia a 6°. Per le altre soglie non è \
-         misurato. Un errore d'azimut uguale nel Motore e nella geometria non si vede, a \
-         nessuna soglia: per esempio se è sbagliata la posizione del sole, che è la stessa \
-         per tutti e due. Un errore nella lunghezza attesa lo prende \
-         [verifica_lunghezza_ombra], da 0,85 volte quella vera in giù e da 1,5 in su, in \
-         quasi tutte le Corse simulate sul banco. Uno nella sola lunghezza dell'ombra \
-         geometrica, fra 0,85 e 1,45 volte quella vera, non lo vede nessuna delle due \
-         verifiche; fuori da quei limiti lo vede solo questa, e solo in una parte delle \
-         coppie. I metodi sono in docs/ricerca/08-secondo-modo-ombra.md, \
+         misurato. Se il Motore sbaglia di molto l'azimut, fino a proiettare l'ombra dalla \
+         parte opposta, lo scarto può essere piccolo e la bandiera può restare giù: dentro \
+         una corte, o lungo un fianco, le due ombre hanno comunque celle in comune. \
+         Quell'errore lo segnala [verifica_lunghezza_ombra], perché nella direzione attesa \
+         l'ombra del Motore è troppo corta. Un errore d'azimut uguale nel Motore e nella \
+         geometria non si vede, a nessuna soglia: per esempio se è sbagliata la posizione \
+         del sole, che è la stessa per tutti e due. Un errore nella lunghezza attesa lo \
+         prende [verifica_lunghezza_ombra], da 0,85 volte quella vera in giù e da 1,5 in \
+         su, in quasi tutte le Corse simulate sul banco. Uno nella sola lunghezza \
+         dell'ombra geometrica, fra 0,85 e 1,45 volte quella vera, non lo vede nessuna \
+         delle due verifiche; fuori da quei limiti lo vede solo questa, e solo in una parte \
+         delle coppie. I metodi sono in docs/ricerca/08-secondo-modo-ombra.md, \
          docs/ricerca/09-verifica-geometria.md e docs/ricerca/10-geometria-nelle-corse.md, \
          che cercavano il giro in due passate, prima ogni 3° e poi ogni 0,5°. Le misure con \
          il Motore sano e quelle con il sole girato nel solo Motore sono rifatte con \
@@ -1516,8 +1520,11 @@ fn cella_del_punto((x, y): (f64, f64), ny: usize) -> Option<(usize, usize)> {
 }
 
 /// How far, in degrees, [`scarto_dalla_geometria`] turns the geometric shadow
-/// either way: past the 45° a Progetto may set as its threshold, so that a
-/// shadow turned further still raises the flag.
+/// either way: past the 45° a Progetto may set as its threshold. A shadow the
+/// Motore turns further, up to the opposite side, can still share cells with
+/// the geometric one, in a courtyard or along a side, and come out at a small
+/// turn: the length check flags it, because it falls short along the expected
+/// direction.
 const RICERCA_GRADI: f64 = 48.0;
 
 /// The step of that search, in degrees. No coarser step comes first: under a
@@ -1604,8 +1611,9 @@ fn scarto_dalla_geometria(
     // lengths run a point's step apart, and a point counts from the first
     // length that reaches it. What the shortest length lays outside `celle`
     // every length does, so a turn is given up once that alone reaches
-    // `da_battere`: it could still win only by the error of the points' areas,
-    // a fraction of a cell.
+    // `da_battere`: it could still win only by the error of the points' areas.
+    // In the worst cases looked for on purpose, 1.5 cells and the next step of
+    // the search.
     let (corta, passo) = (RAPPORTO_AMMESSO.0 * lunghezza, 1.0 / PUNTI_PER_CELLA);
     let lunghezze =
         ((RAPPORTO_AMMESSO.1 - RAPPORTO_AMMESSO.0) * lunghezza / passo).ceil() as usize + 1;
@@ -4403,6 +4411,38 @@ mod prove {
         let mut motore = ScartiDelMotore::con_la_soglia(45.0);
         motore.osserva(0, 0, giro.expect("a pair the check measures"));
         assert!(motore.verifica(&[]).bandiera, "{giro:?}");
+    }
+
+    #[test]
+    fn un_ombra_dalla_parte_opposta_la_prende_la_lunghezza() {
+        // With the sun along an axis, no turn searched covers a cell of the
+        // shadow opposite a solid block. Inside a courtyard the two shadows
+        // share cells, and no turn at all fits best: only the length tells,
+        // short along the expected direction.
+        let blocco = vec![(0..15, 0..15)];
+        let corte = vec![(0..2, 0..7), (5..7, 0..7), (2..5, 0..2), (2..5, 5..7)];
+        for (rettangoli, atteso) in [(blocco, 180.0), (corte, 0.0)] {
+            let lato = 60;
+            let t = sagoma(lato, &rettangoli, 10.0);
+            let s = sole((10.0_f64 / 14.0).atan().to_degrees(), 180.0);
+            let rovescio = PosizioneSolare {
+                azimut_gradi: 0.0,
+                ..s
+            };
+            let attesa = ombra_attesa_m(10.0, s);
+            let isolata = ombra_isolata(&t.costruite, &t.impronta, 1.0, attesa, rovescio);
+            assert_eq!(
+                scarto_dalla_geometria(&t.impronta, &isolata, lato, attesa, 1.0, s),
+                Some(atteso),
+                "{rettangoli:?}"
+            );
+            let lunghezza =
+                lunghezza_dell_ombra(&t.impronta, &isolata.celle, (lato, lato), 1.0, attesa, s);
+            assert!(
+                matches!(lunghezza, Lunghezza::Rapporto(r) if r < RAPPORTO_AMMESSO.0),
+                "{rettangoli:?}: {lunghezza:?}"
+            );
+        }
     }
 
     /// `rettangoli` of a footprint, as rows and columns from its corner, `h`
