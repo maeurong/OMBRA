@@ -2414,6 +2414,25 @@ fn la_verifica_del_motore_guarda_le_ombre_da_dodici_celle_in_su() {
     assert_eq!(v["bandiera"].as_bool(), Some(false), "{v}");
 }
 
+/// The geometric shadow is drawn in cells of 2 m, as the Motore's: drawn in
+/// cells of 1 m, twice as long, it raised the flag under this slab of 20 by 3
+/// cells with a sound Motore.
+#[test]
+fn su_celle_di_due_metri_un_motore_sano_non_alza_la_bandiera() {
+    let mut progetto = progetto_con_ombre_di_dodici_celle();
+    progetto.scenari[0].edifici[0].impronta = vec![Rettangolo {
+        x_min_m: 60.0,
+        y_min_m: 48.0,
+        x_max_m: 100.0,
+        y_max_m: 54.0,
+    }];
+    let (_, rapporto) = scrivi_ed_esegui("motore-due-metri", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let v = tabella["verifica_motore"].as_table().unwrap();
+    assert_eq!(v["eseguita"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["bandiera"].as_bool(), Some(false), "{v}");
+}
+
 /// Two Edifici that share cells: the Derivazione may have taken the height of
 /// either there, so the shadow of neither is held against its geometry.
 #[test]
@@ -2435,9 +2454,9 @@ fn la_verifica_del_motore_non_guarda_gli_edifici_sovrapposti() {
     assert_eq!(v["coppie_verificate"].as_integer(), Some(0), "{v}");
 }
 
-/// The flag of a whole Corsa, and the pair it names. No sound Motore passes a
-/// threshold a Progetto may set, so this one is under any scarto: in memory
-/// alone, where nothing refuses it.
+/// The flag of a whole Corsa, and the pair it names. Under this Edificio a
+/// sound Motore passes no threshold a Progetto may set, so this one is under
+/// any scarto: in memory alone, where nothing refuses it.
 #[test]
 fn la_bandiera_del_motore_dice_quale_edificio_e_quale_ora() {
     let mut progetto = progetto_con_ombre_di_dodici_celle();
