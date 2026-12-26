@@ -404,6 +404,13 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
             ("«soglia_del_muro_m»", "\"soglia_del_muro_m\""),
             uguale("[scelte]"),
         ],
+        ProgettoError::SogliaDelMotore(_) => vec![
+            ("3.9 gradi", "3.9 degrees"),
+            ("da 4 a 45", "from 4 to 45"),
+            ("3,5 gradi nelle prove", "3.5 degrees in the trials"),
+            ("«soglia_del_motore_gradi»", "\"soglia_del_motore_gradi\""),
+            uguale("[verifiche]"),
+        ],
     }
 }
 
@@ -453,6 +460,7 @@ fn ogni_errore_del_progetto_ha_un_messaggio_in_entrambe_le_lingue() {
             non_finito(Parte::Albero),
             ProgettoError::OreZero("p-1".into()),
             ProgettoError::SogliaDelMuro(0.3),
+            ProgettoError::SogliaDelMotore(3.9),
         ],
         ProgettoError::messaggio,
         pezzi_del_progetto,

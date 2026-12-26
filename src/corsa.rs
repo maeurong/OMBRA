@@ -12,7 +12,7 @@ use crate::comfort::{self, CategoriaDiStress, LimiteSuperato, SOGLIE_DELLE_CATEG
 use crate::derivazione::{self, DerivazioneError, Raster, RasterDiScenario, Stagione};
 use crate::dominio::{
     Data, FonteAltezza, Griglia, ModelloDiCielo, Periodo, Postura, Progetto, ScelteDiProgetto,
-    Scenario,
+    Scenario, VerificheDiProgetto,
 };
 use crate::giornale::{
     arrotonda, conta_provenienza, inviluppo, inviluppo_per_ora, Giornale, GiornaleError, Impronta,
@@ -949,13 +949,14 @@ fn utci_citata(celle_ora_estrapolate: CelleEstrapolate) -> UtciCitata {
 }
 
 /// The parameters the Impronta is taken over: everything that decides the
-/// answer and is not already an input file.
+/// answer, or what the Giornale says of it, and is not already an input file.
 #[derive(Serialize)]
 struct Parametri<'a> {
     griglia: &'a Griglia,
     scenario: &'a Scenario,
     periodo: &'a Periodo,
     scelte: &'a ScelteDiProgetto,
+    verifiche: &'a VerificheDiProgetto,
 }
 
 // ---------------------------------------------------------------------------
@@ -3011,6 +3012,7 @@ pub fn esegui(
         scenario,
         periodo,
         scelte: &progetto.scelte,
+        verifiche: &progetto.verifiche,
     })
     .expect("Griglia, Scenario e Periodo si serializzano già in un Progetto");
     let impronta = Impronta::calcola(ingressi, versione_binario, &motore, &parametri);

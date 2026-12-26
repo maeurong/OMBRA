@@ -345,5 +345,6 @@ pub fn progetto_da_inx(
         }],
         periodi: Vec::new(),
         scelte: ScelteDiProgetto::default(),
+        verifiche: VerificheDiProgetto::default(),
     })
 }

@@ -504,7 +504,7 @@ use ombra::corsa::{self, CorsaError, Esito, Grandezza, NonAbbinato};
 use ombra::dominio::{
     Albero, Data, Edificio, FonteAltezza, Griglia, ModelloDiCielo, Periodo, Postura, Progetto,
     Provenienza, PuntoDiOsservazione, Rettangolo, ScelteDiProgetto, Scenario, Superficie,
-    TipoSuperficie,
+    TipoSuperficie, VerificheDiProgetto,
 };
 use ombra::lingua::ITALIANO;
 
@@ -553,6 +553,7 @@ fn progetto_di_prova(lato: usize, periodi: Vec<Periodo>) -> Progetto {
         }],
         periodi,
         scelte: ScelteDiProgetto::default(),
+        verifiche: VerificheDiProgetto::default(),
     }
 }
 
@@ -2873,44 +2874,30 @@ fn ogni_punto_di_osservazione_porta_il_suo_sky_view_factor() {
     );
 }
 
-/// Same objects, same files, one choice apart: a different Corsa. Run through
-/// `esegui` with the same `ingressi` and not `esegui_progetto`, because the
-/// latter reads the manifesto as an input and would pass with no code at all.
+/// Same objects, same files, one choice or one threshold apart: a different
+/// Corsa. Run through `esegui` with the same `ingressi` and not
+/// `esegui_progetto`, because the latter reads the manifesto as an input and
+/// would pass with no code at all.
 #[test]
-fn ogni_scelta_cambia_l_impronta() {
+fn ogni_scelta_e_ogni_soglia_cambiano_l_impronta() {
     let base = progetto_di_prova(8, vec![periodo("estate", 7, 15, 2)]);
-    let varianti = [
-        (
-            "modello di cielo",
-            ScelteDiProgetto {
-                modello_di_cielo: ModelloDiCielo::Isotropo,
-                ..ScelteDiProgetto::default()
-            },
-        ),
-        (
-            "postura",
-            ScelteDiProgetto {
-                postura: Postura::Seduta,
-                ..ScelteDiProgetto::default()
-            },
-        ),
-        (
-            "soglia del muro",
-            ScelteDiProgetto {
-                soglia_del_muro_m: 2.5,
-                ..ScelteDiProgetto::default()
-            },
-        ),
+    let varianti: [(&str, fn(&mut Progetto)); 4] = [
+        ("modello di cielo", |p| {
+            p.scelte.modello_di_cielo = ModelloDiCielo::Isotropo;
+        }),
+        ("postura", |p| p.scelte.postura = Postura::Seduta),
+        ("soglia del muro", |p| p.scelte.soglia_del_muro_m = 2.5),
+        ("soglia del motore", |p| {
+            p.verifiche.soglia_del_motore_gradi = 6.0;
+        }),
     ];
     // A real weather file: the Corsa must succeed, so the Impronta is compared
     // between Corse that ran and not between Corse that stopped.
     let dir_meteo = tempdir_di_prova("scelte-meteo");
     let epw = ombra::meteo::Epw::leggi(&scrivi_epw(&dir_meteo, 1.0)).unwrap();
-    let impronta_con = |nome: &str, scelte: ScelteDiProgetto| {
-        let progetto = Progetto {
-            scelte,
-            ..base.clone()
-        };
+    let impronta_con = |nome: &str, cambia: fn(&mut Progetto)| {
+        let mut progetto = base.clone();
+        cambia(&mut progetto);
         let raster = ombra::derivazione::deriva(
             &progetto.griglia,
             &progetto.scenari[0],
@@ -2931,12 +2918,12 @@ fn ogni_scelta_cambia_l_impronta() {
         assert_eq!(errore_di(&esito), None, "la Corsa di prova deve riuscire");
         esito.impronta
     };
-    let predefinita = impronta_con("scelte-base", ScelteDiProgetto::default());
-    for (nome, scelte) in varianti {
+    let predefinita = impronta_con("scelte-base", |_| {});
+    for (nome, cambia) in varianti {
         assert_ne!(
             predefinita,
-            impronta_con("scelte-variante", scelte),
-            "la scelta «{nome}» non entra nell'Impronta"
+            impronta_con("scelte-variante", cambia),
+            "«{nome}» non entra nell'Impronta"
         );
     }
 }

@@ -76,6 +76,7 @@ fn progetto_di_prova() -> Progetto {
             direzione_vento_gradi: Some(45.0),
         }],
         scelte: ScelteDiProgetto::default(),
+        verifiche: VerificheDiProgetto::default(),
     }
 }
 
@@ -826,6 +827,81 @@ fn una_chiave_sbagliata_nelle_scelte_si_rifiuta_invece_di_prendere_il_predefinit
         let scelte = t["scelte"].as_table_mut().unwrap();
         scelte.remove("modello_di_cielo");
         scelte.insert("modelo_di_cielo".into(), "isotropo".into());
+    });
+    let err = progetto::leggi(&dir).unwrap_err();
+    assert!(
+        matches!(err, progetto::ProgettoError::Sintassi { .. }),
+        "{err:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Le soglie delle verifiche
+// ---------------------------------------------------------------------------
+
+fn con_la_soglia_del_motore(soglia_del_motore_gradi: f64) -> Progetto {
+    Progetto {
+        verifiche: VerificheDiProgetto {
+            soglia_del_motore_gradi,
+        },
+        ..progetto_di_prova()
+    }
+}
+
+#[test]
+fn un_manifesto_senza_verifiche_usa_cinque_gradi() {
+    let dir = tempdir_di_prova("senza-verifiche");
+    progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+    // Un manifesto della 0.7.0 non conosce la sezione.
+    ritocca_il_manifesto(&dir, |t| {
+        t.remove("verifiche")
+            .expect("scrivi scrive la sezione verifiche");
+    });
+    let letto = progetto::leggi(&dir).expect("rilettura");
+    assert_eq!(letto.verifiche.soglia_del_motore_gradi, 5.0);
+}
+
+#[test]
+fn la_soglia_del_motore_fa_andata_e_ritorno_limiti_compresi() {
+    for soglia in [4.0, 7.5, 45.0] {
+        let dir = tempdir_di_prova("soglia-del-motore-ammessa");
+        let atteso = con_la_soglia_del_motore(soglia);
+        progetto::scrivi(&dir, &atteso).unwrap();
+        assert_eq!(progetto::leggi(&dir).unwrap(), atteso);
+    }
+}
+
+#[test]
+fn una_soglia_del_motore_fuori_dai_limiti_si_rifiuta() {
+    for soglia in [3.9, 45.1, -5.0, f64::NAN, f64::INFINITY] {
+        let dir = tempdir_di_prova("soglia-del-motore-rifiutata");
+        let err = progetto::scrivi(&dir, &con_la_soglia_del_motore(soglia)).unwrap_err();
+        assert!(
+            matches!(err, progetto::ProgettoError::SogliaDelMotore(_)),
+            "scrivi, {soglia}: {err:?}"
+        );
+
+        // Lo stesso valore in un manifesto scritto a mano.
+        progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+        ritocca_il_manifesto(&dir, |t| {
+            t["verifiche"]["soglia_del_motore_gradi"] = toml::Value::Float(soglia);
+        });
+        let err = progetto::leggi(&dir).unwrap_err();
+        assert!(
+            matches!(err, progetto::ProgettoError::SogliaDelMotore(_)),
+            "leggi, {soglia}: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn una_chiave_sbagliata_nelle_verifiche_si_rifiuta_invece_di_prendere_il_predefinito() {
+    let dir = tempdir_di_prova("verifiche-chiave-sbagliata");
+    progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+    ritocca_il_manifesto(&dir, |t| {
+        let verifiche = t["verifiche"].as_table_mut().unwrap();
+        verifiche.remove("soglia_del_motore_gradi");
+        verifiche.insert("soglia_del_motore".into(), 10.0.into());
     });
     let err = progetto::leggi(&dir).unwrap_err();
     assert!(

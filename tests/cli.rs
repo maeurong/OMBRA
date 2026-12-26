@@ -152,6 +152,7 @@ fn scrivi_progetto(dir: &Path) {
             },
         }],
         scelte: ScelteDiProgetto::default(),
+        verifiche: VerificheDiProgetto::default(),
     };
     ombra::progetto::scrivi(dir, &progetto).unwrap();
 }
