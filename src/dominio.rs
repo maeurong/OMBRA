@@ -289,9 +289,9 @@ impl Default for ScelteDiProgetto {
     }
 }
 
-/// The thresholds past which the checks of the Giornale raise a flag. Apart
-/// from [`ScelteDiProgetto`] because no result of a Corsa depends on them, and
-/// part of its Impronta all the same: the Giornale writes the one it used.
+/// The thresholds the user chooses for the checks of the Giornale. Apart from
+/// [`ScelteDiProgetto`] because no result of a Corsa depends on them, and part
+/// of its Impronta all the same: the Giornale writes the one it used.
 ///
 /// A misspelled key is an error, as in [`ScelteDiProgetto`].
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

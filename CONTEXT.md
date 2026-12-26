@@ -99,7 +99,7 @@ Il nucleo di calcolo radiativo riusato da `UMEP-dev/solweig`, che dai raster e d
 _Avoid_: solver, kernel, backend
 
 **Verifica del Motore**:
-Il confronto, riportato nel Giornale di una Corsa, fra l'ombra che il Motore proietta per un Edificio preso da solo e quella che la geometria dell'Edificio prevede. Dice di quanti gradi le due ombre divergono in direzione, solo dove l'ombra basta a dirlo. Controlla il Motore, non la posizione del sole che il Motore riceve, e non cambia i risultati della Corsa.
+Il confronto, riportato nel Giornale di una Corsa, fra l'ombra che il Motore proietta per un Edificio preso da solo e quella che la geometria dell'Edificio prevede. Dice di quanti gradi le due ombre divergono in direzione, solo dove l'ombra basta a dirlo, e alza una bandiera quando lo scarto supera la soglia: il Motore e la geometria non concordano, e dallo scarto non si capisce quale dei due sbaglia. La soglia la sceglie l'utente, vale per l'intero Progetto e il Giornale la registra. Il predefinito è 5°. Se nessuna ombra basta, il Giornale dice che la verifica non è stata eseguita e la bandiera resta giù. Controlla il Motore, non la posizione del sole che il Motore riceve, e non cambia i risultati della Corsa.
 _Avoid_: controllo del Motore, secondo modo, verso geometrico
 
 **Temperatura media radiante**:
