@@ -400,6 +400,8 @@ pub struct ConteggioDeiMuri {
     pub celle_muro_senza_edificio: usize,
     /// Edifici (4-connected `costruite > 0`) touching the first or last row or column.
     pub edifici_sul_bordo: usize,
+    /// Wall cells whose aspect the filter does not decide, computed again by [`muri`].
+    pub celle_muro_orientate_dal_gradiente: usize,
 }
 
 /// The Muri of a Scenario, derived from its surface model: upstream's
@@ -408,8 +410,9 @@ pub struct ConteggioDeiMuri {
 /// A step of at least `soglia_m` between a cell and its tallest cardinal
 /// neighbour is a wall, and it sits on the LOW cell. The outermost ring of the
 /// Griglia is never a wall. The aspect comes from the vendored
-/// `compute_wall_aspect_pure`; within half a filter of the edge it falls back to
-/// the DSM gradient. `costruite` only feeds the [`ConteggioDeiMuri`].
+/// `compute_wall_aspect_pure`; where its filter does not decide, above all in
+/// the band it skips along the edge, it comes from the DSM gradient, computed here.
+/// `costruite` only feeds the [`ConteggioDeiMuri`].
 ///
 /// # Errors
 ///
@@ -439,9 +442,11 @@ pub fn muri(
     }
     // solweig@41840b7 pysrc/solweig/models/surface.py:1164-1165: scale = 1 / pixel_size, as f32.
     let scala = (1.0 / passo_m) as f32;
-    let orientamento_gradi =
-        compute_wall_aspect_pure(altezza.view(), scala, dsm.view(), None, None)
-            .map_err(|e| MotoreError::Muri(e.to_owned()))?;
+    let orienta = |superficie: &Raster| {
+        compute_wall_aspect_pure(altezza.view(), scala, superficie.view(), None, None)
+            .map_err(|e| MotoreError::Muri(e.to_owned()))
+    };
+    let mut orientamento_gradi = orienta(dsm)?;
 
     // The filter side is not returned by the kernel, so the rule is repeated.
     // solweig@41840b7 rust/src/wall_aspect.rs:159-165 (vendored: vendor/solweig/src/wall_aspect.rs:157-163)
@@ -452,6 +457,38 @@ pub fn muri(
         lato = 3;
     } else if lato != 9 && lato.is_multiple_of(2) {
         lato += 1;
+    }
+
+    // Where the filter does not decide, the kernel falls back to the DSM gradient with
+    // the arguments of `atan2` swapped: 270° minus the right aspect (maeurong/OMBRA#82).
+    // vendor/ stays as upstream wrote it, so the right one is computed here.
+    // solweig@41840b7 rust/src/wall_aspect.rs:358-365 (vendored: vendor/solweig/src/wall_aspect.rs:356-363)
+    // (umep-solweig@ff5bc5c src/umep_solweig/functions/wallalgorithms.py:208-225: the right order).
+    //
+    // On a flat surface no side is higher and the gradient is zero, so the kernel gives
+    // back the angle of its filter alone: 0 in a cell it skips, near the edge, and 180 for
+    // a wall exactly east-west, which only a filter of 59 cells or more finds. Where the
+    // surface is higher to the south the kernel turns that 180 to 0, and reads the 0 as
+    // not decided too.
+    let angolo_del_filtro = orienta(&Raster::zeros((righe, colonne)))?;
+    let mezzo = lato / 2;
+    let mut dal_gradiente = 0;
+    for ((r, c), &h) in altezza.indexed_iter() {
+        let quota = |r: usize, c: usize| f64::from(dsm[[r, c]]);
+        let somma = |da: usize| (da..da + mezzo).map(|r| quota(r, c)).sum::<f64>();
+        let angolo = angolo_del_filtro[[r, c]];
+        // The kernel's own choice of the higher side: rust/src/wall_aspect.rs:242-258.
+        let verso_nord = angolo == 180.0 && somma(r + 1) > somma(r - mezzo);
+        // Under 0.5 m the kernel sees no wall and leaves 0: rust/src/wall_aspect.rs:308.
+        if h >= 0.5 && (angolo == 0.0 || verso_nord) {
+            // How much the surface falls towards the east and the north: a wall looks downhill.
+            let a_est = quota(r, c - 1) - quota(r, c + 1);
+            let a_nord = quota(r + 1, c) - quota(r - 1, c);
+            // `% 360`: a hair west of north rounds to 360 in f32.
+            let gradi = a_est.atan2(a_nord).to_degrees().rem_euclid(360.0) as f32;
+            orientamento_gradi[[r, c]] = gradi % 360.0;
+            dal_gradiente += 1;
+        }
     }
 
     let e_edificio = |r: usize, c: usize| costruite[[r, c]] > 0.0;
@@ -515,6 +552,7 @@ pub fn muri(
             altezza_massima_m,
             celle_muro_senza_edificio: senza_edificio,
             edifici_sul_bordo: sul_bordo,
+            celle_muro_orientate_dal_gradiente: dal_gradiente,
         },
     ))
 }
@@ -784,7 +822,8 @@ fn detrazione(svf_veg: &Raster, trasmissivita: f32) -> Raster {
 }
 
 /// The walls of a Scenario as the step reads them: their height above the
-/// ground, and the aspect in degrees that upstream's `wall_aspect` computes.
+/// ground, and their aspect in degrees, which upstream's `wall_aspect` computes
+/// or, where its filter does not decide, [`muri`].
 #[derive(Debug, Clone)]
 pub struct Muri {
     pub altezza: Raster,

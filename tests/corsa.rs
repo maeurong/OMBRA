@@ -795,8 +795,9 @@ fn il_giornale_registra_ingressi_versioni_scelte_e_inviluppi() {
     // field is a number this test has to name. 0.3.0 stopped counting twice
     // the sky two canopy layers share; 0.4.0 took the sun from upstream's SPA;
     // 0.5.0 carried the chain to Tmrt and UTCI. 0.6.0 subtracts the rotation of
-    // the Griglia from the azimuth of the sun.
-    assert_eq!(tabella["binario"]["versione"].as_str(), Some("0.6.0"));
+    // the Griglia from the azimuth of the sun; 0.7.0 orients the Muri near the
+    // edge of the Griglia away from their Edificio.
+    assert_eq!(tabella["binario"]["versione"].as_str(), Some("0.7.0"));
     assert_eq!(tabella["griglia"]["nx"].as_integer(), Some(6));
     assert_eq!(
         tabella["derivazione"]["celle_costruite"].as_integer(),
