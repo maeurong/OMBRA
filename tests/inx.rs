@@ -1,6 +1,7 @@
 //! Behaviour of the minimal ENVI-met `.INX` reader, degenerate inputs first.
 
 use ombra::inx::{parse_inx, read_inx};
+use ombra::lingua::INGLESE;
 
 /// Wraps a body in the smallest header a valid `.INX` file has: a 3x2x4 grid,
 /// deliberately not the 50x50x25 of the reference case.
@@ -103,7 +104,7 @@ fn a_matrix_with_too_few_rows_reports_expected_and_found() {
 #[test]
 fn a_matrix_row_with_the_wrong_width_reports_row_expected_and_found() {
     let err = parse_inx(&z_top("   0,0,0\n   0,0,0,0")).unwrap_err();
-    let msg = err.to_string();
+    let msg = err.messaggio(&INGLESE);
     assert!(msg.contains("zTop"), "was: {msg}");
     assert!(
         msg.contains("row 2"),
@@ -146,7 +147,7 @@ fn empty_cells_of_an_id_matrix_are_read_as_absent() {
 #[test]
 fn a_cell_that_is_not_a_number_reports_its_row_and_column() {
     let err = parse_inx(&z_top("   0,0,0\n   0,muro,0")).unwrap_err();
-    let msg = err.to_string();
+    let msg = err.messaggio(&INGLESE);
     assert!(msg.contains("zTop"), "was: {msg}");
     assert!(
         msg.contains("row 2"),
@@ -359,7 +360,7 @@ fn the_header_says_which_program_and_format_version_wrote_the_file() {
 #[test]
 fn an_encrypted_file_is_refused_instead_of_being_read_as_garbage() {
     let text = wrap("<Header>\n   <encryptionlevel>1</encryptionlevel>\n</Header>");
-    let msg = parse_inx(&text).unwrap_err().to_string();
+    let msg = parse_inx(&text).unwrap_err().messaggio(&INGLESE);
     assert!(
         msg.contains("encryption") && msg.contains('1'),
         "error should say the file is encrypted and at which level, was: {msg}"

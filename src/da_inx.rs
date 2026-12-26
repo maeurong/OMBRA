@@ -7,6 +7,7 @@
 
 use crate::dominio::*;
 use crate::inx::{Inx, Matrix};
+use crate::lingua::{Messaggi, ITALIANO};
 use crate::specie;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
@@ -15,6 +16,9 @@ const ORIGINE_INX: &str = "file .INX di ENVI-met";
 const ORIGINE_EDIFICIO: &str = "file .INX di ENVI-met, matrice zTop";
 const ORIGINE_ALBERO: &str = "file .INX di ENVI-met, istanza <3Dplants>";
 
+/// Why an `.INX` did not become a Progetto. The text of each variant is in
+/// `src/lingua.rs`: [`fmt::Display`] speaks Italian, [`DaInxError::messaggio`]
+/// any language.
 #[derive(Debug)]
 pub enum DaInxError {
     /// A grid whose cells are not square. A Griglia has one `passo_m`, so the
@@ -29,21 +33,25 @@ pub enum DaInxError {
     },
 }
 
+impl DaInxError {
+    /// The message in the language of `m`.
+    pub fn messaggio(&self, m: &Messaggi) -> String {
+        match *self {
+            Self::PassoNonUniforme { dx, dy } => (m.da_inx_passo_non_uniforme)(dx, dy),
+            Self::AlberoFuoriGriglia {
+                indice,
+                i,
+                j,
+                nx,
+                ny,
+            } => (m.da_inx_albero_fuori)(indice, (i, j), (nx, ny)),
+        }
+    }
+}
+
 impl fmt::Display for DaInxError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::PassoNonUniforme { dx, dy } => write!(
-                f,
-                "il file ha dx = {dx} e dy = {dy}: la Griglia di OMBRA ha un passo solo, \
-                 e assumere l'uno per l'altro sposterebbe ogni oggetto del modello. \
-                 riesporta il modello da ENVI-met con dx uguale a dy: quale dei due \
-                 passi tenere è una scelta del modello, non di OMBRA"
-            ),
-            Self::AlberoFuoriGriglia { indice, i, j, nx, ny } => write!(
-                f,
-                "l'albero #{indice} è radicato nella cella ({i};{j}), fuori dalla griglia di {nx} × {ny} celle"
-            ),
-        }
+        f.write_str(&self.messaggio(&ITALIANO))
     }
 }
 

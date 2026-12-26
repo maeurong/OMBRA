@@ -6,6 +6,7 @@
 //! tag OMBRA reads is unique in the file, so the hierarchy carries no information
 //! a strict parser would give back.
 
+use crate::lingua::{Messaggi, ITALIANO};
 use std::fmt;
 use std::path::Path;
 
@@ -111,6 +112,8 @@ impl<T> Matrix<T> {
     }
 }
 
+/// Why an `.INX` was not read. The text of each variant is in `src/lingua.rs`:
+/// [`fmt::Display`] speaks Italian, [`InxError::messaggio`] any language.
 #[derive(Debug)]
 pub enum InxError {
     Io {
@@ -158,42 +161,51 @@ pub enum InxError {
     },
 }
 
+impl InxError {
+    /// The message in the language of `m`.
+    pub fn messaggio(&self, m: &Messaggi) -> String {
+        match self {
+            InxError::Io { path, source } => (m.inx_non_leggibile)(path, &source.to_string()),
+            InxError::NotAnInxFile => m.inx_senza_radice.to_owned(),
+            InxError::Encrypted { level } => (m.inx_cifrato)(level),
+            InxError::MissingTag(tag) => (m.inx_tag_mancante)(tag),
+            InxError::UnclosedTag(tag) => (m.inx_tag_non_chiuso)(tag),
+            InxError::MissingAttribute { tag, attribute } => {
+                (m.inx_attributo_mancante)(tag, attribute)
+            }
+            InxError::NotANumber { tag, value } => (m.inx_non_numerico)(tag, value),
+            InxError::MatrixRows {
+                tag,
+                expected,
+                found,
+            } => (m.inx_righe)(tag, *expected, *found),
+            InxError::MatrixColumns {
+                tag,
+                row,
+                expected,
+                found,
+            } => (m.inx_colonne)(tag, *row, *expected, *found),
+            InxError::CellNotANumber {
+                tag,
+                row,
+                column,
+                j,
+                value,
+            } => (m.inx_cella_non_numerica)(tag, *row, *column, *j, value),
+            InxError::PlantOutOfGrid {
+                index,
+                field,
+                value,
+                limit_name,
+                limit,
+            } => (m.inx_istanza_fuori)(*index, field, *value, limit_name, *limit),
+        }
+    }
+}
+
 impl fmt::Display for InxError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            InxError::Io { path, source } => write!(f, "cannot read INX file '{path}': {source}"),
-            InxError::NotAnInxFile => {
-                write!(f, "missing root tag <ENVI-MET_Datafile>: not an ENVI-met INX file")
-            }
-            InxError::Encrypted { level } => write!(
-                f,
-                "the file declares encryption level {level}: OMBRA only reads plain text INX files"
-            ),
-            InxError::MissingTag(tag) => write!(f, "missing required tag <{tag}>"),
-            InxError::UnclosedTag(tag) => write!(f, "missing closing tag </{tag}>"),
-            InxError::MissingAttribute { tag, attribute } => {
-                write!(f, "matrix <{tag}>: missing attribute {attribute}")
-            }
-            InxError::NotANumber { tag, value } => {
-                write!(f, "tag <{tag}>: '{value}' is not a number")
-            }
-            InxError::MatrixRows { tag, expected, found } => write!(
-                f,
-                "matrix <{tag}>: dataJ declares {expected} rows, found {found}"
-            ),
-            InxError::MatrixColumns { tag, row, expected, found } => write!(
-                f,
-                "matrix <{tag}> row {row}: dataI declares {expected} columns, found {found}"
-            ),
-            InxError::CellNotANumber { tag, row, column, j, value } => write!(
-                f,
-                "matrix <{tag}> row {row}, column {column} (i={column}, j={j}): '{value}' is not a number"
-            ),
-            InxError::PlantOutOfGrid { index, field, value, limit_name, limit } => write!(
-                f,
-                "plant instance #{index}: {field} = {value} is outside the grid ({limit_name} = {limit})"
-            ),
-        }
+        f.write_str(&self.messaggio(&ITALIANO))
     }
 }
 

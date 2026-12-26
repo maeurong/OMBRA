@@ -1,5 +1,6 @@
 use ombra::dominio::*;
-use ombra::progetto;
+use ombra::lingua::{INGLESE, ITALIANO};
+use ombra::progetto::{self, Fuori, Parte, ProgettoError};
 
 fn progetto_di_prova() -> Progetto {
     Progetto {
@@ -117,6 +118,24 @@ fn a_scenario_file_does_not_spend_a_line_on_every_terrain_value() {
     let testo = std::fs::read_to_string(dir.join("scenari/stato-di-fatto.toml")).unwrap();
     let righe = testo.lines().count();
     assert!(righe < 100, "{righe} righe per 2500 valori di terreno");
+}
+
+/// serde carries a text out of the reader and not a value: the language of this
+/// one error is chosen on the text.
+#[test]
+fn a_terrain_over_the_limit_is_refused_in_the_language_asked_for() {
+    let dir = tempdir_di_prova("terreno-oltre-il-limite");
+    progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+    let file = dir.join("scenari/stato-di-fatto.toml");
+    let testo = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, testo.replacen("2500", "99999999", 1)).unwrap();
+
+    let err = progetto::leggi(&dir).expect_err("deve fallire");
+    let (it, en) = (err.messaggio(&ITALIANO), err.messaggio(&INGLESE));
+    assert!(it.contains("il terreno supera 10000000 celle"), "{it}");
+    let atteso = "the terrain has more than 10000000 cells";
+    assert!(en.contains(atteso), "{en}");
+    assert!(!en.contains("il terreno"), "{en}");
 }
 
 /// Il terreno è scritto bene e accorciato a mano dopo: la rilettura è il solo
@@ -401,15 +420,19 @@ fn a_truncated_manifest_names_the_file_and_the_cause() {
 }
 
 #[test]
-fn a_building_whose_footprint_leaves_the_grid_is_rejected() {
+fn a_footprint_that_leaves_the_grid_is_rejected_and_says_whose_it_is() {
     let dir = tempdir_di_prova("impronta-fuori");
-    let mut p = progetto_di_prova();
-    p.scenari[0].edifici[0].impronta[0].x_max_m = 60.0;
-    let err = progetto::scrivi(&dir, &p).expect_err("deve fallire");
-    assert!(
-        matches!(err, progetto::ProgettoError::FuoriGriglia(_)),
-        "variante: {err:?}"
-    );
+    let mut edificio = progetto_di_prova();
+    edificio.scenari[0].edifici[0].impronta[0].x_max_m = 60.0;
+    let mut superficie = progetto_di_prova();
+    superficie.scenari[0].superfici[0].impronta[0].y_max_m = 60.0;
+    for (p, parte) in [(edificio, Parte::Edificio), (superficie, Parte::Superficie)] {
+        let err = progetto::scrivi(&dir, &p).expect_err("deve fallire");
+        assert!(
+            matches!(&err, ProgettoError::FuoriGriglia(Fuori::Impronta { di, .. }) if *di == parte),
+            "{parte:?}: variante {err:?}"
+        );
+    }
 }
 
 #[test]
@@ -419,7 +442,7 @@ fn a_tree_planted_outside_the_grid_is_rejected() {
     p.scenari[0].alberi[0].posizione_m = (-1.0, 44.5);
     let err = progetto::scrivi(&dir, &p).expect_err("deve fallire");
     assert!(
-        matches!(err, progetto::ProgettoError::FuoriGriglia(_)),
+        matches!(err, ProgettoError::FuoriGriglia(Fuori::Albero { .. })),
         "variante: {err:?}"
     );
 }
@@ -431,7 +454,7 @@ fn an_observation_point_outside_the_grid_is_rejected() {
     p.punti[0].posizione_m = (14.5, 50.5);
     let err = progetto::scrivi(&dir, &p).expect_err("deve fallire");
     assert!(
-        matches!(err, progetto::ProgettoError::FuoriGriglia(_)),
+        matches!(err, ProgettoError::FuoriGriglia(Fuori::Punto(1))),
         "variante: {err:?}"
     );
 }
@@ -639,11 +662,11 @@ fn tempdir_di_prova(nome: &str) -> std::path::PathBuf {
 }
 
 /// A Progetto that must not reach disk, and must name the reason.
-fn una_quota_non_finita_e_rifiutata(nome: &str, p: Progetto) {
+fn una_quota_non_finita_e_rifiutata(nome: &str, p: Progetto, parte: Parte) {
     let dir = tempdir_di_prova(nome);
     let err = progetto::scrivi(&dir, &p).expect_err("deve fallire");
     assert!(
-        matches!(err, progetto::ProgettoError::NonFinito(_)),
+        matches!(err, ProgettoError::NonFinito { di, .. } if di == parte),
         "{nome}: variante {err:?}"
     );
     assert!(
@@ -660,23 +683,23 @@ fn a_height_that_is_not_a_number_is_rejected() {
     // back in full sun with nothing written anywhere to say so.
     let mut terreno_nan = progetto_di_prova();
     terreno_nan.scenari[0].terreno_m[7] = f32::NAN;
-    una_quota_non_finita_e_rifiutata("terreno-nan", terreno_nan);
+    una_quota_non_finita_e_rifiutata("terreno-nan", terreno_nan, Parte::Terreno);
 
     let mut terreno_inf = progetto_di_prova();
     terreno_inf.scenari[0].terreno_m[7] = f32::INFINITY;
-    una_quota_non_finita_e_rifiutata("terreno-inf", terreno_inf);
+    una_quota_non_finita_e_rifiutata("terreno-inf", terreno_inf, Parte::Terreno);
 
     let mut edificio_nan = progetto_di_prova();
     edificio_nan.scenari[0].edifici[0].altezza_m = f32::NAN;
-    una_quota_non_finita_e_rifiutata("edificio-nan", edificio_nan);
+    una_quota_non_finita_e_rifiutata("edificio-nan", edificio_nan, Parte::Edificio);
 
     let mut edificio_inf = progetto_di_prova();
     edificio_inf.scenari[0].edifici[0].altezza_m = f32::NEG_INFINITY;
-    una_quota_non_finita_e_rifiutata("edificio-inf", edificio_inf);
+    una_quota_non_finita_e_rifiutata("edificio-inf", edificio_inf, Parte::Edificio);
 
     let mut albero_nan = progetto_di_prova();
     albero_nan.scenari[0].alberi[0].altezza_m = f32::NAN;
-    una_quota_non_finita_e_rifiutata("albero-nan", albero_nan);
+    una_quota_non_finita_e_rifiutata("albero-nan", albero_nan, Parte::Albero);
 }
 
 /// Zero ore non è un Periodo corto: è un Periodo che non c'è. La Corsa ci

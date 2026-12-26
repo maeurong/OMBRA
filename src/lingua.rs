@@ -17,7 +17,10 @@
 
 use std::fmt;
 
+use crate::corsa::Grandezza;
+use crate::meteo::CampoEpw;
 use crate::motore::RasterDelPasso;
+use crate::progetto::Parte;
 
 /// Rows and columns of a raster.
 type Forma = (usize, usize);
@@ -92,6 +95,10 @@ pub struct Messaggi {
     pub opzione_senza_valore: fn(&str) -> String,
     pub argomento_di_troppo: fn(&str) -> String,
     pub manca_argomento: fn(&str) -> String,
+    /// The two arguments `manca_argomento` can name, as the usage lines write
+    /// them. The third, `<giornale.toml>`, is the same in both languages.
+    pub argomento_modello: &'static str,
+    pub argomento_cartella: &'static str,
     pub lingua_ignota: fn(&str) -> String,
 
     pub progetto_scritto: fn(&str) -> String,
@@ -129,9 +136,6 @@ pub struct Messaggi {
     /// "gen".."dic" / "Jan".."Dec".
     pub mesi_brevi: [&'static str; 12],
 
-    /// The pressure column of the weather file, as `MeteoError` names it.
-    pub pressione_atmosferica: &'static str,
-
     /// The Motore's refusals, one message for each `MotoreError`.
     pub motore_troppi_strati: fn(usize) -> String,
     /// The name of the raster, its shape, the shape of the surface model.
@@ -145,6 +149,119 @@ pub struct Messaggi {
     /// The two rasters of a canopy layer, which the layer's name tells apart.
     pub motore_chiome_dello_strato: fn(&str) -> String,
     pub motore_zona_tronco_dello_strato: fn(&str) -> String,
+
+    /// A date without its year, from the day and the month. A Periodo can ask
+    /// for month 13, so the month may not be one.
+    pub giorno_e_mese: fn(u32, u32) -> String,
+
+    /// The errors of the Progetto, as `ProgettoError` tells them apart. The
+    /// first takes what is wrong with the Griglia: one of the four after it.
+    pub progetto_griglia: fn(&str) -> String,
+    pub progetto_lato_stretto: &'static str,
+    pub progetto_passo: fn(f64) -> String,
+    pub progetto_rotazione: fn(f64) -> String,
+    pub progetto_troppe_celle: fn(usize, usize) -> String,
+    /// The Scenario, the cells its terrain has, the cells the Griglia wants.
+    pub progetto_terreno: fn(&str, usize, usize) -> String,
+    pub progetto_terreno_oltre_il_limite: fn(usize) -> String,
+    pub progetto_nome: fn(&str) -> String,
+    pub progetto_collegamento: fn(&str) -> String,
+    pub progetto_nome_duplicato: fn(&str) -> String,
+    pub progetto_punto_fuori: fn(u32) -> String,
+    /// The Scenario, and the `parte_dello_scenario` that has the footprint.
+    pub progetto_impronta_fuori: fn(&str, &str) -> String,
+    pub progetto_albero_fuori: fn(&str) -> String,
+    /// The Scenario, the height, and the `parte_dello_scenario` that has it.
+    pub progetto_non_finito: fn(&str, f32, &str) -> String,
+    pub progetto_ore_zero: fn(&str) -> String,
+    pub progetto_soglia_del_muro: fn(f64) -> String,
+    pub parte_dello_scenario: fn(Parte) -> &'static str,
+
+    /// The errors of the `.INX`, one message for each `InxError`. A message
+    /// about a tag takes it first.
+    pub inx_non_leggibile: fn(&str, &str) -> String,
+    pub inx_senza_radice: &'static str,
+    pub inx_cifrato: fn(&str) -> String,
+    pub inx_tag_mancante: fn(&str) -> String,
+    pub inx_tag_non_chiuso: fn(&str) -> String,
+    pub inx_attributo_mancante: fn(&str, &str) -> String,
+    pub inx_non_numerico: fn(&str, &str) -> String,
+    /// The rows the matrix declares and the rows it has.
+    pub inx_righe: fn(&str, usize, usize) -> String,
+    /// The row, the columns the matrix declares and the columns the row has.
+    pub inx_colonne: fn(&str, usize, usize, usize) -> String,
+    /// The row, the column, the `j` of the row, and what is written there.
+    pub inx_cella_non_numerica: fn(&str, usize, usize, usize, &str) -> String,
+    /// The number of the instance, the name and the value of the field, the name
+    /// and the value of the grid size it is checked against.
+    pub inx_istanza_fuori: fn(usize, &str, usize, &str, usize) -> String,
+
+    /// The errors of the conversion, one message for each `DaInxError`: the
+    /// two steps; the number of the Albero, its cell, the shape of the Griglia.
+    pub da_inx_passo_non_uniforme: fn(f64, f64) -> String,
+    pub da_inx_albero_fuori: fn(usize, (usize, usize), (usize, usize)) -> String,
+
+    pub derivazione_griglia_smisurata: fn(usize, usize) -> String,
+
+    /// The errors of the Giornale: the section and what TOML said of it; the
+    /// path of the link.
+    pub giornale_sezione: fn(&str, &str) -> String,
+    pub giornale_collegamento: fn(&str) -> String,
+
+    /// The errors of the weather file, one message for each `MeteoError`. The
+    /// file comes first in all of them, and then the line, where there is one.
+    pub meteo_non_leggibile: fn(&str, &str) -> String,
+    pub meteo_senza_luogo: fn(&str) -> String,
+    /// What is written there, and the `campo_epw` that goes there.
+    pub meteo_non_numerico: fn(&str, usize, &str, &str) -> String,
+    /// The fields the line has and the fields OMBRA needs.
+    pub meteo_riga_corta: fn(&str, usize, usize, usize) -> String,
+    pub meteo_senza_ore: fn(&str) -> String,
+    /// The day, as `giorno_e_mese` writes it.
+    pub meteo_giorno_assente: fn(&str, &str) -> String,
+    pub meteo_minuto_non_orario: fn(&str, usize, &str) -> String,
+    /// The hour, as `meteo_quando` writes it, and the line it is first at.
+    pub meteo_ora_ripetuta: fn(&str, usize, &str, usize) -> String,
+    /// The `campo_epw`, what is written there, and its highest value.
+    pub meteo_fuori_calendario: fn(&str, usize, &str, &str, u32) -> String,
+    /// The hour that goes there and the hour that is there.
+    pub meteo_ora_fuori_posto: fn(&str, usize, &str, &str) -> String,
+    /// The hour the Periodo asks for and the hour the file has.
+    pub meteo_giorno_monco: fn(&str, &str, &str) -> String,
+    /// The day, as `giorno_e_mese` writes it, and the hour.
+    pub meteo_quando: fn(&str, u32) -> String,
+    /// Two hours, either of which would do.
+    pub meteo_oppure: fn(&str, &str) -> String,
+    pub campo_epw: fn(CampoEpw) -> &'static str,
+
+    /// The errors of a Corsa, as `CorsaError` tells them apart. The Periodo, the
+    /// day, as `giorno_e_mese` writes it, and the year.
+    pub corsa_data_impossibile: fn(&str, &str, i32) -> String,
+    pub corsa_senza_latitudine: fn(&str, (f64, f64)) -> String,
+    /// The weather file and what its reader said.
+    pub corsa_meteo_assente: fn(&str, &str) -> String,
+    pub corsa_meteo_illeggibile: fn(&str, &str) -> String,
+    /// The `grandezza`, and the Ora.
+    pub corsa_valore_mancante: fn(&str, &str) -> String,
+    /// The `grandezza`, the Ora, the value, and the `intervallo_ammesso` it is
+    /// out of.
+    pub corsa_valore_fuori_intervallo: fn(&str, &str, f64, &str) -> String,
+    pub corsa_fuso: fn(f64) -> String,
+    /// The Periodo, its hours, its first day.
+    pub corsa_file_corto: fn(&str, u32, &str) -> String,
+    /// The Ora and its Periodo.
+    pub corsa_ora_non_scrivibile: fn(u32, &str) -> String,
+    /// The day and the hour of the record, the Ora and its Periodo.
+    pub corsa_altro_record: fn(&str, u32, u32, &str) -> String,
+    /// What the error of a Corsa comes from, ahead of its message.
+    pub corsa_file_meteo: &'static str,
+    pub corsa_derivazione: &'static str,
+    pub corsa_progetto: &'static str,
+    pub corsa_giornale: &'static str,
+    pub corsa_motore: &'static str,
+    pub grandezza: fn(Grandezza) -> &'static str,
+    /// `Grandezza::ammesso`, with its unit.
+    pub intervallo_ammesso: fn(Grandezza) -> String,
 
     pub errore: &'static str,
 }
@@ -213,6 +330,8 @@ pub const ITALIANO: Messaggi = Messaggi {
     opzione_senza_valore: |o| format!("«{o}» vuole un valore dopo di sé"),
     argomento_di_troppo: |a| format!("«{a}» è un argomento di troppo"),
     manca_argomento: |a| format!("manca {a}"),
+    argomento_modello: "<modello.inx>",
+    argomento_cartella: "<cartella>",
     lingua_ignota: |l| format!("«{l}» non è una lingua di questo programma: it oppure en"),
 
     progetto_scritto: |d| format!("Progetto scritto in {d}"),
@@ -269,8 +388,6 @@ pub const ITALIANO: Messaggi = Messaggi {
         "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic",
     ],
 
-    pressione_atmosferica: "la pressione atmosferica",
-
     motore_troppi_strati: |n| {
         format!(
             "sono arrivati {n} Strati di chioma, e lo sky view factor con le chiome ne regge al \
@@ -294,8 +411,297 @@ pub const ITALIANO: Messaggi = Messaggi {
     motore_chiome_dello_strato: |strato| format!("le chiome dello Strato «{strato}»"),
     motore_zona_tronco_dello_strato: |strato| format!("la zona-tronco dello Strato «{strato}»"),
 
+    giorno_e_mese: |giorno, mese| format!("{giorno}/{mese}"),
+
+    progetto_griglia: |difetto| format!("griglia non valida: {difetto}"),
+    progetto_lato_stretto: "nx e ny devono essere almeno 2",
+    progetto_passo: |metri| {
+        format!("il passo di {metri} m non è una lunghezza: dev'essere finito e maggiore di zero")
+    },
+    progetto_rotazione: |gradi| {
+        format!("la rotazione di {gradi} gradi non è un angolo: dev'essere un numero finito")
+    },
+    progetto_troppe_celle: |nx, ny| format!("{nx} × {ny} celle non entrano in questa macchina"),
+    progetto_terreno: |scenario, trovate, attese| {
+        format!("scenario {scenario}: il terreno ha {trovate} celle, la griglia ne vuole {attese}")
+    },
+    progetto_terreno_oltre_il_limite: |celle| format!("il terreno supera {celle} celle"),
+    progetto_nome: |nome| {
+        format!("il nome «{nome}» non può diventare un file dentro la cartella del Progetto")
+    },
+    progetto_collegamento: |percorso| {
+        format!("{percorso}: un Progetto non segue collegamenti simbolici")
+    },
+    progetto_nome_duplicato: |nome| {
+        format!("il nome «{nome}» compare due volte: due file omonimi si sovrascrivono")
+    },
+    progetto_punto_fuori: |id| {
+        format!("il punto di osservazione {id} cade fuori dall'estensione della Griglia")
+    },
+    progetto_impronta_fuori: |scenario, parte| {
+        format!(
+            "scenario {scenario}: l'impronta di {parte} cade fuori dall'estensione della Griglia"
+        )
+    },
+    progetto_albero_fuori: |scenario| {
+        format!("scenario {scenario}: un albero cade fuori dall'estensione della Griglia")
+    },
+    progetto_non_finito: |scenario, quota, parte| {
+        format!(
+            "scenario {scenario}: {quota} m di {parte} non è una quota: dev'essere un numero finito"
+        )
+    },
+    progetto_ore_zero: |nome| {
+        format!(
+            "il periodo «{nome}» dura zero ore: porta «ore» a un numero maggiore di zero in \
+             periodi/{nome}.toml"
+        )
+    },
+    progetto_soglia_del_muro: |soglia| {
+        format!(
+            "la soglia del muro di {soglia} m non è valida: dev'essere un numero di almeno 0,5 m. \
+             Sotto 0,5 m l'orientamento del muro resta a nord (solweig@41840b7 \
+             rust/src/wall_aspect.rs:156). Correggi «soglia_del_muro_m» nella sezione [scelte] di \
+             progetto.toml"
+        )
+    },
+    parte_dello_scenario: |parte| match parte {
+        Parte::Terreno => "il terreno",
+        Parte::Edificio => "un edificio",
+        Parte::Superficie => "una superficie",
+        Parte::Albero => "un albero",
+    },
+
+    inx_non_leggibile: |file, causa| format!("il file .INX «{file}» non si legge: {causa}"),
+    inx_senza_radice: "manca il tag radice <ENVI-MET_Datafile>: non è un file .INX di ENVI-met",
+    inx_cifrato: |livello| {
+        format!(
+            "il file dichiara il livello di cifratura {livello}: OMBRA legge solo file .INX in \
+             chiaro"
+        )
+    },
+    inx_tag_mancante: |tag| format!("manca il tag obbligatorio <{tag}>"),
+    inx_tag_non_chiuso: |tag| format!("manca il tag di chiusura </{tag}>"),
+    inx_attributo_mancante: |tag, attributo| {
+        format!("matrice <{tag}>: manca l'attributo {attributo}")
+    },
+    inx_non_numerico: |tag, testo| format!("tag <{tag}>: «{testo}» non è un numero"),
+    inx_righe: |tag, attese, trovate| {
+        format!("matrice <{tag}>: dataJ dichiara {attese} righe, la matrice ne ha {trovate}")
+    },
+    inx_colonne: |tag, riga, attese, trovate| {
+        format!(
+            "matrice <{tag}>, riga {riga}: dataI dichiara {attese} colonne, la riga ne ha {trovate}"
+        )
+    },
+    inx_cella_non_numerica: |tag, riga, colonna, j, testo| {
+        format!(
+            "matrice <{tag}>, riga {riga}, colonna {colonna} (i={colonna}, j={j}): «{testo}» non \
+             è un numero"
+        )
+    },
+    inx_istanza_fuori: |indice, campo, valore, limite, massimo| {
+        format!(
+            "istanza <3Dplants> #{indice}: {campo} = {valore} cade fuori dalla griglia \
+             ({limite} = {massimo})"
+        )
+    },
+
+    da_inx_passo_non_uniforme: |dx, dy| {
+        format!(
+            "il file ha dx = {dx} e dy = {dy}: la Griglia di OMBRA ha un passo solo, e assumere \
+             l'uno per l'altro sposterebbe ogni oggetto del modello. riesporta il modello da \
+             ENVI-met con dx uguale a dy: quale dei due passi tenere è una scelta del modello, \
+             non di OMBRA"
+        )
+    },
+    da_inx_albero_fuori: |indice, (i, j), (nx, ny)| {
+        format!(
+            "l'albero #{indice} è radicato nella cella ({i};{j}), fuori dalla griglia di {nx} × \
+             {ny} celle"
+        )
+    },
+
+    derivazione_griglia_smisurata: |nx, ny| {
+        format!(
+            "la griglia di {nx} × {ny} celle non sta in memoria su questa macchina: il prodotto \
+             dei due lati non è nemmeno un numero rappresentabile"
+        )
+    },
+
+    giornale_sezione: |sezione, causa| format!("la sezione [{sezione}] non diventa TOML: {causa}"),
+    giornale_collegamento: |percorso| {
+        format!("{percorso}: un Giornale non scrive attraverso un collegamento simbolico")
+    },
+
+    meteo_non_leggibile: |file, causa| format!("{file}: non si legge: {causa}"),
+    meteo_senza_luogo: |file| {
+        format!(
+            "{file}: la prima riga non è un LOCATION con latitudine, longitudine e fuso: senza \
+             fuso orario le ore del file non sono collocabili nel giorno"
+        )
+    },
+    meteo_non_numerico: |file, riga, testo, campo| {
+        format!("{file}, riga {riga}: «{testo}» non è un numero, e lì ci va {campo}")
+    },
+    meteo_riga_corta: |file, riga, campi, minimi| {
+        format!("{file}, riga {riga}: {campi} campi invece dei {minimi} che servono")
+    },
+    meteo_senza_ore: |file| format!("{file}: nessuna riga di dati dopo le otto di intestazione"),
+    meteo_giorno_assente: |file, giorno| {
+        format!(
+            "{file}: non porta nessuna ora del {giorno}, e il Periodo deve cominciare in un \
+             giorno che il file ha. Un anno tipo non ha il 29 febbraio, e un file ritagliato ha \
+             solo i giorni del ritaglio"
+        )
+    },
+    meteo_minuto_non_orario: |file, riga, testo| {
+        format!(
+            "{file}, riga {riga}: il campo minuto è «{testo}», e un file orario porta 0 o 60. \
+             OMBRA legge solo file orari: serve un EPW con una riga di dati per ora"
+        )
+    },
+    meteo_ora_ripetuta: |file, riga, quando, prima| {
+        format!(
+            "{file}, riga {riga}: due righe di dati per {quando}: la prima è alla riga {prima}. \
+             Un file orario ne porta una per ora: se è un doppione va tolto, se il file è \
+             sub-orario serve la sua versione oraria"
+        )
+    },
+    meteo_fuori_calendario: |file, riga, campo, testo, massimo| {
+        format!(
+            "{file}, riga {riga}: {campo} è «{testo}», e lì ci va un numero intero da 1 a \
+             {massimo}"
+        )
+    },
+    meteo_ora_fuori_posto: |file, riga, attesa, trovata| {
+        format!(
+            "{file}, riga {riga}: qui ci va {attesa}, e c'è {trovata}. Un file orario porta tutte \
+             le ore, una dopo l'altra: se ne mancano serve un file che le abbia, se sono fuori \
+             ordine vanno rimesse in fila"
+        )
+    },
+    meteo_giorno_monco: |file, attesa, trovata| {
+        format!(
+            "{file}: il Periodo chiede {attesa}, e il file a quel punto porta {trovata}. Il file \
+             comincia o finisce a metà di un giorno, e un Periodo che arriva in fondo al file \
+             ricomincia dal primo record del file: serve un file con giorni interi, o un Periodo \
+             che stia nei giorni che il file porta interi"
+        )
+    },
+    meteo_quando: |giorno, ora| format!("il {giorno}, ora {ora}"),
+    meteo_oppure: |questa, quella| format!("{questa} (o {quella})"),
+    campo_epw: |campo| match campo {
+        CampoEpw::Latitudine => "la latitudine",
+        CampoEpw::Longitudine => "la longitudine",
+        CampoEpw::FusoOrario => "il fuso orario",
+        CampoEpw::QuotaDellaStazione => "la quota della stazione",
+        CampoEpw::Mese => "il mese",
+        CampoEpw::Giorno => "il giorno",
+        CampoEpw::Ora => "l'ora",
+        CampoEpw::Temperatura => "la temperatura dell'aria",
+        CampoEpw::Umidita => "l'umidità relativa",
+        CampoEpw::Pressione => "la pressione atmosferica",
+        CampoEpw::Globale => "la radiazione globale orizzontale",
+        CampoEpw::Diretta => "la radiazione diretta normale",
+        CampoEpw::Diffusa => "la radiazione diffusa orizzontale",
+        CampoEpw::DirezioneDelVento => "la direzione del vento",
+        CampoEpw::VelocitaDelVento => "la velocità del vento",
+    },
+
+    corsa_data_impossibile: |periodo, giorno, anno| {
+        format!(
+            "il periodo «{periodo}» comincia il {giorno}/{anno}, che non è una data: senza giorno \
+             dell'anno non c'è posizione solare"
+        )
+    },
+    corsa_senza_latitudine: |crs, (x, y)| {
+        format!(
+            "la griglia è in {crs} con origine ({x}, {y}): senza latitudine non c'è posizione \
+             solare, e questo programma non riproietta"
+        )
+    },
+    corsa_meteo_assente: |file, motivo| {
+        format!(
+            "il file meteo {file} non c'è: controlla il percorso «meteo» del Periodo, che, se \
+             relativo, parte dalla cartella da cui si lancia ombra ({motivo}). Senza fuso orario \
+             e senza valori meteorologici la Corsa non calcola niente"
+        )
+    },
+    corsa_meteo_illeggibile: |file, motivo| {
+        format!(
+            "il file meteo {file} c'è ma non si legge: {motivo}. Senza fuso orario e senza valori \
+             meteorologici la Corsa non calcola niente"
+        )
+    },
+    corsa_valore_mancante: |grandezza, ora| {
+        format!(
+            "manca il valore «{grandezza}» dell'Ora {ora}, o non è un numero finito: completa il \
+             valore nel file o cambia Periodo"
+        )
+    },
+    corsa_valore_fuori_intervallo: |grandezza, ora, valore, ammesso| {
+        format!(
+            "il valore «{grandezza}» dell'Ora {ora} è {valore}, fuori dall'intervallo che il \
+             Weather di monte accetta: {ammesso}"
+        )
+    },
+    corsa_fuso: |ore| {
+        format!(
+            "il fuso orario del file è {ore} ore, e un'Ora non si scrive su un fuso che non è un \
+             numero entro 24 ore da UTC"
+        )
+    },
+    corsa_file_corto: |periodo, ore, giorno| {
+        format!(
+            "il Periodo «{periodo}» chiede {ore} ore dal {giorno}, e il file ne ha meno di quante \
+             gliene servono: ricominciare dalla sua prima ora vale solo per un anno intero, e \
+             questo file non lo è"
+        )
+    },
+    corsa_ora_non_scrivibile: |ora, periodo| {
+        format!("l'Ora {ora} del Periodo «{periodo}» non si scrive in ISO 8601 sul fuso del file")
+    },
+    corsa_altro_record: |giorno, ora_del_record, ora, periodo| {
+        format!(
+            "il record del {giorno} ore {ora_del_record} non è quello dell'Ora {ora} del Periodo \
+             «{periodo}»"
+        )
+    },
+    corsa_file_meteo: "file meteo",
+    corsa_derivazione: "derivazione",
+    corsa_progetto: "progetto",
+    corsa_giornale: "giornale",
+    corsa_motore: "motore",
+    grandezza: |grandezza| match grandezza {
+        Grandezza::Temperatura => "temperatura",
+        Grandezza::Umidita => "umidità",
+        Grandezza::Pressione => "pressione",
+        Grandezza::Globale => "globale",
+        Grandezza::Diretta => "diretta",
+        Grandezza::Diffusa => "diffusa",
+    },
+    intervallo_ammesso: |grandezza| {
+        let (da, a) = grandezza.ammesso().into_inner();
+        match grandezza {
+            Grandezza::Temperatura => "ogni numero finito".to_owned(),
+            Grandezza::Umidita => format!("{da}–{a} %"),
+            Grandezza::Pressione => format!(
+                "{da}–{a} hPa. Il file scrive la pressione in Pa, e qui è letta in hPa dopo la \
+                 divisione per 100"
+            ),
+            Grandezza::Globale | Grandezza::Diretta | Grandezza::Diffusa => {
+                format!("{da} W/m² o più")
+            }
+        }
+    },
+
     errore: "errore:",
 };
+
+const MESI_BREVI_INGLESI: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 pub const INGLESE: Messaggi = Messaggi {
     uso: "usage: ombra <command> [options]",
@@ -310,6 +716,8 @@ pub const INGLESE: Messaggi = Messaggi {
     opzione_senza_valore: |o| format!("\"{o}\" wants a value after it"),
     argomento_di_troppo: |a| format!("\"{a}\" is one argument too many"),
     manca_argomento: |a| format!("missing {a}"),
+    argomento_modello: "<model.inx>",
+    argomento_cartella: "<folder>",
     lingua_ignota: |l| format!("\"{l}\" is not a language of this program: it or en"),
 
     progetto_scritto: |d| format!("Progetto written to {d}"),
@@ -362,11 +770,7 @@ pub const INGLESE: Messaggi = Messaggi {
         "very strong cold stress",
         "extreme cold stress",
     ],
-    mesi_brevi: [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ],
-
-    pressione_atmosferica: "atmospheric pressure",
+    mesi_brevi: MESI_BREVI_INGLESI,
 
     motore_troppi_strati: |n| {
         format!(
@@ -390,6 +794,304 @@ pub const INGLESE: Messaggi = Messaggi {
     motore_passo_rifiutato: |e| format!("the step of the Ora stopped: {e}"),
     motore_chiome_dello_strato: |strato| format!("the canopies of the Strato \"{strato}\""),
     motore_zona_tronco_dello_strato: |strato| format!("the trunk zone of the Strato \"{strato}\""),
+
+    giorno_e_mese: |giorno, mese| {
+        let nome = (mese.checked_sub(1)).and_then(|m| MESI_BREVI_INGLESI.get(m as usize));
+        match nome {
+            Some(nome) => format!("{giorno} {nome}"),
+            None => format!("day {giorno} of month {mese}"),
+        }
+    },
+
+    progetto_griglia: |difetto| format!("the Griglia is not valid: {difetto}"),
+    progetto_lato_stretto: "nx and ny must be at least 2",
+    progetto_passo: |metri| {
+        format!("a step of {metri} m is not a length: it must be finite and greater than zero")
+    },
+    progetto_rotazione: |gradi| {
+        format!("a rotation of {gradi} degrees is not an angle: it must be a finite number")
+    },
+    progetto_troppe_celle: |nx, ny| {
+        format!("{nx} × {ny} cells are more than this machine can count")
+    },
+    progetto_terreno: |scenario, trovate, attese| {
+        format!("Scenario {scenario}: the terrain has {trovate} cells, the Griglia wants {attese}")
+    },
+    progetto_terreno_oltre_il_limite: |celle| format!("the terrain has more than {celle} cells"),
+    progetto_nome: |nome| {
+        format!("the name \"{nome}\" cannot become a file inside the folder of the Progetto")
+    },
+    progetto_collegamento: |percorso| {
+        format!("{percorso}: a Progetto does not follow symbolic links")
+    },
+    progetto_nome_duplicato: |nome| {
+        format!(
+            "the name \"{nome}\" appears twice: two files with the same name would overwrite each \
+             other"
+        )
+    },
+    progetto_punto_fuori: |id| {
+        format!("observation point {id} falls outside the extent of the Griglia")
+    },
+    progetto_impronta_fuori: |scenario, parte| {
+        format!(
+            "Scenario {scenario}: the footprint of {parte} falls outside the extent of the Griglia"
+        )
+    },
+    progetto_albero_fuori: |scenario| {
+        format!("Scenario {scenario}: an Albero falls outside the extent of the Griglia")
+    },
+    progetto_non_finito: |scenario, quota, parte| {
+        format!(
+            "Scenario {scenario}: {quota} m for {parte} is not a height: it must be a finite number"
+        )
+    },
+    progetto_ore_zero: |nome| {
+        format!(
+            "the Periodo \"{nome}\" lasts zero hours: set \"ore\" to a number greater than zero \
+             in periodi/{nome}.toml"
+        )
+    },
+    progetto_soglia_del_muro: |soglia| {
+        format!(
+            "a Muro threshold of {soglia} m is not valid: it must be a number of at least 0.5 m. \
+             Below 0.5 m the aspect of the Muri stays north (solweig@41840b7 \
+             rust/src/wall_aspect.rs:156). Correct \"soglia_del_muro_m\" in the [scelte] section \
+             of progetto.toml"
+        )
+    },
+    parte_dello_scenario: |parte| match parte {
+        Parte::Terreno => "the terrain",
+        Parte::Edificio => "an Edificio",
+        Parte::Superficie => "a Superficie",
+        Parte::Albero => "an Albero",
+    },
+
+    inx_non_leggibile: |file, causa| format!("cannot read INX file '{file}': {causa}"),
+    inx_senza_radice: "missing root tag <ENVI-MET_Datafile>: not an ENVI-met INX file",
+    inx_cifrato: |livello| {
+        format!(
+            "the file declares encryption level {livello}: OMBRA only reads plain text INX files"
+        )
+    },
+    inx_tag_mancante: |tag| format!("missing required tag <{tag}>"),
+    inx_tag_non_chiuso: |tag| format!("missing closing tag </{tag}>"),
+    inx_attributo_mancante: |tag, attributo| {
+        format!("matrix <{tag}>: missing attribute {attributo}")
+    },
+    inx_non_numerico: |tag, testo| format!("tag <{tag}>: '{testo}' is not a number"),
+    inx_righe: |tag, attese, trovate| {
+        format!("matrix <{tag}>: dataJ declares {attese} rows, found {trovate}")
+    },
+    inx_colonne: |tag, riga, attese, trovate| {
+        format!("matrix <{tag}> row {riga}: dataI declares {attese} columns, found {trovate}")
+    },
+    inx_cella_non_numerica: |tag, riga, colonna, j, testo| {
+        format!(
+            "matrix <{tag}> row {riga}, column {colonna} (i={colonna}, j={j}): '{testo}' is not a \
+             number"
+        )
+    },
+    inx_istanza_fuori: |indice, campo, valore, limite, massimo| {
+        format!(
+            "plant instance #{indice}: {campo} = {valore} is outside the grid \
+             ({limite} = {massimo})"
+        )
+    },
+
+    da_inx_passo_non_uniforme: |dx, dy| {
+        format!(
+            "the file has dx = {dx} and dy = {dy}: the Griglia of OMBRA has a single step, and \
+             using one in place of the other would move every object of the model. Export the \
+             model again from ENVI-met with dx equal to dy: the choice between the two steps \
+             belongs to the model, not to OMBRA"
+        )
+    },
+    da_inx_albero_fuori: |indice, (i, j), (nx, ny)| {
+        format!(
+            "Albero #{indice} is rooted in cell ({i}, {j}), outside the Griglia of {nx} × {ny} \
+             cells"
+        )
+    },
+
+    derivazione_griglia_smisurata: |nx, ny| {
+        format!(
+            "the Griglia of {nx} × {ny} cells does not fit in the memory of this machine: the \
+             product of its two sides is not even a number the machine can represent"
+        )
+    },
+
+    giornale_sezione: |sezione, causa| {
+        format!("the section [{sezione}] cannot be written as TOML: {causa}")
+    },
+    giornale_collegamento: |percorso| {
+        format!("{percorso}: a Giornale does not write through a symbolic link")
+    },
+
+    meteo_non_leggibile: |file, causa| format!("{file}: cannot be read: {causa}"),
+    meteo_senza_luogo: |file| {
+        format!(
+            "{file}: the first line is not a LOCATION with latitude, longitude and time zone: \
+             without a time zone the hours of the file have no place in the day"
+        )
+    },
+    meteo_non_numerico: |file, riga, testo, campo| {
+        format!("{file}, line {riga}: \"{testo}\" is not a number, and {campo} goes there")
+    },
+    meteo_riga_corta: |file, riga, campi, minimi| {
+        format!("{file}, line {riga}: {campi} fields instead of the {minimi} needed")
+    },
+    meteo_senza_ore: |file| format!("{file}: no line of data after the eight lines of the header"),
+    meteo_giorno_assente: |file, giorno| {
+        format!(
+            "{file}: it carries no hour of {giorno}, and the Periodo must start on a day the file \
+             has. A typical year has no 29 February, and a file cut out of a year has only the \
+             days that were kept"
+        )
+    },
+    meteo_minuto_non_orario: |file, riga, testo| {
+        format!(
+            "{file}, line {riga}: the minute field is \"{testo}\", and an hourly file carries 0 \
+             or 60. OMBRA reads only hourly files: it needs an EPW with one line of data per hour"
+        )
+    },
+    meteo_ora_ripetuta: |file, riga, quando, prima| {
+        format!(
+            "{file}, line {riga}: two lines of data for {quando}: the first is at line {prima}. \
+             An hourly file carries one per hour: a duplicate has to be removed, and a sub-hourly \
+             file has to be replaced by its hourly version"
+        )
+    },
+    meteo_fuori_calendario: |file, riga, campo, testo, massimo| {
+        format!(
+            "{file}, line {riga}: {campo} is \"{testo}\", and a whole number from 1 to {massimo} \
+             goes there"
+        )
+    },
+    meteo_ora_fuori_posto: |file, riga, attesa, trovata| {
+        format!(
+            "{file}, line {riga}: {attesa} goes here, and the line has {trovata} instead. An \
+             hourly file carries every hour, one after the other: if some are missing, use a file \
+             that has them; if they are out of order, put them back in order"
+        )
+    },
+    meteo_giorno_monco: |file, attesa, trovata| {
+        format!(
+            "{file}: the Periodo asks for {attesa}, and at that point the file carries {trovata}. \
+             The file starts or ends in the middle of a day, and a Periodo that reaches the end \
+             of the file starts again from the first record of the file: use a file with whole \
+             days, or a Periodo that stays within the days the file has in full"
+        )
+    },
+    meteo_quando: |giorno, ora| format!("{giorno}, hour {ora}"),
+    meteo_oppure: |questa, quella| format!("{questa} (or {quella})"),
+    campo_epw: |campo| match campo {
+        CampoEpw::Latitudine => "the latitude",
+        CampoEpw::Longitudine => "the longitude",
+        CampoEpw::FusoOrario => "the time zone",
+        CampoEpw::QuotaDellaStazione => "the elevation of the station",
+        CampoEpw::Mese => "the month",
+        CampoEpw::Giorno => "the day",
+        CampoEpw::Ora => "the hour",
+        CampoEpw::Temperatura => "the air temperature",
+        CampoEpw::Umidita => "the relative humidity",
+        CampoEpw::Pressione => "the atmospheric pressure",
+        CampoEpw::Globale => "the global horizontal radiation",
+        CampoEpw::Diretta => "the direct normal radiation",
+        CampoEpw::Diffusa => "the diffuse horizontal radiation",
+        CampoEpw::DirezioneDelVento => "the wind direction",
+        CampoEpw::VelocitaDelVento => "the wind speed",
+    },
+
+    corsa_data_impossibile: |periodo, giorno, anno| {
+        format!(
+            "the Periodo \"{periodo}\" starts on {giorno} {anno}, which is not a date: without a \
+             day of the year there is no solar position"
+        )
+    },
+    corsa_senza_latitudine: |crs, (x, y)| {
+        format!(
+            "the Griglia is in {crs} with origin ({x}, {y}): without a latitude there is no solar \
+             position, and this program does not reproject"
+        )
+    },
+    corsa_meteo_assente: |file, motivo| {
+        format!(
+            "the weather file {file} is not there: check the \"meteo\" path of the Periodo, \
+             which, if relative, starts from the folder ombra is launched from ({motivo}). \
+             Without a time zone and weather values the Corsa computes nothing"
+        )
+    },
+    corsa_meteo_illeggibile: |file, motivo| {
+        format!(
+            "the weather file {file} is there but cannot be read: {motivo}. Without a time zone \
+             and weather values the Corsa computes nothing"
+        )
+    },
+    corsa_valore_mancante: |grandezza, ora| {
+        format!(
+            "the value \"{grandezza}\" of the Ora {ora} is missing, or is not a finite number: \
+             supply the value in the file or use another Periodo"
+        )
+    },
+    corsa_valore_fuori_intervallo: |grandezza, ora, valore, ammesso| {
+        format!(
+            "the value \"{grandezza}\" of the Ora {ora} is {valore}, outside the range the \
+             Weather class of solweig accepts: {ammesso}"
+        )
+    },
+    corsa_fuso: |ore| {
+        format!(
+            "the time zone of the file is {ore} hours: an Ora can be written only in a time zone \
+             that is a number within 24 hours of UTC"
+        )
+    },
+    corsa_file_corto: |periodo, ore, giorno| {
+        format!(
+            "the Periodo \"{periodo}\" asks for {ore} hours from {giorno}, and the file has fewer \
+             than that left: starting again from the first hour of the file is allowed only when \
+             the file is a whole year, and this one is not"
+        )
+    },
+    corsa_ora_non_scrivibile: |ora, periodo| {
+        format!(
+            "Ora {ora} of the Periodo \"{periodo}\" cannot be written in ISO 8601 in the time zone \
+             of the file"
+        )
+    },
+    corsa_altro_record: |giorno, ora_del_record, ora, periodo| {
+        format!(
+            "the record of {giorno}, hour {ora_del_record}, does not belong to Ora {ora} of the \
+             Periodo \"{periodo}\""
+        )
+    },
+    corsa_file_meteo: "weather file",
+    corsa_derivazione: "Derivazione",
+    corsa_progetto: "Progetto",
+    corsa_giornale: "Giornale",
+    corsa_motore: "Motore",
+    grandezza: |grandezza| match grandezza {
+        Grandezza::Temperatura => "temperature",
+        Grandezza::Umidita => "humidity",
+        Grandezza::Pressione => "pressure",
+        Grandezza::Globale => "global",
+        Grandezza::Diretta => "direct",
+        Grandezza::Diffusa => "diffuse",
+    },
+    intervallo_ammesso: |grandezza| {
+        let (da, a) = grandezza.ammesso().into_inner();
+        match grandezza {
+            Grandezza::Temperatura => "any finite number".to_owned(),
+            Grandezza::Umidita => format!("{da}–{a} %"),
+            Grandezza::Pressione => format!(
+                "{da}–{a} hPa. The file writes the pressure in Pa, and here it is read in hPa \
+                 after dividing by 100"
+            ),
+            Grandezza::Globale | Grandezza::Diretta | Grandezza::Diffusa => {
+                format!("{da} W/m² or more")
+            }
+        }
+    },
 
     errore: "error:",
 };

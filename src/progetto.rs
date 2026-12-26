@@ -12,11 +12,15 @@
 //! would make the one file a reader is meant to skim unreadable.
 
 use crate::dominio::*;
+use crate::lingua::{Messaggi, ITALIANO};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+/// Why a Progetto was refused. The texts are in `src/lingua.rs`, except for what
+/// the system and TOML said, which `Io` and `Sintassi` repeat:
+/// [`fmt::Display`] speaks Italian, [`ProgettoError::messaggio`] any language.
 #[derive(Debug)]
 pub enum ProgettoError {
     Io {
@@ -27,7 +31,7 @@ pub enum ProgettoError {
         percorso: PathBuf,
         causa: String,
     },
-    Griglia(String),
+    Griglia(GrigliaNonValida),
     Terreno {
         scenario: String,
         attese: usize,
@@ -41,10 +45,14 @@ pub enum ProgettoError {
     /// Two Scenari or two Periodi that would land on the same file.
     NomeDuplicato(String),
     /// An object placed where the Griglia does not reach.
-    FuoriGriglia(String),
+    FuoriGriglia(Fuori),
     /// A height that is not a number: a NaN or an infinity in the elevations the
     /// surface model is built from.
-    NonFinito(String),
+    NonFinito {
+        scenario: String,
+        quota: f32,
+        di: Parte,
+    },
     /// A Periodo of no hours. Not a short Periodo: one that is not there. The
     /// Corsa would divide the hours in the sun by it, fill every raster with
     /// NaN, and conclude «riuscita» over a field with nothing in it.
@@ -53,52 +61,92 @@ pub enum ProgettoError {
     SogliaDelMuro(f64),
 }
 
-impl fmt::Display for ProgettoError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+/// What is wrong with a Griglia.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GrigliaNonValida {
+    /// A side of fewer than two cells.
+    LatoStretto,
+    /// A step, in metres, that is not a length.
+    Passo(f64),
+    /// A rotation, in degrees, that is not a finite number.
+    Rotazione(f64),
+    /// More cells than a `usize` counts.
+    TroppeCelle { nx: usize, ny: usize },
+}
+
+/// What sits outside the Griglia.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fuori {
+    /// The Punto di osservazione with this `id`.
+    Punto(u32),
+    Impronta {
+        scenario: String,
+        di: Parte,
+    },
+    Albero {
+        scenario: String,
+    },
+}
+
+/// The parts of a Scenario a message names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Parte {
+    Terreno,
+    Edificio,
+    Superficie,
+    Albero,
+}
+
+impl ProgettoError {
+    /// The message in the language of `m`.
+    pub fn messaggio(&self, m: &Messaggi) -> String {
         match self {
-            Self::Io { percorso, causa } => write!(f, "{}: {causa}", percorso.display()),
-            Self::Sintassi { percorso, causa } => write!(f, "{}: {causa}", percorso.display()),
-            Self::Griglia(msg) => write!(f, "griglia non valida: {msg}"),
+            Self::Io { percorso, causa } => format!("{}: {causa}", percorso.display()),
+            Self::Sintassi { percorso, causa } => {
+                // One of the reasons is OMBRA's own, and `dominio::terreno`
+                // could only hand it to serde in Italian.
+                let limite =
+                    |m: &Messaggi| (m.progetto_terreno_oltre_il_limite)(terreno::CELLE_MASSIME);
+                let causa = causa.replace(&limite(&ITALIANO), &limite(m));
+                format!("{}: {causa}", percorso.display())
+            }
+            Self::Griglia(difetto) => (m.progetto_griglia)(&match *difetto {
+                GrigliaNonValida::LatoStretto => m.progetto_lato_stretto.to_owned(),
+                GrigliaNonValida::Passo(metri) => (m.progetto_passo)(metri),
+                GrigliaNonValida::Rotazione(gradi) => (m.progetto_rotazione)(gradi),
+                GrigliaNonValida::TroppeCelle { nx, ny } => (m.progetto_troppe_celle)(nx, ny),
+            }),
             Self::Terreno {
                 scenario,
                 attese,
                 trovate,
-            } => write!(
-                f,
-                "scenario {scenario}: il terreno ha {trovate} celle, la griglia ne vuole {attese}"
-            ),
-            Self::Nome(nome) => write!(
-                f,
-                "il nome «{nome}» non può diventare un file dentro la cartella del Progetto"
-            ),
-            Self::Collegamento(percorso) => write!(
-                f,
-                "{}: un Progetto non segue collegamenti simbolici",
-                percorso.display()
-            ),
-            Self::NomeDuplicato(nome) => write!(
-                f,
-                "il nome «{nome}» compare due volte: due file omonimi si sovrascrivono"
-            ),
-            Self::FuoriGriglia(cosa) => {
-                write!(f, "{cosa} cade fuori dall'estensione della Griglia")
+            } => (m.progetto_terreno)(scenario, *trovate, *attese),
+            Self::Nome(nome) => (m.progetto_nome)(nome),
+            Self::Collegamento(percorso) => {
+                (m.progetto_collegamento)(&percorso.display().to_string())
             }
-            Self::NonFinito(cosa) => {
-                write!(f, "{cosa} non è una quota: dev'essere un numero finito")
-            }
-            Self::OreZero(nome) => write!(
-                f,
-                "il periodo «{nome}» dura zero ore: porta «ore» a un numero maggiore di zero \
-                 in periodi/{nome}.toml"
-            ),
-            Self::SogliaDelMuro(soglia) => write!(
-                f,
-                "la soglia del muro di {soglia} m non è valida: dev'essere un numero di almeno \
-                 0,5 m. Sotto 0,5 m l'orientamento del muro resta a nord \
-                 (solweig@41840b7 rust/src/wall_aspect.rs:156). Correggi \
-                 «soglia_del_muro_m» nella sezione [scelte] di progetto.toml"
-            ),
+            Self::NomeDuplicato(nome) => (m.progetto_nome_duplicato)(nome),
+            Self::FuoriGriglia(fuori) => match fuori {
+                Fuori::Punto(id) => (m.progetto_punto_fuori)(*id),
+                Fuori::Impronta { scenario, di } => {
+                    (m.progetto_impronta_fuori)(scenario, (m.parte_dello_scenario)(*di))
+                }
+                Fuori::Albero { scenario } => (m.progetto_albero_fuori)(scenario),
+            },
+            Self::NonFinito {
+                scenario,
+                quota,
+                di,
+            } => (m.progetto_non_finito)(scenario, *quota, (m.parte_dello_scenario)(*di)),
+            Self::OreZero(nome) => (m.progetto_ore_zero)(nome),
+            Self::SogliaDelMuro(soglia) => (m.progetto_soglia_del_muro)(*soglia),
         }
+    }
+}
+
+impl fmt::Display for ProgettoError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.messaggio(&ITALIANO))
     }
 }
 
@@ -173,20 +221,16 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
     // cell: on a side of one cell `compute_dsm_aspect`, in
     // `vendor/solweig/src/wall_aspect.rs`, panics.
     if p.griglia.nx < 2 || p.griglia.ny < 2 {
-        return Err(ProgettoError::Griglia(
-            "nx e ny devono essere almeno 2".into(),
-        ));
+        return Err(ProgettoError::Griglia(GrigliaNonValida::LatoStretto));
     }
     if !(p.griglia.passo_m.is_finite() && p.griglia.passo_m > 0.0) {
-        return Err(ProgettoError::Griglia(format!(
-            "il passo di {} m non è una lunghezza: dev'essere finito e maggiore di zero",
-            p.griglia.passo_m
+        return Err(ProgettoError::Griglia(GrigliaNonValida::Passo(
+            p.griglia.passo_m,
         )));
     }
     if !p.griglia.rotazione_gradi.is_finite() {
-        return Err(ProgettoError::Griglia(format!(
-            "la rotazione di {} gradi non è un angolo: dev'essere un numero finito",
-            p.griglia.rotazione_gradi
+        return Err(ProgettoError::Griglia(GrigliaNonValida::Rotazione(
+            p.griglia.rotazione_gradi,
         )));
     }
     // The Motore binarizes walls at 0.5 (`wall_aspect.rs:156`): under it the
@@ -195,12 +239,11 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
     if !(p.scelte.soglia_del_muro_m.is_finite() && p.scelte.soglia_del_muro_m >= 0.5) {
         return Err(ProgettoError::SogliaDelMuro(p.scelte.soglia_del_muro_m));
     }
-    let celle = p.griglia.celle().ok_or_else(|| {
-        ProgettoError::Griglia(format!(
-            "{} × {} celle non entrano in questa macchina",
-            p.griglia.nx, p.griglia.ny
-        ))
-    })?;
+    let troppe_celle = GrigliaNonValida::TroppeCelle {
+        nx: p.griglia.nx,
+        ny: p.griglia.ny,
+    };
+    let celle = (p.griglia.celle()).ok_or(ProgettoError::Griglia(troppe_celle))?;
     valida_nomi(p.scenari.iter().map(|s| s.nome.as_str()))?;
     valida_nomi(p.periodi.iter().map(|x| x.nome.as_str()))?;
     // Checked here and not in the Corsa: a Periodo of zero hours is a defect of
@@ -223,10 +266,7 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
     };
     for punto in &p.punti {
         if !dentro(punto.posizione_m) {
-            return Err(ProgettoError::FuoriGriglia(format!(
-                "il punto di osservazione {}",
-                punto.id
-            )));
+            return Err(ProgettoError::FuoriGriglia(Fuori::Punto(punto.id)));
         }
     }
     for s in &p.scenari {
@@ -234,15 +274,16 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
         // here never raises anything downstream: the relief the Motore computes
         // becomes undefined or infinite, its guard is false on the first pass,
         // the ray march never starts, and the run reports a domain in full sun.
-        let quote = (s.terreno_m.iter().map(|q| ("il terreno", *q)))
-            .chain(s.edifici.iter().map(|e| ("un edificio", e.altezza_m)))
-            .chain(s.alberi.iter().map(|a| ("un albero", a.altezza_m)));
-        for (cosa, quota) in quote {
+        let quote = (s.terreno_m.iter().map(|q| (Parte::Terreno, *q)))
+            .chain(s.edifici.iter().map(|e| (Parte::Edificio, e.altezza_m)))
+            .chain(s.alberi.iter().map(|a| (Parte::Albero, a.altezza_m)));
+        for (di, quota) in quote {
             if !quota.is_finite() {
-                return Err(ProgettoError::NonFinito(format!(
-                    "scenario {}: {quota} m di {cosa}",
-                    s.nome
-                )));
+                return Err(ProgettoError::NonFinito {
+                    scenario: s.nome.clone(),
+                    quota,
+                    di,
+                });
             }
         }
         if s.terreno_m.len() != celle {
@@ -252,24 +293,23 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
                 trovate: s.terreno_m.len(),
             });
         }
-        let impronte = (s.edifici.iter().map(|e| ("un edificio", &e.impronta)))
-            .chain(s.superfici.iter().map(|x| ("una superficie", &x.impronta)));
-        for (cosa, impronta) in impronte {
+        let impronte = (s.edifici.iter().map(|e| (Parte::Edificio, &e.impronta)))
+            .chain(s.superfici.iter().map(|x| (Parte::Superficie, &x.impronta)));
+        for (di, impronta) in impronte {
             for r in impronta {
                 if !rettangolo_dentro(r) {
-                    return Err(ProgettoError::FuoriGriglia(format!(
-                        "scenario {}: l'impronta di {cosa}",
-                        s.nome
-                    )));
+                    return Err(ProgettoError::FuoriGriglia(Fuori::Impronta {
+                        scenario: s.nome.clone(),
+                        di,
+                    }));
                 }
             }
         }
         for a in &s.alberi {
             if !dentro(a.posizione_m) {
-                return Err(ProgettoError::FuoriGriglia(format!(
-                    "scenario {}: un albero",
-                    s.nome
-                )));
+                return Err(ProgettoError::FuoriGriglia(Fuori::Albero {
+                    scenario: s.nome.clone(),
+                }));
             }
         }
     }

@@ -188,18 +188,23 @@ fn quanti(
 }
 
 fn costruisci(posizionali: &[&str], m: &Messaggi) -> Result<String, Problema> {
-    quanti(posizionali, 2, &["<modello.inx>", "<cartella>"], m)?;
+    quanti(
+        posizionali,
+        2,
+        &[m.argomento_modello, m.argomento_cartella],
+        m,
+    )?;
     let (modello, cartella) = (Path::new(posizionali[0]), PathBuf::from(posizionali[1]));
 
-    let letto = read_inx(modello).map_err(|e| Problema::Fallito(e.to_string()))?;
+    let letto = read_inx(modello).map_err(|e| Problema::Fallito(e.messaggio(m)))?;
     // The name of the Progetto is the folder's, and the name of the Scenario is
     // the model file's: an `.INX` carries a `location.name` that in the
     // reference case says `bergamo` for a model of Bastia Umbra.
     let nome_progetto = nome_di(&cartella).unwrap_or("progetto");
     let nome_scenario = nome_di(modello).unwrap_or("scenario");
     let progetto = progetto_da_inx(&letto, nome_progetto, nome_scenario)
-        .map_err(|e| Problema::Fallito(e.to_string()))?;
-    progetto::scrivi(&cartella, &progetto).map_err(|e| Problema::Fallito(e.to_string()))?;
+        .map_err(|e| Problema::Fallito(e.messaggio(m)))?;
+    progetto::scrivi(&cartella, &progetto).map_err(|e| Problema::Fallito(e.messaggio(m)))?;
 
     let mut righe = vec![
         (m.progetto_scritto)(&cartella.display().to_string()),
@@ -223,9 +228,9 @@ fn nome_di(percorso: &Path) -> Option<&str> {
 }
 
 fn esegui_progetto(posizionali: &[&str], m: &Messaggi) -> Result<String, Problema> {
-    quanti(posizionali, 1, &["<cartella>"], m)?;
+    quanti(posizionali, 1, &[m.argomento_cartella], m)?;
     let rapporto =
-        corsa::esegui_progetto(posizionali[0]).map_err(|e| Problema::Fallito(e.to_string()))?;
+        corsa::esegui_progetto(posizionali[0]).map_err(|e| Problema::Fallito(e.messaggio(m)))?;
 
     let mut righe = vec![format!(
         "{} {}",
@@ -235,7 +240,7 @@ fn esegui_progetto(posizionali: &[&str], m: &Messaggi) -> Result<String, Problem
     for corsa in &rapporto.corse {
         righe.push(match &corsa.errore {
             None => (m.corsa_riuscita)(&corsa.etichetta),
-            Some(errore) => (m.corsa_fallita)(&corsa.etichetta, errore),
+            Some(errore) => (m.corsa_fallita)(&corsa.etichetta, &errore.messaggio(m)),
         });
         righe.push((m.giornale_in)(&corsa.giornale.display().to_string()));
     }
