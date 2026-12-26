@@ -1735,14 +1735,197 @@ fn il_muro_cade_dal_lato_del_record() {
     assert!(celle > 0, "il gradino non ha Muri");
 }
 
+/// Whether upstream's filter runs on a cell. It skips a band along the edge: at
+/// 1 m the first four rows and columns, where its window does not fit, and the
+/// last six, two more than the window needs.
+// solweig@41840b7 rust/src/wall_aspect.rs:174-177 (vendored: vendor/solweig/src/wall_aspect.rs:172-175)
+fn il_filtro_arriva((r, c): (usize, usize), forma: (usize, usize), lato: usize) -> bool {
+    let mezzo = lato.div_ceil(2);
+    let dentro = |i: usize, n: usize| i + 1 >= mezzo && i + mezzo + 1 < n;
+    dentro(r, forma.0) && dentro(c, forma.1)
+}
+
+/// Where the filter runs, the orientation is upstream's. In the band upstream
+/// swaps the arguments of `atan2`, and the orientation is 270° minus upstream's
+/// (maeurong/OMBRA#82); with no gradient both are 0. An update of the pin that
+/// brings the right order turns this red: take the correction out of `motore::muri`.
 #[test]
-fn i_muri_coincidono_con_monte() {
+fn i_muri_coincidono_con_monte_tranne_vicino_al_bordo() {
+    let mut corretti = 0;
     for nome in CASI_MURI {
         let c = caso_muri(nome);
-        let (m, _) = muri_del_caso(&c);
+        let (m, n) = muri_del_caso(&c);
         assert_eq!(m.altezza, c.altezza, "{nome}: altezza");
-        assert_eq!(m.orientamento_gradi, c.orientamento, "{nome}: orientamento");
+        let mut nella_fascia = 0;
+        for (cella, &di_monte) in c.orientamento.indexed_iter() {
+            let muro = c.altezza[cella] > 0.0;
+            let atteso = if muro && !il_filtro_arriva(cella, c.dsm.dim(), 9) {
+                nella_fascia += 1;
+                (270.0 - di_monte).rem_euclid(360.0)
+            } else {
+                di_monte
+            };
+            assert_eq!(
+                m.orientamento_gradi[cella], atteso,
+                "{nome}: orientamento in {cella:?}"
+            );
+        }
+        assert_eq!(n.celle_muro_orientate_dal_gradiente, nella_fascia, "{nome}");
+        corretti += nella_fascia;
     }
+    assert!(corretti > 0, "nessun record ha Muri nella fascia");
+}
+
+/// An Edificio of 6 x 6 cells two cells away from each edge in turn: in the band
+/// every Muro looks exactly away from it.
+#[test]
+fn vicino_a_ogni_bordo_il_muro_guarda_via_dal_suo_edificio() {
+    let forma = (50, 60);
+    for (passo_m, lato) in [(0.5, 19), (1.0, 9), (2.0, 5), (5.0, 3)] {
+        for (bordo, r0, c0) in [
+            ("nord", 2, 27),
+            ("sud", 42, 27),
+            ("ovest", 22, 2),
+            ("est", 22, 52),
+        ] {
+            let mut dsm = Raster::zeros(forma);
+            dsm.slice_mut(ndarray::s![r0..r0 + 6, c0..c0 + 6]).fill(8.0);
+            let (m, n) = muri(&dsm, &dsm, passo_m, SOGLIA_DEL_MURO_M).unwrap();
+            assert_eq!(n.lato_del_filtro_celle, lato, "passo {passo_m} m");
+            let mut guardate = 0;
+            for (cella, &h) in m.altezza.indexed_iter() {
+                if h == 0.0 || il_filtro_arriva(cella, forma, lato) {
+                    continue;
+                }
+                let (r, c) = cella;
+                // The one taller neighbour is the Edificio: the Muro looks the other way.
+                let atteso = match (dsm[[r + 1, c]], dsm[[r, c - 1]], dsm[[r - 1, c]]) {
+                    (8.0, _, _) => 0.0,
+                    (_, 8.0, _) => 90.0,
+                    (_, _, 8.0) => 180.0,
+                    _ => 270.0,
+                };
+                assert_eq!(
+                    m.orientamento_gradi[cella], atteso,
+                    "passo {passo_m} m, bordo {bordo}, cella {cella:?}"
+                );
+                guardate += 1;
+            }
+            assert_eq!(
+                n.celle_muro_orientate_dal_gradiente, guardate,
+                "passo {passo_m} m, bordo {bordo}"
+            );
+            // With a side of 3 the band to the north and west is the outer ring, which has no Muro.
+            if lato > 3 || ["sud", "est"].contains(&bordo) {
+                assert!(
+                    guardate >= 6,
+                    "passo {passo_m} m, bordo {bordo}: {guardate}"
+                );
+            }
+        }
+    }
+}
+
+/// From a side of 59 cells on, that is with cells of 15.5 cm or less, the filter
+/// has an angle that is exactly north. Upstream reads that 0 as "not decided" and
+/// falls back to the gradient there too: in a straight row the Muri looking north
+/// came out at 270°, the first ones from 30 cells on and nearly all in a row of 60,
+/// however far from the edge.
+#[test]
+fn con_celle_fini_un_muro_lungo_rivolto_a_nord_resta_a_nord() {
+    // At 0.15 m the side is 61: on 66 x 76 cells the filter runs on rows 30-33 and
+    // columns 30-43. The Edificio reaches 34 cells or more to each side of column 36:
+    // a row that reaches 29 on neither side leaves the filter a tie, and 1° instead of 0.
+    let mut dsm = Raster::zeros((66, 76));
+    dsm.slice_mut(ndarray::s![31..33, 2..74]).fill(8.0);
+    let (m, n) = muri(&dsm, &dsm, 0.15, SOGLIA_DEL_MURO_M).unwrap();
+    assert_eq!(n.lato_del_filtro_celle, 61);
+    for (cella, gradi) in [((30, 36), 0.0), ((33, 36), 180.0)] {
+        assert!(il_filtro_arriva(cella, dsm.dim(), 61), "{cella:?}");
+        assert!(m.altezza[cella] > 0.0, "{cella:?}");
+        assert_eq!(m.orientamento_gradi[cella], gradi, "{cella:?}");
+    }
+    // The filter decides the Muri looking south. Of the Muri it reaches, only the ones at
+    // exactly 0 are counted, with those in the band.
+    let dal_gradiente = m
+        .altezza
+        .indexed_iter()
+        .filter(|&(cella, &h)| {
+            let del_filtro = il_filtro_arriva(cella, dsm.dim(), 61);
+            h > 0.0 && !(del_filtro && m.orientamento_gradi[cella] != 0.0)
+        })
+        .count();
+    assert_eq!(n.celle_muro_orientate_dal_gradiente, dal_gradiente);
+}
+
+/// With the same cells, a Muro looking east in line with a long row: the surface
+/// is higher to the south, so upstream takes it to look north, falls back to the
+/// gradient, and turns it south.
+#[test]
+fn con_celle_fini_un_muro_rivolto_a_est_non_gira_a_sud() {
+    let mut dsm = Raster::zeros((66, 76));
+    for edificio in [
+        ndarray::s![25..31, 30..35],
+        ndarray::s![31..33, 40..74],
+        ndarray::s![40..50, 33..38],
+    ] {
+        dsm.slice_mut(edificio).fill(8.0);
+    }
+    let (m, n) = muri(&dsm, &dsm, 0.15, SOGLIA_DEL_MURO_M).unwrap();
+    assert!(il_filtro_arriva(
+        (30, 35),
+        dsm.dim(),
+        n.lato_del_filtro_celle
+    ));
+    assert_eq!(m.orientamento_gradi[[30, 35]], 90.0);
+}
+
+/// With the same cells, an alley one cell wide between two equal Edifici: neither
+/// side is higher, and the Muro keeps the angle of the filter, as upstream.
+#[test]
+fn con_celle_fini_un_muro_fra_due_edifici_uguali_resta_al_filtro() {
+    let mut dsm = Raster::zeros((66, 76));
+    dsm.slice_mut(ndarray::s![30..35, 2..74]).fill(8.0);
+    dsm.slice_mut(ndarray::s![32, ..]).fill(0.0);
+    let (m, _) = muri(&dsm, &dsm, 0.15, SOGLIA_DEL_MURO_M).unwrap();
+    assert_eq!(m.orientamento_gradi[[32, 36]], 180.0);
+}
+
+/// Two equal Edifici on the two sides of a cell leave no gradient: the Muro
+/// keeps upstream's 0.
+#[test]
+fn vicino_al_bordo_un_muro_senza_gradiente_resta_a_zero() {
+    let mut dsm = Raster::zeros((20, 20));
+    dsm[[2, 5]] = 8.0;
+    dsm[[2, 7]] = 8.0;
+    let (m, _) = muri(&dsm, &dsm, 1.0, SOGLIA_DEL_MURO_M).unwrap();
+    assert_eq!(m.altezza[[2, 6]], 8.0);
+    assert_eq!(m.orientamento_gradi[[2, 6]], 0.0);
+}
+
+/// Under 0.5 m the kernel sees no wall and leaves the orientation at 0. So does
+/// the correction, near the edge and away from it.
+// solweig@41840b7 rust/src/wall_aspect.rs:308 (vendored: vendor/solweig/src/wall_aspect.rs:306)
+#[test]
+fn un_muro_sotto_mezzo_metro_resta_a_zero() {
+    let mut dsm = Raster::zeros((20, 20));
+    dsm.slice_mut(ndarray::s![2..8, 8..12]).fill(0.4);
+    let (m, n) = muri(&dsm, &dsm, 1.0, 0.3).unwrap();
+    assert!(n.celle_muro > 0);
+    assert!(m.orientamento_gradi.iter().all(|&gradi| gradi == 0.0));
+    assert_eq!(n.celle_muro_orientate_dal_gradiente, 0);
+}
+
+/// A micron of slope turns this Muro a hair west of north, and in `f32` that
+/// rounds to 360: it has to come out as 0.
+#[test]
+fn vicino_al_bordo_un_orientamento_non_arriva_a_360() {
+    let mut dsm = Raster::zeros((20, 20));
+    dsm.slice_mut(ndarray::s![3..6, 5..12]).fill(8.0);
+    dsm[[2, 9]] = 1e-6;
+    let (m, _) = muri(&dsm, &dsm, 1.0, SOGLIA_DEL_MURO_M).unwrap();
+    assert_eq!(m.altezza[[2, 8]], 8.0);
+    assert_eq!(m.orientamento_gradi[[2, 8]], 0.0);
 }
 
 #[test]

@@ -10,7 +10,8 @@ cited as `S:` (scalari, the timestep_dec of stato). The inputs, the synthetic
 EPW hours and the `costruite` layer of muri among them, are defined here and
 sit next to the outputs in the same record. The part `bastia` is the exception
 on the inputs: it reads OMBRA's export in tests/record/ingressi/, the Bastia
-Progetto and the two synthetic EPW files, and records the sha256 of each.
+Progetto and the two synthetic EPW files, and records the sha256 of each. It
+also turns the Muri near the edge, which the wheel orients wrong.
 
 The part `meteo-48-ore` (also run by `tutto`) is the exception: it writes the two
 EPW files casi/bastia/meteo-48-ore-*.epw, not a record, and their hours are
@@ -683,6 +684,28 @@ def ingresso(nome):
     return np.frombuffer(byte, dtype="<f4").reshape(testata["forma"]), firma
 
 
+def gira_i_muri_vicino_al_bordo(superficie, passo_m):
+    """Orient the Muri near the edge again, as OMBRA does (maeurong/OMBRA#82); returns how many.
+
+    The wheel's filter skips that band, and its fallback on the DSM gradient swaps the
+    arguments of atan2 (S:rust/src/wall_aspect.rs:358-365). The right order is in
+    umep-solweig@ff5bc5c src/umep_solweig/functions/wallalgorithms.py:208-225.
+    """
+    # S:rust/src/wall_aspect.rs:174-177
+    verifica(
+        passo_m == 1.0,
+        f"cells of {passo_m} m: the band written here, 4 cells north and west and 6 south and east, holds at 1 m only",
+    )
+    fascia = np.asarray(superficie.wall_height) > 0
+    fascia[4:-6, 4:-6] = False
+    verso_sud, verso_est = np.gradient(superficie.dsm.astype(np.float64), passo_m)
+    giusto = np.degrees(np.arctan2(-verso_est, verso_sud)) % 360.0
+    storto = (270.0 - giusto) % 360.0
+    verifica(np.allclose(superficie.wall_aspect[fascia], storto[fascia]), "the wheel orients the Muri near the edge in another way")
+    superficie.wall_aspect = np.where(fascia, giusto, superficie.wall_aspect).astype(np.float32)
+    return int(fascia.sum())
+
+
 def bastia():
     import dataclasses
     import tempfile
@@ -757,6 +780,7 @@ def bastia():
         verifica(np.array_equal(superficie.dsm, campi["superficie"]), "upstream changed the surface model")
         verifica(np.array_equal(superficie.cdsm, campi["chiome"], equal_nan=True), "upstream does not see the canopies OMBRA exported")
         verifica(np.array_equal(superficie.tdsm, campi["zona-tronco"], equal_nan=True), "upstream does not see the trunk zones OMBRA exported")
+        girati = gira_i_muri_vicino_al_bordo(superficie, griglia["passo_m"])
 
         passi, psi = [], []
         originale_passo, originale_psi = api._calculate_single, ombre.compute_transmissivity
@@ -831,7 +855,9 @@ def bastia():
                 "per Ora, nan where upstream gives none. Place as the Corsa takes it: latitude and longitude from "
                 "the Griglia origine, altitude and UTC offset from the EPW header. Canopies and trunk zones go in "
                 "as heights above the terrain, 0 where no tree, and the run checks that upstream turns them back "
-                "into the exported layers. [ingressi] is the sha256 of each file read.",
+                f"into the exported layers. The {girati} Muri near the edge, in the band upstream's filter skips, are "
+                "oriented by this generator with umep-solweig's order of the arguments of atan2, the one OMBRA uses: "
+                "upstream swaps them (maeurong/OMBRA#82). [ingressi] is the sha256 of each file read.",
             ),
             {w.datetime.isoformat(): t for w, t in passi},
             {

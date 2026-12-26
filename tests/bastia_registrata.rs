@@ -9,7 +9,9 @@
 //!
 //! The same file holds the Corse registered against upstream: the Tmrt of the
 //! Bastia Corse compared, cell by cell and Ora by Ora, with the records
-//! `tests/record/bastia-*` that the generator wrote from those inputs.
+//! `tests/record/bastia-*` that the generator wrote from those inputs. The gaps
+//! written below were all measured again on 2026-12-26, with the Muri near the
+//! edge turned (maeurong/OMBRA#82), and none of them changed.
 
 mod comune;
 

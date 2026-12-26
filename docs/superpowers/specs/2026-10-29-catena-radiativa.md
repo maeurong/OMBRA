@@ -206,7 +206,13 @@ un binario singolo, senza Python e senza librerie native.
   l'orientamento con `compute_wall_aspect_pure` vendorato. Lavora sul modello di
   superficie che la Derivazione produce, terreno compreso. I Muri sono derivati
   rigenerabili e non si salvano ([ADR 0001](../../adr/0001-oggetti-e-raster.md)).
-  I casi degeneri si trattano come a monte e si contano. `has_walls` resta acceso.
+  I casi degeneri si contano e, tranne uno, si trattano come a monte. Vicino al bordo
+  della Griglia, e con celle di 15,5 cm o meno anche altrove (per lo più dove almeno 30
+  Muri in fila guardano a nord nel disegno), monte prende l'orientamento dal gradiente del
+  modello di superficie e non dal filtro, e scambia gli argomenti di `atan2`. OMBRA lo
+  ricalcola con l'ordine di `umep-solweig`
+  ([L'orientamento dei Muri vicino al bordo della Griglia](https://github.com/maeurong/OMBRA/issues/82)).
+  `has_walls` resta acceso.
 - **Lo Sky view factor esce dalla passata che c'è già**, ma la Corsa ora ne tiene
   anche le tre matrici d'ombra e i direzionali, in memoria e solo per la durata
   della Corsa ([Il cielo anisotropo](https://github.com/maeurong/OMBRA/issues/27)).
@@ -332,8 +338,9 @@ Una sezione assente vuol dire «non calcolato», senza segnaposti.
   scostamento noto dell'acqua.
 - **`[muri]`**: la soglia, il lato del filtro d'orientamento in celle (`floor(9 /
   passo)`, dispari, almeno 3), le celle-Muro, l'altezza massima, le celle-Muro che
-  non confinano con un Edificio, gli Edifici sul bordo della Griglia, i cinque
-  valori dei Muri.
+  non confinano con un Edificio, gli Edifici sul bordo della Griglia, le celle-Muro
+  orientate dal gradiente, i cinque valori dei Muri. Se ci sono Muri orientati dal
+  gradiente, una nota dice perché il loro orientamento può scostarsi da quello di monte.
 - **`[stato_termico]`**: lo stato iniziale di monte, il criterio di notte, il
   clearness index portato con il record da cui viene o il ripiego a 1,0, le Ore che
   dipendono dallo stato iniziale.
@@ -444,7 +451,9 @@ monte al pin, nel banco rlib.
 - **I casi degeneri dei Muri**, un test per caso con l'oracolo di monte: Edificio
   largo una cella, Edificio sul bordo della Griglia, gradino del terreno senza
   Edificio, cella entro mezzo filtro dal bordo, Scenario senza Edifici con il raster
-  dei Muri tutto a zero.
+  dei Muri tutto a zero. Nella fascia che il filtro salta, con celle di 1 m le prime
+  quattro righe e colonne e le ultime sei, l'orientamento atteso è 270° meno quello di
+  monte, riportato fra 0° e 360°. Dove il gradiente è nullo resta 0°, come a monte.
 - Prior art: i test del Motore su ombre e Sky view factor.
 
 ### 3. Lo strato portato

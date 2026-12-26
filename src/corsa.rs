@@ -599,6 +599,10 @@ struct MuriCitati {
     altezza_massima_m: f64,
     celle_muro_senza_edificio: usize,
     edifici_sul_bordo: usize,
+    celle_muro_orientate_dal_gradiente: usize,
+    /// Said only of a Scenario that has such Muri (maeurong/OMBRA#82).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nota_sull_orientamento: Option<&'static str>,
     materiale: MaterialeCitato,
 }
 
@@ -686,6 +690,15 @@ const RIGA_DI_ABS_K: &str = "solweig@41840b7 pysrc/solweig/models/config.py:289;
 const RIGA_DI_ABS_L: &str = "solweig@41840b7 pysrc/solweig/models/config.py:290; \
     umep-solweig@ff5bc5c tests/tests_data/solweig_parameters.json:311 ha 0.95";
 const RIGA_DEI_MURI: &str = "solweig@41840b7 pysrc/solweig/computation.py:323-327";
+const NOTA_SULL_ORIENTAMENTO: &str = "dove monte non prende dal filtro l'orientamento di un \
+    Muro, OMBRA lo ricava dal gradiente del modello di superficie. Succede vicino al bordo della \
+    Griglia, nella fascia che il filtro salta: con celle di 1 m, le prime quattro righe e colonne \
+    e le ultime sei. Con celle di 15,5 cm o meno succede anche altrove, per lo più dove almeno 30 \
+    Muri in fila guardano a nord nel disegno. Anche monte ripiega sul gradiente, ma scambia gli \
+    argomenti di atan2: gira di 90° i Muri paralleli agli assi della Griglia, e gli altri da 0° a \
+    180°. OMBRA segue l'ordine del codice Python di UMEP (umep-solweig), quindi qui l'orientamento \
+    può scostarsi da quello di monte. Righe: solweig@41840b7 rust/src/wall_aspect.rs:358-365; \
+    umep-solweig@ff5bc5c src/umep_solweig/functions/wallalgorithms.py:208-225";
 const RIGA_DELLO_STATO_INIZIALE: &str = "solweig@41840b7 pysrc/solweig/models/state.py:61-83, \
     pysrc/solweig/timeseries.py:463-471 e :587-588; umep-solweig@ff5bc5c \
     src/umep_solweig/functions/SOLWEIGpython/Solweig_run.py:620-626";
@@ -707,15 +720,16 @@ const NOTA_DELLA_PERSONA_SEDUTA: &str = "la persona seduta guarda lungo gli assi
     Griglia ruotata di 21°, nelle 48 Ore dal 15 luglio e dal 15 gennaio";
 const NOTA_SOTTO_EDIFICIO: &str = "sotto gli Edifici il suolo prende la classe 2 di monte, \
     i tetti, qualunque sia la classe della cella (src/suolo.rs:163-171). Misura a mano del \
-    2026-12-20 su Bastia d'estate, con la rotazione della Griglia a zero, Corse registrate \
+    2026-12-26 su Bastia d'estate, con la rotazione della Griglia a zero, Corse registrate \
     contro monte: dando invece a quelle celle la loro classe, la Tmrt fuori dagli Edifici non \
     cambia (scarto massimo 0 °C) e sotto cambia fino a 5,25 °C";
 /// Appended to the note of each Strato di chioma when there are more than one.
 const NOTA_SUI_DUE_STRATI: &str = " OMBRA tiene due Strati di chioma dove monte ne tiene uno \
-    solo. Misura a mano del 2026-12-20 su Bastia d'inverno, con la rotazione della Griglia a \
+    solo. Misura a mano del 2026-12-26 su Bastia d'inverno, con la rotazione della Griglia a \
     zero, Corse registrate contro monte: due Strati contro uno, raggio e cielo insieme, spostano \
     la Tmrt fino a 17,03 °C in una cella, 0,18 °C al 95° percentile, con 46579 celle × Ore \
-    oltre 1e-3 °C su 120000. Con uno Strato solo OMBRA e monte stanno entro 3,1e-5 °C.";
+    oltre 1e-3 °C su 120000. Nella stessa misura, con uno Strato solo OMBRA e monte stanno \
+    entro 3,1e-5 °C.";
 const NOTA_DELLO_STATO_TERMICO: &str = "ore_dallo_stato_iniziale ha tre casi. Vale 0 se l'Ora 0 è di notte: parte dallo \
     stato iniziale, ma si conta zero perché il ritorno all'inizio la segue subito. Se il Periodo \
     comincia di giorno, vale l'indice della prima Ora di notte, contato da zero, più uno: \
@@ -769,6 +783,9 @@ fn muri_citati(soglia_m: f64, conteggio: &ConteggioDeiMuri) -> MuriCitati {
         altezza_massima_m: arrotonda(conteggio.altezza_massima_m),
         celle_muro_senza_edificio: conteggio.celle_muro_senza_edificio,
         edifici_sul_bordo: conteggio.edifici_sul_bordo,
+        celle_muro_orientate_dal_gradiente: conteggio.celle_muro_orientate_dal_gradiente,
+        nota_sull_orientamento: (conteggio.celle_muro_orientate_dal_gradiente > 0)
+            .then_some(NOTA_SULL_ORIENTAMENTO),
         materiale: materiale_citato(
             [
                 motore::ALBEDO_DEI_MURI,
