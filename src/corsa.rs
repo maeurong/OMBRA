@@ -32,7 +32,7 @@ use crate::{scalari, stato_termico, suolo};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::ops::{Range, RangeInclusive};
+use std::ops::{ControlFlow, Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -1379,21 +1379,25 @@ const PUNTI_PER_CELLA: f64 = 4.0;
 /// hands `visita` each point, in the cells of [`centro`], with the area it
 /// stands for and how far past the footprint it lies along the shadow: the
 /// points up to any length under `lunghezza` are the shadow that length casts.
+/// `visita` can break the walk off.
+///
 /// The shadow is the footprint swept opposite the sun, minus the footprint, on
 /// the continuous geometry and with nothing from the Motore. Lines run along
-/// it, [`PUNTI_PER_CELLA`] per cell across; on each, past every interval of
-/// the footprint the shadow runs up to `lunghezza` or to the next interval,
-/// and gets a point in each of its equal steps, [`PUNTI_PER_CELLA`] or a
-/// little more per cell, as far into the step as the line's own offset in the
-/// golden-ratio sequence. With the sun along a side of a footprint along the
-/// axes, the areas add up to the shadow's exactly; otherwise a line across a
-/// corner measures the middle of a kink, and they are a little off.
+/// it, [`PUNTI_PER_CELLA`] per cell across, from its two sides inwards: a
+/// shadow turned away from another one sticks out at a side. On each, past
+/// every interval of the footprint the shadow runs up to `lunghezza` or to the
+/// next interval, and gets a point in each of its equal steps,
+/// [`PUNTI_PER_CELLA`] or a little more per cell, as far into the step as the
+/// line's own offset in the golden-ratio sequence. With the sun along a side of
+/// a footprint along the axes, the areas add up to the shadow's exactly;
+/// otherwise a line across a corner measures the middle of a kink, and they are
+/// a little off.
 fn percorri_l_ombra(
     impronta: &[(Range<usize>, Range<usize>)],
     ny: usize,
     lunghezza: f64,
     azimut_gradi: f64,
-    mut visita: impl FnMut((f64, f64), f64, f64),
+    mut visita: impl FnMut((f64, f64), f64, f64) -> ControlFlow<()>,
 ) {
     /// Sorted and merged.
     fn unisci(mut intervalli: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
@@ -1450,7 +1454,9 @@ fn percorri_l_ombra(
     // lines' edges, where a line in the middle measures it exactly.
     let linee = ((t_max - t_min) * PUNTI_PER_CELLA).round().max(1.0);
     let larghezza = (t_max - t_min) / linee;
-    for i in 0..linee as usize {
+    let n = linee as usize;
+    for i in 0..n {
+        let i = if i % 2 == 0 { i / 2 } else { n - 1 - i / 2 };
         let t = t_min + (i as f64 + 0.5) * larghezza;
         // Points at the same distance on every line would line up along a
         // footprint's side, and on a side along the axes they would cross a
@@ -1477,11 +1483,10 @@ fn percorri_l_ombra(
             for k in 0..passi as usize {
                 let oltre = (k as f64 + scarto) * passo;
                 let s = b + oltre;
-                visita(
-                    (s * u.0 + t * v.0, s * u.1 + t * v.1),
-                    passo * larghezza,
-                    oltre,
-                );
+                let punto = (s * u.0 + t * v.0, s * u.1 + t * v.1);
+                if visita(punto, passo * larghezza, oltre).is_break() {
+                    return;
+                }
             }
         }
     }
@@ -1496,11 +1501,14 @@ fn cella_del_punto((x, y): (f64, f64), ny: usize) -> Option<(usize, usize)> {
 }
 
 /// How far, in degrees, [`scarto_dalla_geometria`] turns the geometric shadow
-/// either way, and its two steps: every [`PASSO_GROSSO_GRADI`] over the whole
-/// range, then every [`PASSO_FINE_GRADI`] within one coarse step of the best.
-const RICERCA_GRADI: f64 = 45.0;
-const PASSO_GROSSO_GRADI: f64 = 3.0;
-const PASSO_FINE_GRADI: f64 = 0.5;
+/// either way: past the 45° a Progetto may set as its threshold, so that a
+/// shadow turned further still raises the flag.
+const RICERCA_GRADI: f64 = 48.0;
+
+/// The step of that search, in degrees. No coarser step comes first: under a
+/// long and narrow Edificio the disagreement has valleys a few degrees apart,
+/// and one of 3° stopped in the wrong one.
+const PASSO_DEL_GIRO_GRADI: f64 = 0.5;
 
 /// The turn of the geometric shadow, either way, whose cost in cells tells
 /// whether [`scarto_dalla_geometria`] can measure a pair.
@@ -1532,11 +1540,10 @@ fn insensibile(aggiunte: f64) -> bool {
 /// takes, at each turn, the length that disagrees least from
 /// `RAPPORTO_AMMESSO.0` to `RAPPORTO_AMMESSO.1` times `attesa_m`, the lengths
 /// the length check lets pass: a Motore that shades a cell less or more
-/// along the whole shadow moves the length, not the turn. The search runs every
-/// [`PASSO_GROSSO_GRADI`] up to [`RICERCA_GRADI`] either way, then every
-/// [`PASSO_FINE_GRADI`] within one coarse step of the best, and on equal
-/// disagreement keeps the turn nearer to where its step starts; 180 when the
-/// best turn covers no cell of the Motore.
+/// along the whole shadow moves the length, not the turn. The search tries
+/// every [`PASSO_DEL_GIRO_GRADI`] up to [`RICERCA_GRADI`] either way, and on
+/// equal disagreement keeps the smaller turn; 180 when the best turn covers no
+/// cell of the Motore.
 ///
 /// `None` with no shadow from the Motore, which [`lunghezza_dell_ombra`]
 /// already measures as 0; when the expected length in cells is NaN or, times
@@ -1579,12 +1586,16 @@ fn scarto_dalla_geometria(
     // The disagreement with `celle` at the turn `delta_gradi` and the best
     // length, and the area of `celle` the shadow covers at that length. The
     // lengths run a point's step apart, and a point counts from the first
-    // length that reaches it.
+    // length that reaches it. What the shortest length lays outside `celle`
+    // every length does, so a turn is given up once that alone reaches
+    // `da_battere`: it could still win only by the error of the points' areas,
+    // a fraction of a cell.
     let (corta, passo) = (RAPPORTO_AMMESSO.0 * lunghezza, 1.0 / PUNTI_PER_CELLA);
     let lunghezze =
         ((RAPPORTO_AMMESSO.1 - RAPPORTO_AMMESSO.0) * lunghezza / passo).ceil() as usize + 1;
-    let disaccordo = |celle: &ndarray::Array2<bool>, delta_gradi: f64| {
+    let disaccordo = |celle: &ndarray::Array2<bool>, delta_gradi: f64, da_battere: f64| {
         let (mut ombra, mut sopra) = (vec![0.0; lunghezze], vec![0.0; lunghezze]);
+        let mut fuori = 0.0;
         percorri_l_ombra(
             impronta,
             ny,
@@ -1595,9 +1606,18 @@ fn scarto_dalla_geometria(
                 ombra[k] += area;
                 if nella_finestra(punto).is_some_and(|cella| celle[cella]) {
                     sopra[k] += area;
+                } else if k == 0 {
+                    fuori += area;
+                    if fuori >= da_battere {
+                        return ControlFlow::Break(());
+                    }
                 }
+                ControlFlow::Continue(())
             },
         );
+        if fuori >= da_battere {
+            return (f64::INFINITY, 0.0);
+        }
         let quante = celle.iter().filter(|&&c| c).count() as f64;
         let (mut area, mut coperta) = (0.0, 0.0);
         ombra
@@ -1627,12 +1647,15 @@ fn scarto_dalla_geometria(
             if let Some(cella) = nella_finestra(punto) {
                 coperta[cella] += area;
             }
+            ControlFlow::Continue(())
         },
     );
     let geometrica = coperta.mapv(|a| a >= 0.5);
-    let (dritta, _) = disaccordo(&geometrica, 0.0);
+    let (dritta, _) = disaccordo(&geometrica, 0.0, f64::INFINITY);
     let aggiunte = [-1.0, 1.0]
-        .map(|verso| disaccordo(&geometrica, verso * GIRO_PER_IL_VERSO_GRADI).0 - dritta)
+        .map(|verso| {
+            disaccordo(&geometrica, verso * GIRO_PER_IL_VERSO_GRADI, f64::INFINITY).0 - dritta
+        })
         .into_iter()
         .fold(f64::INFINITY, f64::min);
     if insensibile(aggiunte) {
@@ -1643,30 +1666,19 @@ fn scarto_dalla_geometria(
     for &(riga, colonna) in &isolata.celle {
         motore[[riga - righe.start, colonna - colonne.start]] = true;
     }
-    // From `centro` outwards, `passo` at a time, `passi` each way: on equal
-    // disagreement the first, the nearer to `centro`, stays.
-    let cerca = |centro: f64, passo: f64, passi: i32| {
-        (0..=2 * passi)
-            .map(|k| centro + passo * f64::from(if k % 2 == 1 { -(k + 1) / 2 } else { k / 2 }))
-            .map(|delta| (delta, disaccordo(&motore, delta)))
-            .fold((centro, (f64::INFINITY, 0.0)), |migliore, prova| {
-                if prova.1 .0 < migliore.1 .0 {
-                    prova
-                } else {
-                    migliore
-                }
-            })
-    };
-    let (grosso, _) = cerca(
-        0.0,
-        PASSO_GROSSO_GRADI,
-        (RICERCA_GRADI / PASSO_GROSSO_GRADI) as i32,
-    );
-    let (delta, (_, coperta)) = cerca(
-        grosso,
-        PASSO_FINE_GRADI,
-        (PASSO_GROSSO_GRADI / PASSO_FINE_GRADI) as i32,
-    );
+    // From zero outwards, a step each way at a time: of equal disagreements the
+    // first, the smaller turn, stays.
+    let passi = (RICERCA_GRADI / PASSO_DEL_GIRO_GRADI) as i32;
+    let (delta, (_, coperta)) = (0..=2 * passi)
+        .map(|k| PASSO_DEL_GIRO_GRADI * f64::from(if k % 2 == 1 { -(k + 1) / 2 } else { k / 2 }))
+        .fold((0.0, (f64::INFINITY, 0.0)), |migliore, delta| {
+            let prova = disaccordo(&motore, delta, migliore.1 .0);
+            if prova.0 < migliore.1 .0 {
+                (delta, prova)
+            } else {
+                migliore
+            }
+        });
     Some(if coperta > 0.0 { delta } else { 180.0 })
 }
 
@@ -4059,6 +4071,7 @@ mod prove {
             area += a;
             x += a * px;
             y += a * py;
+            ControlFlow::Continue(())
         });
         (area, (x / area, y / area))
     }
@@ -4142,6 +4155,7 @@ mod prove {
                 fino_a_tre += area;
             }
             lontano = lontano.max(oltre);
+            ControlFlow::Continue(())
         });
         assert!((fino_a_tre - 3.0).abs() < 1e-9, "{fino_a_tre}");
         assert!(lontano < 5.0 && lontano > 4.8, "{lontano}");
@@ -4226,7 +4240,7 @@ mod prove {
                 };
                 let delta = scarto_dalla_geometria(&t.impronta, &isolata, 61, attesa, 1.0, s);
                 assert!(
-                    delta.is_some_and(|d| (d - girata).abs() <= PASSO_FINE_GRADI),
+                    delta.is_some_and(|d| (d - girata).abs() <= PASSO_DEL_GIRO_GRADI),
                     "{rettangoli:?} {azimut}: {delta:?}"
                 );
             }
@@ -4266,7 +4280,7 @@ mod prove {
             assert!(
                 prima
                     .zip(dopo)
-                    .is_some_and(|(p, d)| (p - d).abs() <= PASSO_FINE_GRADI),
+                    .is_some_and(|(p, d)| (p - d).abs() <= PASSO_DEL_GIRO_GRADI),
                 "{rettangoli:?} {azimut}: {prima:?} {dopo:?}"
             );
         }
@@ -4354,11 +4368,24 @@ mod prove {
             assert!(r.nota.contains("La soglia in uso è 6,5°."), "{}", r.nota);
             assert!(
                 r.scarto_massimo_gradi
-                    .is_some_and(|s| (s - giro.abs()).abs() <= 2.0 * PASSO_FINE_GRADI),
+                    .is_some_and(|s| (s - giro.abs()).abs() <= 2.0 * PASSO_DEL_GIRO_GRADI),
                 "{giro}: {:?}",
                 r.scarto_massimo_gradi
             );
         }
+    }
+
+    #[test]
+    fn un_errore_oltre_la_soglia_piu_alta_alza_ancora_la_bandiera_del_motore() {
+        let giusto = sole(35.0, 160.0);
+        let girato = PosizioneSolare {
+            azimut_gradi: 160.0 + 60.0,
+            ..giusto
+        };
+        let (_, giro) = i_due_scarti(giusto, girato, girato);
+        let mut motore = ScartiDelMotore::con_la_soglia(45.0);
+        motore.osserva(0, 0, giro.expect("a pair the check measures"));
+        assert!(motore.verifica(&[]).bandiera, "{giro:?}");
     }
 
     /// `rettangoli` of a footprint, as rows and columns from its corner, `h`
@@ -4504,6 +4531,34 @@ mod prove {
             scarto_dalla_geometria(&t.impronta, &isolata, 101, attesa, 2.0, s),
             None
         );
+    }
+
+    #[test]
+    fn un_edificio_lungo_e_stretto_non_ferma_la_ricerca_del_giro_lontano_dal_minimo() {
+        // Their disagreement has a valley every few degrees, narrower than 3°:
+        // a search that looked every 3° first stopped 5.5 and 6° away with no
+        // error in the Motore. A slab of 90 by 6 m at 45° to the axes, and one
+        // of 100 by 2 m along them.
+        let stecca: Vec<Riquadro> = (0..68_usize)
+            .map(|r| (r..r + 1, r.abs_diff(4)..(r + 5).min(131 - r)))
+            .collect();
+        for (rettangoli, h, altezza, azimut) in [
+            (stecca, 6.0, 22.25, 178.4),
+            (
+                vec![(0..2, 0..100)],
+                10.0,
+                (10.0_f64 / 12.5).atan().to_degrees(),
+                20.5,
+            ),
+        ] {
+            let lato = 160;
+            let t = sagoma(lato, &rettangoli, h);
+            let s = sole(altezza, azimut);
+            let attesa = ombra_attesa_m(f64::from(h), s);
+            let isolata = ombra_isolata(&t.costruite, &t.impronta, 1.0, attesa, s);
+            let scarto = scarto_dalla_geometria(&t.impronta, &isolata, lato, attesa, 1.0, s);
+            assert_eq!(scarto.map(f64::abs), Some(1.5), "{azimut}: {scarto:?}");
+        }
     }
 
     #[test]
