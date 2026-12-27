@@ -234,9 +234,10 @@ repository a un tag pinnato.
 - **Non esistono misure di campo sul caso italiano.** Il forcing viene da un anno
   tipo costruito su rilievi 1951-1970, non dal 2021 reale. Nessun confronto con
   "la realtà di quel giorno" è possibile.
-- **Lo Scenario degli interventi non esiste.** Il file del caso contiene solo lo
-  stato di fatto, verificato con tre indizi concordi. Mancano posizioni e specie
-  della vegetazione aggiunta e l'estensione dello specchio d'acqua.
+- **Lo Scenario degli interventi è ricostruito, non rilevato.** Il file del caso
+  contiene solo lo stato di fatto, verificato con tre indizi concordi. Le figure
+  della relazione mostrano in quali celle stanno le siepi e lo specchio d'acqua.
+  Mancano le specie delle siepi, le loro altezze e il profilo di suolo dell'acqua.
 - **Le altezze delle chiome non sono nel file di partenza**: stanno nel database
   piante di ENVI-met, che non abbiamo.
 - Non esistono utenti reali oltre l'autore, né riscontri d'uso, né confronti

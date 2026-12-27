@@ -61,7 +61,8 @@ descrizione = "stato di fatto più le mitigazioni proposte"
 vegetazione_codici_envimet = ["XX", "11", "27", "PA", "H2", "H4", "WW"]
 vegetazione_note = """
 Gli stessi dello stato di fatto, più H2 vegetazione di confine e sopra i
-duplex, H4 vegetazione addossata agli edifici, WW acqua.
+duplex, H4 vegetazione addossata agli edifici, WW acqua. «Sopra i duplex» vuol
+dire a nord in pianta, non sui tetti: vedi [verifica_scenario].
 """
 
 [[periodi]]
@@ -249,9 +250,10 @@ concordi, e nessuno contrario:
 
 1. La matrice ID_soilprofile vale 000000 in tutte e 2500 le celle: nessuna
    superficie d'acqua, e l'acqua (WW) è un intervento.
-2. Nessuna delle 616 istanze di vegetazione è radicata su una cella con
-   zTop > 0: sopra i duplex non c'è niente, e la vegetazione sopra i duplex è
-   un intervento.
+2. Nelle 56 celle a nord dei duplex e nelle 40 addossate agli edifici, dove le
+   figure degli interventi mostrano le siepi, non c'è nessuno dei 616 alberi del
+   file. Al confine l'indizio non vale: 23 delle 147 celle di siepe hanno già un
+   albero.
 3. Nessun plantID del file finisce per H2 o H4, che sono i codici delle siepi
    introdotte dagli interventi.
 
@@ -261,19 +263,40 @@ Le cinque specie presenti sono: 020027 .Pine Tree (middle), 309 istanze;
 nella matrice ID_plants1D, presente in 1602 celle su 2500.
 """
 per_avere_l_altro_scenario = """
-Manca il file .INX degli interventi, che nel materiale del corso non c'è: non
-è ricostruibile dallo stato di fatto senza sapere dove vadano messe le siepi e
-lo specchio d'acqua. Servirebbero, in ordine di quanto pesano:
+Il file .INX degli interventi nel materiale del corso non c'è. Le posizioni però
+si leggono nelle figure della relazione. Sono trascritte qui sotto e, come
+costanti, in src/bin/costruisci_caso.rs, che ricostruisce lo Scenario
+«interventi» di casi/bastia/progetto senza leggere questo elenco. Le celle sono
+state lette due volte, la seconda il 2026-12-27, con lo stesso risultato. Gli
+indici sono quelli di ENVI-met, da 1 a 50: i verso est, j verso nord, sugli assi
+del disegno.
 
-1. la posizione in griglia della vegetazione H2 di confine e sopra i duplex e
-   della H4 addossata agli edifici, e la loro specie;
-2. l'estensione in griglia della superficie d'acqua WW e il profilo di suolo
-   con cui è stata realizzata;
-3. la conferma che nient'altro cambi fra i due scenari — edifici, terreno e
-   griglia.
+1. Siepi: 243 celle, le stesse in tutte e otto le mappe degli interventi
+   (pagine 3-5). Le mappe danno a H2 e a H4 lo stesso verde: li distingue il
+   testo, che mette H4 contro gli edifici.
+   H2 di confine: j 50, i 1-50; j 46-49, i 1; j 3, i 40-50; j 2, i 3-26 e
+   40-50; j 1, i 4-50.
+   H2 sopra i duplex: j 41-42, i 11-24 e 31-44. Sono a nord in pianta e non sui
+   tetti, che nelle due piante di pagina 2 sono uguali.
+   H4 addossata agli edifici: j 33, i 11-23 e 32-44; j 17, i 21-34.
+2. Superficie d'acqua WW: 117 celle, j 7-15 e i 29-41, nella figura del terreno
+   (pagina 2). Il punto di osservazione 3 ci cade dentro, nella riga più a nord.
+   La relazione scrive (37;15) senza dire se conta le celle da 0 o da 1: il
+   progetto conta da 1. Contando da 0 il punto starebbe nella cella 38;16, fuori
+   dall'acqua, dove OMBRA 0.8.0 calcola 55,6 °C di Tmrt all'Ora 12 d'estate (15
+   luglio, 12-13 ora solare) invece di 48,2.
+3. Nient'altro risulta cambiato. Gli edifici e gli alberi dello stato di fatto
+   sono gli stessi nelle due piante, il suolo fuori dall'acqua è uno solo e il
+   testo non nomina altri interventi.
 
-Finché non ci sono, il caso versionato copre un solo Scenario dei due, e il
-confronto fra scenari resta sui numeri pubblicati nella relazione.
+Restano ignoti le specie dietro H2 e H4, le loro altezze e il profilo di suolo
+dell'acqua. Sulle altezze le figure danno un solo indizio: le mappe sono
+tagliate a 1,5 m e disegnano le siepi, ma nessuno dei 616 alberi. A quella
+quota, quindi, le siepi avrebbero già foglie; nelle due specie messe al loro
+posto la chioma comincia invece a 5,25 m (020060) e a 4,2 m (0000PR).
+
+Finché quei dati mancano, lo Scenario «interventi» serve a misurare il carico di
+calcolo, e il confronto fra scenari resta sui numeri pubblicati nella relazione.
 """
 
 [incongruenze]
