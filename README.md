@@ -12,26 +12,33 @@ di comando.
 
 Sostituisce [ENVI-met](https://envi-met.com) per il caso d'uso più comune in una
 tesi o in un corso. ENVI-met è closed source e solo per Windows, non riprende una
-simulazione interrotta, non ha un'API, e dal febbraio 2025 richiede un account con
-autenticazione centralizzata per essere aperto — dopo che il suo sviluppatore è
-stato acquisito da un'azienda terza nel settembre 2024. I prezzi non sono
-pubblici.
+simulazione interrotta, non ha un'API pubblica documentata, e dal febbraio 2025
+richiede un account con autenticazione centralizzata per essere aperto — dopo che
+il suo sviluppatore è stato acquisito da un'azienda terza nel settembre 2024. I
+prezzi non sono pubblici.
 
 Ma il motivo per cui il progetto esiste è un altro, ed è più scomodo.
 
 La relazione di laboratorio da cui nasce OMBRA concludeva che un intervento di
-mitigazione funzionava, sulla base di una differenza di temperatura dell'aria di
-**0,21 °C** fra i due scenari. L'errore validato di ENVI-met su quella stessa
-grandezza è di **1,34 °C** di errore medio assoluto: la conclusione stava per
-intero dentro la barra d'errore del modello che l'aveva prodotta.
+mitigazione funzionava. Alle 15:00 d'estate la temperatura dell'aria più alta
+nell'area studiata scendeva di **0,21 °C**, e la differenza più grande fra i due
+scenari citata nel testo era di 1,29 °C. Su quella stessa grandezza l'errore medio
+assoluto di ENVI-met è di **1,34 °C**, mediana di 52 studi: la conclusione stava
+per intero dentro la barra d'errore del modello che l'aveva prodotta.
 
-Nella stessa corte, la differenza di **temperatura media radiante** fra sole e
-ombra vale fra 20 e 35 °C, contro un errore del modello di 2,4-7,3 °C. Da tre a
-dieci volte il rumore, e per giunta è la grandezza che descrive cosa sente
-davvero una persona ferma lì.
+La differenza di **temperatura media radiante** fra sole e ombra vale invece fra
+20 e 35 °C, un intervallo
+[ricavato dalla letteratura](research/mrt-indici-comfort.md). SOLWEIG, da cui
+viene il nucleo radiativo di OMBRA, su quella grandezza ha un errore (RMSE) di
+2,4-7,3 °C, misurato in tre siti di Göteborg: anche nel confronto meno favorevole,
+20 contro 7,3, la differenza è quasi tre volte l'errore. Per giunta, la
+temperatura media radiante è la grandezza che descrive cosa sente davvero una
+persona ferma all'aperto.
 
-OMBRA misura quella. E dichiara, oggetto per oggetto, quanto di ciò che mostra
-è stato rilevato e quanto stimato.
+OMBRA calcola quella. E dichiara da dove vengono le altezze di Edifici e Alberi:
+il Giornale, il registro che accompagna ogni calcolo, conta quante vengono da un
+rilievo, da un modello di superficie, dal numero di piani o da un valore
+predefinito.
 
 ## Dove guardare
 
@@ -41,16 +48,22 @@ OMBRA misura quella. E dichiara, oggetto per oggetto, quanto di ciò che mostra
   Scenario, Periodo, Corsa, Giornale.
 - **[`DESIGN.md`](DESIGN.md)** — che faccia ha, e perché il colore è un'unità di
   misura invece che una decorazione.
-- **[`research/`](research/)** — i sei rapporti che hanno istruito le decisioni:
-  come funziona ENVI-met, cosa offre il panorama libero, quanto costa davvero il
-  calcolo, quale indice di comfort ha senso.
-- **[Mappa del progetto](https://github.com/maeurong/OMBRA/issues/1)** — ogni
-  decisione presa, con la sua motivazione, sotto forma di issue chiuse.
+- **[`research/`](research/)** — i rapporti che hanno istruito le prime
+  decisioni: come funziona ENVI-met, cosa offre il panorama libero, quanto costa
+  davvero il calcolo, quale indice di comfort ha senso. Le ricerche successive
+  stanno in **[`docs/ricerca/`](docs/ricerca/index.md)**, con un indice.
+- **Le mappe delle decisioni** — che cosa si è deciso e perché, sotto forma di
+  issue chiuse. Le elencano la [#1](https://github.com/maeurong/OMBRA/issues/1)
+  per il prodotto e il nucleo, e la
+  [#29](https://github.com/maeurong/OMBRA/issues/29) per la catena radiativa, cioè
+  il calcolo fino alla temperatura media radiante e all'indice di comfort UTCI. Le
+  decisioni costose da invertire stanno anche in [`docs/adr/`](docs/adr/): dove un
+  ADR contraddice la #1 o un suo ticket, vale l'ADR.
 
 ## Stato
 
-**In costruzione, ma il nucleo calcola.** Il progetto è stato progettato per
-intero prima di essere scritto, e il piano del nucleo di calcolo è chiuso.
+**In costruzione, ma il nucleo calcola.** Il piano del nucleo di calcolo è
+chiuso; la catena radiativa è venuta dopo, con un piano suo.
 
 Esiste: il lettore dei file `.INX` di ENVI-met, con la
 [documentazione del formato](docs/formato-inx.md) che non era mai stata pubblica;
@@ -59,34 +72,54 @@ disco con il suo modello a oggetti; la Derivazione da oggetti a raster; il
 [motore radiativo vendorato](vendor/solweig/) e collegato; l'ombra degli
 Edifici e quella degli Alberi, con le chiome che attenuano invece di spegnere;
 lo **sky view factor**, con e senza le chiome; il lettore dei file meteo EPW;
-le quattro componenti di radiazione, la **temperatura media radiante** e la
+i quattro flussi radiativi, la **temperatura media radiante** e la
 **UTCI** in ogni cella e in ogni Ora; il Giornale della Corsa; e la riga di
 comando, in italiano e in inglese. Come la catena radiativa è cucita al motore
 di monte sta nell'[ADR 0003](docs/adr/0003-catena-radiativa-e-cucitura-a-monte.md).
 
-**Il caso di riferimento completo gira in circa due secondi e mezzo**, contro un
-budget di sessanta: due Scenari per due Periodi, 50 × 50 celle a un metro, 48
-Ore, su sola CPU. Misure del 20 dicembre 2026, in release su un Mac, come tempo
-totale del Rapporto: 2,53 s con i file meteo sintetici; il tetto di progetto,
-200 × 200 m a 2 m per 24 Ore, 1,19 s contro un budget di dieci minuti. Con il
-file EPW di Perugia il binario impiega in tutto 2,63 s, nel giro di Mario dello
-stesso giorno.
+**Il caso di riferimento completo gira in meno di tre secondi**, contro un budget
+di sessanta: due Scenari per due Periodi, 50 × 50 celle a un metro, 48 Ore, su
+sola CPU. Misure del 27 dicembre 2026 alla 0.8.0, in release su un Mac: da 2,5 a
+2,7 s, sia con i file meteo sintetici sia con il file EPW di Perugia. Il tetto di
+progetto, 200 × 200 m a 2 m per 24 Ore, sta in 1,3 s contro un budget di dieci
+minuti.
 
-Non esistono ancora l'applicazione con l'interfaccia grafica e la validazione
-contro le misure di campo. L'ordine in cui arrivano è nella [spec](docs/spec.md).
+Non esistono ancora l'applicazione con l'interfaccia grafica, le mappe e le
+figure da portare via, l'import da OpenStreetMap e dai file GIS, il calcolo delle
+altezze mancanti da un modello di superficie o dal numero di piani, l'indice di
+comfort PET e la validazione contro le misure di campo. Di una Corsa oggi resta su
+disco il solo Giornale, con minimo, massimo e media dei campi calcolati e le serie
+ai Punti di osservazione. L'ordine di costruzione è nella [spec](docs/spec.md),
+dove il PET non ha ancora un passo.
 
 Il caso di riferimento è la Casa Evolutiva di Renzo Piano a Bastia Umbra: 50 × 50
-celle a un metro, 616 alberi di cinque specie, due scenari, due stagioni. Il
-materiale del corso da cui deriva resta fuori dal repository perché non è
-ridistribuibile; i numeri che ne discendono sono qui.
+celle a un metro, 616 alberi di cinque specie nello stato di fatto, due scenari,
+due stagioni. Il materiale del corso da cui deriva resta fuori dal repository
+perché non è ridistribuibile; i numeri che ne discendono sono qui.
 
 ## Uso
+
+Per ora `ombra` si compila dal sorgente: servono Rust, che si installa da
+[rustup.rs](https://rustup.rs), e un linker C ([Verifica](#verifica)). Dalla
+radice del repository, al posto di `ombra` si scrive
+`cargo run --release --bin ombra --`.
 
 ```bash
 ombra costruisci modello.INX progetto/   # un Progetto da un file .INX
 ombra esegui progetto/                   # tutte le Corse
 ombra interroga progetto/corse/…/giornale.toml
 ```
+
+Un file `.INX` non porta il meteo: fra il primo comando e il secondo va aggiunto
+almeno un Periodo, che nomina un file meteo EPW del luogo. Nel Progetto si crea la
+cartella `periodi/`, vi si scrive un file TOML come
+[quello estivo del caso di riferimento](casi/bastia/progetto/periodi/estate.toml)
+e se ne aggiunge il nome, lì `estate`, all'elenco `periodi` del manifesto
+`progetto.toml`.
+
+Da un `.INX` OMBRA non legge nemmeno i Punti di osservazione, e senza Punti il
+Giornale non ha serie. I Punti si scrivono nel manifesto, al posto della riga
+`punti = []`, come nel [caso di riferimento](casi/bastia/progetto/progetto.toml).
 
 `--lingua it` o `--lingua en`; senza, la decide l'ambiente. Il codice di uscita
 distingue un comando scritto male (2) da un comando giusto che non è riuscito (1).
@@ -98,7 +131,8 @@ I due Periodi del caso di riferimento leggono il file EPW di Perugia in
 `materiale università/`, che non è nel repository. Da un clone il caso gira con i
 due file meteo sintetici di 48 ore, `casi/bastia/meteo-48-ore-estate.epw` e
 `casi/bastia/meteo-48-ore-inverno.epw`: si copia il Progetto e nella copia si
-cambia il percorso `meteo` dei due Periodi. Dalla radice del repository:
+cambia il percorso `meteo` dei due Periodi. Dalla radice del repository, su macOS
+o Linux:
 
 ```bash
 cp -R casi/bastia/progetto /tmp/bastia
@@ -107,8 +141,6 @@ sed -i.bak 's|^meteo = .*|meteo = "casi/bastia/meteo-48-ore-inverno.epw"|' /tmp/
 ombra esegui /tmp/bastia
 ```
 
-Senza `ombra` nel PATH, al suo posto va `cargo run --release --bin ombra --`.
-
 ## Verifica
 
 ```bash
@@ -116,19 +148,21 @@ export PATH=$HOME/.cargo/bin:$PATH
 cargo test
 ```
 
-Su una macchina senza linker C, come quella su cui il progetto è nato:
+Serve un linker C, perché le macro di `serde` si compilano per la macchina su cui
+gira il compilatore. Su macOS lo portano gli strumenti a riga di comando di Xcode;
+su Debian o Ubuntu:
 
 ```bash
-CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
-  cargo test --target x86_64-unknown-linux-musl
+sudo apt-get install -y gcc libc6-dev
 ```
 
 ## Licenza
 
-GPL-3. Non è solo una scelta etica: è la promessa credibile che a OMBRA non
-accadrà mai ciò che è appena accaduto a ENVI-met.
+GPL-3 o successiva per il codice di OMBRA; solo GPL-3 per il nucleo radiativo, e
+quindi per il programma intero. La scelta non è soltanto etica: è la promessa
+credibile che a OMBRA non accadrà mai ciò che è appena accaduto a ENVI-met.
 
-Il nucleo radiativo è riusato da [`UMEP-dev/solweig`](https://github.com/UMEP-dev/solweig),
-anch'esso GPL-3, e riscriverlo sarebbe stato uno spreco: la fisica è già scritta,
-validata contro misure di campo e citata in letteratura. Quello che mancava, e
-che OMBRA costruisce, è tutto il resto.
+Il nucleo radiativo viene da [`UMEP-dev/solweig`](https://github.com/UMEP-dev/solweig),
+e riscriverlo sarebbe stato uno spreco: la fisica è già scritta, validata contro
+misure di campo e citata in letteratura. Quello che mancava, e che OMBRA
+costruisce, è tutto il resto.
