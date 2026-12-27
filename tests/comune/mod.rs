@@ -1,6 +1,6 @@
 //! Reader for the records generated once from the upstream wheel
-//! (`tests/record/`). Shared by the test files that compare against them, via
-//! `mod comune;`.
+//! (`tests/record/`), and links on disk for the tests that see one refused.
+//! Shared by the test files that need them, via `mod comune;`.
 //!
 //! Row 0 of every raster is the northernmost.
 
@@ -10,7 +10,7 @@
     reason = "shared by several test binaries, each uses a subset"
 )]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ndarray::{ArrayD, IxDyn};
 use ombra::dominio::Progetto;
@@ -36,6 +36,37 @@ pub fn caso_con_meteo_sintetico() -> Progetto {
         periodo.meteo = radice.join(format!("meteo-48-ore-{}.epw", periodo.nome));
     }
     progetto
+}
+
+/// Makes `collegamento` a symbolic link to the folder `meta`. On Windows it takes
+/// an administrator or Developer Mode, and without either the test fails here: a
+/// test that skipped itself would leave the refusal unproven.
+pub fn collega_cartella(meta: &Path, collegamento: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(meta, collegamento).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(meta, collegamento).unwrap();
+}
+
+/// [`collega_cartella`] for a file, which on Windows is another kind of link.
+pub fn collega_file(meta: &Path, collegamento: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(meta, collegamento).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(meta, collegamento).unwrap();
+}
+
+/// Makes `giunzione` a junction to the folder `meta`: the link to a folder that
+/// Windows lets anyone create. `mklink` belongs to `cmd`, and takes a `/` inside
+/// a path for the start of an option.
+#[cfg(windows)]
+pub fn crea_giunzione(meta: &Path, giunzione: &Path) {
+    let esito = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .args([giunzione, meta])
+        .output()
+        .unwrap();
+    assert!(esito.status.success(), "mklink /J: {esito:?}");
 }
 
 fn leggi_toml(nome: &str) -> toml::Table {

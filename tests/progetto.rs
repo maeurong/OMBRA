@@ -1,3 +1,5 @@
+mod comune;
+
 use ombra::dominio::*;
 use ombra::lingua::{INGLESE, ITALIANO};
 use ombra::progetto::{self, Fuori, Parte, ProgettoError};
@@ -177,12 +179,23 @@ fn an_io_error_halfway_through_a_write_leaves_no_manifest_behind() {
 
 /// Un Progetto è un archivio che gli utenti si scambiano: un collegamento al
 /// suo interno fa scrivere o leggere altrove, e nessuno lo vede nel manifesto.
-#[cfg(unix)]
 #[test]
 fn a_scenario_directory_that_is_a_symlink_is_refused_on_write() {
-    let dir = tempdir_di_prova("scenari-collegati");
+    scenari_altrove_si_rifiutano("scenari-collegati", comune::collega_cartella);
+}
+
+/// Una giunzione porta altrove come un collegamento simbolico, e su Windows la
+/// crea chiunque.
+#[cfg(windows)]
+#[test]
+fn a_scenario_directory_that_is_a_junction_is_refused_on_write() {
+    scenari_altrove_si_rifiutano("scenari-con-giunzione", comune::crea_giunzione);
+}
+
+fn scenari_altrove_si_rifiutano(nome: &str, collega: fn(&std::path::Path, &std::path::Path)) {
+    let dir = tempdir_di_prova(nome);
     std::fs::create_dir_all(dir.join("altrove")).unwrap();
-    std::os::unix::fs::symlink(dir.join("altrove"), dir.join("scenari")).unwrap();
+    collega(&dir.join("altrove"), &dir.join("scenari"));
     let err = progetto::scrivi(&dir, &progetto_di_prova()).expect_err("deve fallire");
     assert!(
         matches!(err, progetto::ProgettoError::Collegamento(_)),
@@ -194,17 +207,15 @@ fn a_scenario_directory_that_is_a_symlink_is_refused_on_write() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_scenario_file_that_is_a_symlink_is_refused_on_write() {
     let dir = tempdir_di_prova("scenario-collegato");
     std::fs::create_dir_all(dir.join("scenari")).unwrap();
     std::fs::write(dir.join("fuori.toml"), "").unwrap();
-    std::os::unix::fs::symlink(
-        dir.join("fuori.toml"),
-        dir.join("scenari/stato-di-fatto.toml"),
-    )
-    .unwrap();
+    comune::collega_file(
+        &dir.join("fuori.toml"),
+        &dir.join("scenari/stato-di-fatto.toml"),
+    );
     let err = progetto::scrivi(&dir, &progetto_di_prova()).expect_err("deve fallire");
     assert!(
         matches!(err, progetto::ProgettoError::Collegamento(_)),
@@ -217,14 +228,13 @@ fn a_scenario_file_that_is_a_symlink_is_refused_on_write() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_scenario_file_that_is_a_symlink_is_refused_on_read() {
     let dir = tempdir_di_prova("scenario-collegato-in-lettura");
     progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
     let vero = dir.join("scenari/stato-di-fatto.toml");
     std::fs::rename(&vero, dir.join("fuori.toml")).unwrap();
-    std::os::unix::fs::symlink(dir.join("fuori.toml"), &vero).unwrap();
+    comune::collega_file(&dir.join("fuori.toml"), &vero);
     let err = progetto::leggi(&dir).expect_err("deve fallire");
     assert!(
         matches!(err, progetto::ProgettoError::Collegamento(_)),

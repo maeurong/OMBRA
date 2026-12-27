@@ -461,12 +461,23 @@ fn lo_stesso_progetto_in_due_cartelle_ha_la_stessa_impronta() {
 
 /// The Giornale refuses to write through a link. `giornale.toml` was covered and
 /// its folders were not, which is the half that a `corse -> /etc` uses.
-#[cfg(unix)]
 #[test]
 fn un_giornale_sotto_una_cartella_collegata_e_rifiutato() {
-    let dir = tempdir_di_prova("corse-collegate");
+    corse_altrove_si_rifiutano("corse-collegate", comune::collega_cartella);
+}
+
+/// A junction leads elsewhere as a symbolic link does, and on Windows anyone
+/// can create one.
+#[cfg(windows)]
+#[test]
+fn un_giornale_sotto_una_giunzione_e_rifiutato() {
+    corse_altrove_si_rifiutano("corse-con-giunzione", comune::crea_giunzione);
+}
+
+fn corse_altrove_si_rifiutano(nome: &str, collega: fn(&std::path::Path, &std::path::Path)) {
+    let dir = tempdir_di_prova(nome);
     fs::create_dir_all(dir.join("altrove")).unwrap();
-    std::os::unix::fs::symlink(dir.join("altrove"), dir.join("corse")).unwrap();
+    collega(&dir.join("altrove"), &dir.join("corse"));
     let err = Giornale::apri(&dir, "corse/abc/giornale.toml").expect_err("deve fallire");
     assert!(
         matches!(err, ombra::giornale::GiornaleError::Collegamento(_)),
@@ -478,12 +489,11 @@ fn un_giornale_sotto_una_cartella_collegata_e_rifiutato() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn un_giornale_che_e_un_collegamento_e_rifiutato() {
     let dir = tempdir_di_prova("giornale-collegato");
     fs::write(dir.join("fuori.toml"), "").unwrap();
-    std::os::unix::fs::symlink(dir.join("fuori.toml"), dir.join("giornale.toml")).unwrap();
+    comune::collega_file(&dir.join("fuori.toml"), &dir.join("giornale.toml"));
     let err = Giornale::apri(&dir, "giornale.toml").expect_err("deve fallire");
     assert!(
         matches!(err, ombra::giornale::GiornaleError::Collegamento(_)),
