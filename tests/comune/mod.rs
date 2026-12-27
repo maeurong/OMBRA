@@ -39,8 +39,8 @@ pub fn caso_con_meteo_sintetico() -> Progetto {
 }
 
 /// Makes `collegamento` a symbolic link to the folder `meta`. On Windows it takes
-/// an administrator or Developer Mode, and without either the test fails here: a
-/// test that skipped itself would leave the refusal unproven.
+/// an elevated prompt or Developer Mode, and without either the test fails here:
+/// a test that skipped itself would leave the refusal unproven.
 pub fn collega_cartella(meta: &Path, collegamento: &Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(meta, collegamento).unwrap();

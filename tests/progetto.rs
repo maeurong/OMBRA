@@ -184,8 +184,8 @@ fn a_scenario_directory_that_is_a_symlink_is_refused_on_write() {
     scenari_altrove_si_rifiutano("scenari-collegati", comune::collega_cartella);
 }
 
-/// Una giunzione porta altrove come un collegamento simbolico, e su Windows la
-/// crea chiunque.
+/// A junction leads elsewhere as a symbolic link does, and on Windows anyone
+/// can create one.
 #[cfg(windows)]
 #[test]
 fn a_scenario_directory_that_is_a_junction_is_refused_on_write() {
