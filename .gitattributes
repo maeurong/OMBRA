@@ -1,0 +1,11 @@
+# LF in the repository and on disk, on Windows too, where Git by default checks
+# text out with CRLF. The SHA-256 of an Ingresso is taken over the bytes and goes
+# into the Impronta: with other line ends the same Progetto would be another Corsa.
+* text=auto eol=lf
+
+# A weather file comes from elsewhere with the line ends it has, and they stay:
+# turned into LF, it would be another file for whoever clones.
+*.epw -text
+
+# Raw little-endian f32: nothing in them is a line end.
+*.f32 binary
