@@ -2,7 +2,7 @@
 
 Compagno di [`2026-08-31-nucleo-di-calcolo.md`](2026-08-31-nucleo-di-calcolo.md). Il piano dice **cosa** si costruisce; questo documento dice **chi** lo costruisce, **in che ordine**, **con quali skill obbligatorie**, **chi rivede** e **cosa si guarda per accorgersi in tempo che sta andando storto**. Non modifica nessuno step del piano.
 
-Provenienza: scritto da `/mnt/c/Users/mario/GitHub/OMBRA`, branch `main`, HEAD `f377c44`, con il piano, `docs/spec.md`, `CLAUDE.md`, `CONTEXT.md`, `docs/adr/0001-oggetti-e-raster.md`, `.github/workflows/ci.yml`, `src/lib.rs`, `src/inx.rs`, `src/bin/extract_inx.rs`, `Cargo.toml` e `casi/bastia/valori-di-riferimento.toml` letti per intero in sessione. Esecuzione prevista con `superpowers:subagent-driven-development`: un implementatore fresco per task, revisione dopo ogni task, revisione ampia alla fine.
+Provenienza: scritto da `/mnt/c/Users/mario/GitHub/OMBRA`, branch `main`, HEAD `f377c44`, con il piano, `docs/spec.md`, `CLAUDE.md`, `CONTEXT.md` (oggi `GLOSSARY.md`), `docs/adr/0001-oggetti-e-raster.md`, `.github/workflows/ci.yml`, `src/lib.rs`, `src/inx.rs`, `src/bin/extract_inx.rs`, `Cargo.toml` e `casi/bastia/valori-di-riferimento.toml` letti per intero in sessione. Esecuzione prevista con `superpowers:subagent-driven-development`: un implementatore fresco per task, revisione dopo ogni task, revisione ampia alla fine.
 
 ---
 
@@ -11,7 +11,7 @@ Provenienza: scritto da `/mnt/c/Users/mario/GitHub/OMBRA`, branch `main`, HEAD `
 Un subagente non eredita niente: né `CLAUDE.md`, né la spec, né questa pagina. Le sei righe qui sotto vanno **copiate in ogni prompt di dispatch**, qualunque sia il task, perché sono le trappole che non appartengono a nessun task in particolare e feriscono tutti.
 
 1. **Le righe corrono da nord.** Riga `0` di ogni raster è la più settentrionale. `inx::Matrix::at(i, j)` fa già la conversione dagli indici ENVI-met (`src/inx.rs:101`), e `Matrix::cells` è già in ordine di scrittura, prima riga a nord (`src/inx.rs:89-95`). Non reimplementare la conversione, non ruotarla "per far tornare un test". Un verso sbagliato produce un modello specchiato che resta plausibile a occhio.
-2. **Il vocabolario è vincolante nei nomi dei tipi.** `Progetto`, `Griglia`, `Scenario`, `Periodo`, `Corsa`, `Giornale`, `Edificio`, `Albero`, `Superficie`, `PuntoDiOsservazione`, `Provenienza`, `Derivazione`, `Motore` restano in italiano; tutto il resto della lingua del codice — identificatori, commenti, messaggi di commit — è inglese. I sinonimi vietati stanno in `CONTEXT.md` sotto `_Avoid_`.
+2. **Il vocabolario è vincolante nei nomi dei tipi.** `Progetto`, `Griglia`, `Scenario`, `Periodo`, `Corsa`, `Giornale`, `Edificio`, `Albero`, `Superficie`, `PuntoDiOsservazione`, `Provenienza`, `Derivazione`, `Motore` restano in italiano; tutto il resto della lingua del codice — identificatori, commenti, messaggi di commit — è inglese. I sinonimi vietati stanno in `GLOSSARY.md` sotto `_Avoid_`.
 3. **Il comando di test non è `cargo test`.** Su questa macchina Rust non è nel PATH e manca un linker C. Ogni esecuzione va scritta per esteso:
    ```bash
    export PATH=$HOME/.cargo/bin:$PATH

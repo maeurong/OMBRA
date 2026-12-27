@@ -1,6 +1,6 @@
 # La rotazione della Griglia si sottrae all'azimut del sole
 
-Una [Griglia](../../CONTEXT.md) si può ruotare rispetto al nord, per disegnare lungo gli edifici:
+Una [Griglia](../../GLOSSARY.md) si può ruotare rispetto al nord, per disegnare lungo gli edifici:
 quella di Bastia lo è di 21°. Fino alla 0.5.0 il binario leggeva `rotazione_gradi` ma dava al Motore
 l'azimut vero, e il Motore lo conta dall'asse `y` della Griglia. A Bastia il sole stava quindi 21°
 fuori posto, e nelle Ore di sole il 18–22% delle celle-Ora aveva lo stato d'ombra sbagliato. La
@@ -47,7 +47,7 @@ azimut, quindi sbagliano insieme. Che la sottrazione abbia il segno giusto lo pr
 Griglia ruotata di 90°. Una rotazione scritta male nel Progetto resta invisibile al calcolo: il
 Giornale scrive quella applicata, e il controllo tocca a chi legge.
 
-**Con la [Postura](../../CONTEXT.md) `seduta` la persona guarda lungo gli assi della Griglia.** Il
+**Con la [Postura](../../GLOSSARY.md) `seduta` la persona guarda lungo gli assi della Griglia.** Il
 Motore dà al corpo quattro facce e le allinea agli assi. Su un sito vuoto, con il meteo di Perugia
 nelle 48 Ore dal 15 luglio, guardare in una direzione diversa dagli assi di Bastia sposta la Tmrt al
 più di 2,3 °C. Il Giornale lo dichiara.

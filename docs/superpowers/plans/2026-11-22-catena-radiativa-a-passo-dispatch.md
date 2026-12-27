@@ -173,15 +173,15 @@ In ordine di gravità. «Piano:N» è la riga di `2026-11-22-catena-radiativa-a-
 
 ### I nomi che il task 4 propone
 
-- **`Cielo`**: confermato. Porta ciò che la passata sulla volta celeste produce, e non collide con «Modello di cielo» di `CONTEXT.md`, che è una scelta dell'utente e non un risultato.
+- **`Cielo`**: confermato. Porta ciò che la passata sulla volta celeste produce, e non collide con «Modello di cielo» di `GLOSSARY.md`, che è una scelta dell'utente e non un risultato.
 - **`detrazione`**: confermato. È lo stesso significato della funzione privata `detrazione` di `src/motore.rs:320-329`, «the sky one canopy layer takes away», esteso a due Strati con la formula di `:292-299`. Il commento dice se il valore è preso prima o dopo il limite a `[0, 1]` che `con_le_chiome` subisce (`:267`, `:300`).
-- **`volta_coperta`**: confermato. Ricalca `CONTEXT.md:70`, «dove una chioma copre la volta celeste». Vale `1 − svf_veg` della passata sulle Chiome riunite, e zero senza chioma.
+- **`volta_coperta`**: confermato. Ricalca `GLOSSARY.md:70`, «dove una chioma copre la volta celeste». Vale `1 − svf_veg` della passata sulle Chiome riunite, e zero senza chioma.
 - **`Direzionali`**: confermato, con D9. Il nome è un po' largo, perché contiene anche `svf_veg` e `svf_aveg`, che direzionali non sono, e il commento lo dice.
 - **`MatriciDOmbra`**: confermato. Si rinominano due campi, perché ADR 0006 (righe 22-23) le chiama «edifici, vegetazione e chiome davanti agli edifici»: `edifici`, `chiome`, `chiome_davanti_agli_edifici`, nell'ordine `shmat`, `vegshmat`, `vbshmat`. La forma impacchettata del piano, `(righe, colonne, 20)`, è giusta: un bit per patch, `pack_bytes` a `vendor/solweig/src/skyview.rs:267`, e la convenzione dei bit in `pipeline_inputs.rs:8-10`.
 
 ### Note per la revisione trasversale, fuori dal piano A
 
-- La spec (riga 218) ottiene la Trasmissività verso il cielo «dividendo la detrazione per la volta». Quel rapporto vale `1 − T`, non `T`: `CONTEXT.md:78` la definisce come la media di ciò che passa. Il conto spetta al piano B, task 5.
+- La spec (riga 218) ottiene la Trasmissività verso il cielo «dividendo la detrazione per la volta». Quel rapporto vale `1 − T`, non `T`: `GLOSSARY.md:78` la definisce come la media di ciò che passa. Il conto spetta al piano B, task 5.
 - Il passo calcola le ombre con un'altezza minima del sole fissata a 3° (`pipeline.rs:671`), `ombre` con 2° (`src/motore.rs:41`). Fra 2° e 3° l'`ombra` del passo e quella di `motore::ombre` divergono. La scelta spetta al piano C.
 
 ---

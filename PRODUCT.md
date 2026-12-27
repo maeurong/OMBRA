@@ -126,7 +126,7 @@ tre il numero di piani.
 — il luogo in un certo assetto — e uno o più Periodi — file meteo più intervallo
 di date. Una Corsa è uno Scenario calcolato per un Periodo. Il caso di
 riferimento sono due Scenari per due Periodi, cioè quattro Corse. Il vocabolario
-completo è in [`CONTEXT.md`](CONTEXT.md).
+completo è in [`GLOSSARY.md`](GLOSSARY.md).
 
 **Dopo.** Porta via il **Giornale della Corsa**: quali parametri, da dove viene
 ogni cosa, le metriche di verifica del risultato e le serie temporali nei punti
@@ -199,7 +199,7 @@ comfort radiativo e la relazione riporta temperatura dell'aria, umidità e vento
 Il nome **OMBRA** è fissato: *Outdoor Microclimate, Built-environment
 RAdiation*. Fino al 2026-11-10 il progetto si chiamava CLIMESH. La lingua di
 lavoro del progetto è l'italiano per i documenti e per i nomi del dominio nel
-codice, che sono quelli di [`CONTEXT.md`](CONTEXT.md), e l'inglese per il resto
+codice, che sono quelli di [`GLOSSARY.md`](GLOSSARY.md), e l'inglese per il resto
 del codice, i commenti, i messaggi di commit e i termini tecnici.
 
 La voce è quella di uno strumento scientifico: dichiara cosa sa e cosa ha

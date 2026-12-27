@@ -1120,7 +1120,7 @@ pub const INGLESE: Messaggi = Messaggi {
 /// A command whose spelling changed with the environment would make a script
 /// stop working on a machine set to another language, and a Corsa launched from
 /// a shell script has to run the same everywhere. The words are the domain's,
-/// which [`CONTEXT.md`](../CONTEXT.md) keeps in Italian; the sentences around
+/// which [`GLOSSARY.md`](../GLOSSARY.md) keeps in Italian; the sentences around
 /// them are what this module translates.
 pub const COSTRUISCI: &str = "costruisci";
 pub const ESEGUI: &str = "esegui";

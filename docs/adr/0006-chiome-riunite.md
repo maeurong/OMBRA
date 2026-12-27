@@ -3,7 +3,7 @@
 Il passo fuso di [`UMEP-dev/solweig`](https://github.com/UMEP-dev/solweig) accetta **una sola**
 geometria delle chiome per la volta celeste: una matrice d'ombra della vegetazione, una delle
 chiome davanti agli edifici, un gruppo di sky view factor della vegetazione. D'inverno OMBRA ha
-due [Strati di chioma](../../CONTEXT.md). Alla 0.2.0 fa una passata dello sky view factor per
+due [Strati di chioma](../../GLOSSARY.md). Alla 0.2.0 fa una passata dello sky view factor per
 Strato e somma le due detrazioni: conta due volte la volta che entrambi gli Strati coprono, e la
 nota del campo nel Giornale lo dichiara.
 
@@ -18,7 +18,7 @@ Qui «nucleo» è il codice vendorato del Motore, in `vendor/solweig/`.
 
 Si decide:
 
-- **La geometria unica verrà da una passata in più, sulle [Chiome riunite](../../CONTEXT.md).**
+- **La geometria unica verrà da una passata in più, sulle [Chiome riunite](../../GLOSSARY.md).**
   Da quella passata usciranno le tre matrici d'ombra, cioè edifici, vegetazione e chiome davanti
   agli edifici, e i dieci sky view factor della vegetazione. Li produrrà il nucleo, e OMBRA li
   prenderà come sono. Dalla 0.3.0 il binario fa la passata quando gli Strati sono due, e dei
@@ -26,7 +26,7 @@ Si decide:
 - **«Chiome riunite» entra nel vocabolario.** È un raster di sola geometria: a differenza di uno
   Strato di chioma, non ha una trasmissività.
 - **Le passate per Strato restano, e serviranno a una cosa sola: la
-  [Trasmissività verso il cielo](../../CONTEXT.md).** Dalla 0.3.0 il binario legge dal nucleo tre
+  [Trasmissività verso il cielo](../../GLOSSARY.md).** Dalla 0.3.0 il binario legge dal nucleo tre
   campi: la volta tolta dal primo Strato, dal secondo, dalle Chiome riunite. La loro differenza
   dice quanta volta copre solo l'uno, solo l'altro, entrambi, e quindi la detrazione: dove coprono
   entrambi passa il prodotto delle due trasmissività. Alla 0.3.0 nessun raster porta la
@@ -54,7 +54,7 @@ per patch, la correzione dell'ultimo anello e i troncamenti del nucleo. Comporli
 mette matrice e campo in contraddizione dove due Strati coprono la stessa patch.
 
 **La media delle trasmissività pesata su quanta volta ogni Strato toglie** era la definizione
-scritta in `CONTEXT.md`. Tratta la volta coperta da entrambi gli Strati come quella coperta da uno
+scritta in `GLOSSARY.md`. Tratta la volta coperta da entrambi gli Strati come quella coperta da uno
 solo. Lo sky view factor con le chiome che ne esce si scosta dal conto fatto patch per patch sui
 bit del nucleo, in valore assoluto, in media di 0,0013 nello stato di fatto e di 0,0043 negli
 interventi, al più di 0,010 e di 0,069. Con la differenza fra i tre campi, che è la strada scelta,
@@ -110,7 +110,7 @@ matrici della vegetazione tutte a uno e i dieci campi della vegetazione a zero, 
 allocati. A monte è Python a mettere quei campi a uno
 (`pysrc/solweig/models/precomputed.py:143-152` al commit `c31c575`), e OMBRA farà lo stesso.
 
-**Due voci di `CONTEXT.md` sono entrate con questo ADR, la terza con il codice.** «Chiome
+**Due voci di `GLOSSARY.md` sono entrate con questo ADR, la terza con il codice.** «Chiome
 riunite» e la nuova «Trasmissività verso il cielo» precedono il codice, perché il piano e il
 codice si scrivessero con quelle parole. La voce «Sky view factor» dice che cosa il Giornale
 riporta: è cambiata con il commit della 0.3.0, e fino ad allora descriveva la somma per Strato.

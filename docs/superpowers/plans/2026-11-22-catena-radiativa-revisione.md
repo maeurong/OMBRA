@@ -228,7 +228,7 @@ solo.
 
 **3.2 `Cielo` porta un nome che nel Giornale significa un'altra cosa.** `C:218` scrive
 `[cielo] modello = …`, cioè il Modello di cielo; `A:175` chiama `Cielo` la geometria della volta.
-Due significati per una parola. `CONTEXT.md` usa «volta celeste» nelle definizioni di Sky view
+Due significati per una parola. `GLOSSARY.md` usa «volta celeste» nelle definizioni di Sky view
 factor e di Chiome riunite: `VoltaCeleste` dice quello che la struct contiene. La scelta tocca il
 vocabolario, quindi spetta a Mario.
 
@@ -237,7 +237,7 @@ direttamente `trasmissivita_verso_il_cielo` e `svfalfa` come campi, l'interfacci
 grezzi e due parametri di `IngressiDelloScenario` (`A:212`, `A:214`), e il rapporto si calcola in
 un posto solo. `B:254-255` mette le due funzioni in `derivazione`, ma nessuna delle due trasforma
 oggetti in raster: lavorano sulle uscite della passata del cielo. La Trasmissività lungo il raggio
-invece resta alla Derivazione, come dice `CONTEXT.md`. Il task 5 di B mantiene i suoi test,
+invece resta alla Derivazione, come dice `GLOSSARY.md`. Il task 5 di B mantiene i suoi test,
 spostati sul seam `motore::cielo`.
 
 **3.4 La polarità di `ombra`.** `A:201` chiama `ombra` un raster che vale 1 al sole (`A:232`:
@@ -258,9 +258,9 @@ diventa `illuminata`; `ombra_per_strato` tiene il suo verso, scritto nel comment
 
 Manca un modulo, o una funzione: la **maschera degli edifici** (rilievo 1.1).
 
-**Vocabolario.** Il resto rispetta `CONTEXT.md`: Ora, Corsa, Giornale, Muro, Stato termico,
+**Vocabolario.** Il resto rispetta `GLOSSARY.md`: Ora, Corsa, Giornale, Muro, Stato termico,
 Categoria di stress, UTCI estrapolata e «fuori intervallo» riservato all'inviluppo. `k_giu`,
-`k_su`, `l_giu` e `l_su` evitano `kdown` e gli altri nomi che `CONTEXT.md` scarta. `Postura`
+`k_su`, `l_giu` e `l_su` evitano `kdown` e gli altri nomi che `GLOSSARY.md` scarta. `Postura`
 attende la PR #53, che è ancora aperta.
 
 ---

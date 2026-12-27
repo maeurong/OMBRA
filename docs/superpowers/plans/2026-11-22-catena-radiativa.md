@@ -23,7 +23,7 @@ La spec copre tre strati, che sono anche i suoi tre seam di test. Ognuno è un p
 
 **Prima di cominciare** (fuori da questi piani, da Mario):
 
-- la PR [#53](https://github.com/maeurong/OMBRA/pull/53), con la voce Postura di `CONTEXT.md`, è unita: il piano C nomina `Postura` nel codice;
+- la PR [#53](https://github.com/maeurong/OMBRA/pull/53), con la voce Postura di `GLOSSARY.md`, è unita: il piano C nomina `Postura` nel codice;
 - la PR [#62](https://github.com/maeurong/OMBRA/pull/62), con `docs/ricerca/05-crate-rlib.md`, è unita: il task 5 di A la cita;
 - la ricerca `docs/ricerca/06-strato-python-monte.md` del ticket [#54](https://github.com/maeurong/OMBRA/issues/54) è unita: il piano B cita le sue righe per decidere dove `umep-solweig` coincide e dove diverge. Sul suo branch portava il prefisso `04-`, già preso da `04-stato-termico.md`, ed è entrata come `06-`.
 
@@ -36,7 +36,7 @@ Valgono per ogni task dei tre piani, che li danno per letti.
 - **`vendor/solweig/src` è prodotto di `estrai.py`**, `lib.rs` compreso: si cambia lo script, mai il file. Ogni regola dichiara un conteggio in `PROVENIENZA.toml` e lo script si ferma al primo che non torna. `cargo fmt -p ombra`, mai `--all`.
 - **Pin di monte**: `UMEP-dev/solweig@41840b74cd7c003f88dbde0c30fff736cb51bd5d` (v0.1.0b101), letto da `vendor/solweig/PROVENIENZA.toml`, mai riscritto a mano in un test.
 - **Ogni costante e formula portata cita la riga di `solweig` al pin** in un commento (`// solweig@41840b7 pysrc/solweig/physics/wallalgorithms.py:10`). Dove `umep-solweig` coincide, la sua riga sta accanto; dove diverge, una riga dice in cosa.
-- **Vocabolario di `CONTEXT.md`** nei nomi di tipi, funzioni, campi del Giornale e messaggi: Ora, Corsa, Giornale, Muro, Stato termico, Temperatura media radiante, Flusso radiativo, UTCI, Categoria di stress, Modello di cielo, Postura, Trasmissività lungo il raggio, Trasmissività verso il cielo, Chiome riunite, Strato di chioma. «Sky view factor» resta il nome dei due valori pubblicati e di nient'altro.
+- **Vocabolario di `GLOSSARY.md`** nei nomi di tipi, funzioni, campi del Giornale e messaggi: Ora, Corsa, Giornale, Muro, Stato termico, Temperatura media radiante, Flusso radiativo, UTCI, Categoria di stress, Modello di cielo, Postura, Trasmissività lungo il raggio, Trasmissività verso il cielo, Chiome riunite, Strato di chioma. «Sky view factor» resta il nome dei due valori pubblicati e di nient'altro.
 - **Le righe dei raster corrono da nord**: riga 0 è la più settentrionale, come in tutto il progetto.
 - **Stringhe**: ogni messaggio per l'utente sta in `src/lingua.rs`, nelle due istanze `ITALIANO` e `INGLESE`. I nomi dei comandi non si traducono.
 - **Codice, commenti e messaggi di commit in inglese**; documenti e file di dati in italiano.

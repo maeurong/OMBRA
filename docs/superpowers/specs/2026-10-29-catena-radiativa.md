@@ -3,7 +3,7 @@
 Destinazione della [mappa #29](https://github.com/maeurong/OMBRA/issues/29). Questo
 documento dice cosa si costruisce. Il perché di ogni scelta sta nel commento di
 risoluzione del ticket citato accanto, e negli ADR da [0003](../../adr/0003-catena-radiativa-e-cucitura-a-monte.md)
-a [0006](../../adr/0006-chiome-riunite.md). Le parole sono quelle di [`CONTEXT.md`](../../../CONTEXT.md).
+a [0006](../../adr/0006-chiome-riunite.md). Le parole sono quelle di [`GLOSSARY.md`](../../../GLOSSARY.md).
 I numeri di monte sono letti al pin `41840b7` (0.1.0b101).
 
 ## Il problema
@@ -226,7 +226,7 @@ un binario singolo, senza Python e senza librerie native.
   chioma copre la cella vale uno.
 - **La Trasmissività lungo il raggio è un raster per Ora**: il prodotto delle
   trasmissività degli Strati che il raggio attraversa. La produce la Derivazione
-  dalle ombre per Strato, come dice `CONTEXT.md`, e il passo la riceve al posto di
+  dalle ombre per Strato, come dice `GLOSSARY.md`, e il passo la riceve al posto di
   `psi`.
 
 ### Lo strato Python portato
@@ -382,7 +382,7 @@ fino alla 0.5.0.
 
 ### Vocabolario e lingua
 
-- Le parole nuove sono già in `CONTEXT.md`: Temperatura media radiante, Flusso
+- Le parole nuove sono già in `GLOSSARY.md`: Temperatura media radiante, Flusso
   radiativo, Muro, Stato termico, UTCI, Categoria di stress. **Postura** attende la
   PR [#53](https://github.com/maeurong/OMBRA/pull/53).
 - `comfort::fuori_intervallo` e `comfort::banda` si rinominano secondo il

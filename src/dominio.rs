@@ -1,6 +1,6 @@
 //! The domain types. This module reads nothing and computes nothing.
 //!
-//! Names come from CONTEXT.md and are binding: the domain speaks Italian, the
+//! Names come from GLOSSARY.md and are binding: the domain speaks Italian, the
 //! rest of the code speaks English.
 
 use serde::{Deserialize, Serialize};

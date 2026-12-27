@@ -26,7 +26,7 @@ altro:
 |---|---|---|
 | [`PRODUCT.md`](PRODUCT.md) | a chi serve, cosa deve fare, cosa è fuori | la skill `impeccable`, verbo `init` |
 | [`DESIGN.md`](DESIGN.md) | che faccia ha, e perché | la skill `hallmark`, blocco del sistema |
-| [`CONTEXT.md`](CONTEXT.md) | come si chiamano le cose | la skill `domain-modeling` |
+| [`GLOSSARY.md`](GLOSSARY.md) | come si chiamano le cose | la skill `domain-modeling` |
 | [`docs/adr/`](docs/adr/) | le decisioni costose da invertire | `domain-modeling`, con parsimonia |
 
 Cosa si costruisce, e in che forma, sta in [`docs/spec.md`](docs/spec.md).
@@ -41,7 +41,7 @@ né Periodi. Una **Corsa** è uno Scenario calcolato per un Periodo, e porta un
 Alberi possono averne una propria. La **Derivazione** trasforma gli oggetti nei
 raster che il **Motore** consuma.
 
-Definizioni e termini da evitare in [`CONTEXT.md`](CONTEXT.md). Usa quelle parole
+Definizioni e termini da evitare in [`GLOSSARY.md`](GLOSSARY.md). Usa quelle parole
 nel codice, nei commenti e nell'interfaccia: un sinonimo introdotto per comodità
 costa più di quanto risparmia.
 
@@ -136,7 +136,7 @@ repository in nessuna forma.
 ## Convenzioni
 
 Codice, commenti e messaggi di commit in **inglese**, tranne i nomi del dominio,
-che sono le parole di [`CONTEXT.md`](CONTEXT.md) e restano in italiano.
+che sono le parole di [`GLOSSARY.md`](GLOSSARY.md) e restano in italiano.
 Documentazione, file di dati, testi di issue e discussione in **italiano**: la
 mappa wayfinder e i suoi ticket sono discussione, e così sono sempre stati scritti.
 
