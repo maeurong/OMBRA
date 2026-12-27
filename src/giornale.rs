@@ -126,8 +126,20 @@ impl Ingresso {
 
 /// A path as the Impronta takes it: relative to `radice` when it lies under it,
 /// and `/` between the components whatever the platform writes.
+///
+/// On macOS and Linux an absolute path comes out with two slashes in front,
+/// `//meteo/perugia.epw`. Within one version the defect stays: corrected, it
+/// would give the Corse already run on such a file another Impronta. A new
+/// version changes every Impronta anyway.
 fn percorso_relativo(percorso: &Path, radice: &Path) -> String {
     let relativo = percorso.strip_prefix(radice).unwrap_or(percorso);
+    if cfg!(windows) {
+        // The drive and the `\` after it are two components, and joined below
+        // they would give `C:/\/meteo`: `PathBuf` puts them back together. No
+        // file name on Windows can hold a `\`.
+        let ricomposto: PathBuf = relativo.components().collect();
+        return ricomposto.to_string_lossy().replace('\\', "/");
+    }
     let pezzi: Vec<String> = relativo
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
