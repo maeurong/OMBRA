@@ -126,8 +126,20 @@ impl Ingresso {
 
 /// A path as the Impronta takes it: relative to `radice` when it lies under it,
 /// and `/` between the components whatever the platform writes.
+///
+/// On macOS and Linux an absolute path comes out with two slashes in front,
+/// `//meteo/perugia.epw`. Within one version the defect stays: corrected, it
+/// would give the Corse already run on such a file another Impronta. A new
+/// version changes every Impronta anyway.
 fn percorso_relativo(percorso: &Path, radice: &Path) -> String {
     let relativo = percorso.strip_prefix(radice).unwrap_or(percorso);
+    if cfg!(windows) {
+        // The drive and the `\` after it are two components, and joined below
+        // they would give `C:/\/meteo`: `PathBuf` puts them back together. No
+        // file name on Windows can hold a `\`.
+        let ricomposto: PathBuf = relativo.components().collect();
+        return ricomposto.to_string_lossy().replace('\\', "/");
+    }
     let pezzi: Vec<String> = relativo
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
@@ -589,4 +601,40 @@ pub fn somma_di_controllo(dati: &[u8]) -> String {
     }
 
     h.iter().map(|parola| format!("{parola:08x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A weather file shared between Progetti lies outside this one, and its
+    /// whole path goes into the Impronta.
+    #[test]
+    fn un_percorso_entra_nell_impronta_con_le_barre_in_avanti() {
+        let (radice, casi): (&str, &[(&str, &str)]) = if cfg!(windows) {
+            (
+                r"C:\progetto",
+                &[
+                    (r"C:\progetto\scenari\oggi.toml", "scenari/oggi.toml"),
+                    (r"C:\meteo\perugia.epw", "C:/meteo/perugia.epw"),
+                    ("C:/meteo/perugia.epw", "C:/meteo/perugia.epw"),
+                    (r"\\server\meteo\perugia.epw", "//server/meteo/perugia.epw"),
+                ],
+            )
+        } else {
+            (
+                "/progetto",
+                &[
+                    ("/progetto/scenari/oggi.toml", "scenari/oggi.toml"),
+                    ("/meteo/perugia.epw", "//meteo/perugia.epw"),
+                ],
+            )
+        };
+        for (percorso, atteso) in casi {
+            assert_eq!(
+                percorso_relativo(Path::new(percorso), Path::new(radice)),
+                *atteso
+            );
+        }
+    }
 }

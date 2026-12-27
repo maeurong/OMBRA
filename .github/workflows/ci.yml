@@ -14,8 +14,14 @@ env:
 
 jobs:
   verifica:
-    name: format, lint, test
-    runs-on: ubuntu-latest
+    name: format, lint, test (${{ matrix.sistema }})
+    strategy:
+      # A red on one system does not stop the others: what each has to say is
+      # the reason there are three.
+      fail-fast: false
+      matrix:
+        sistema: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.sistema }}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,8 +45,11 @@ jobs:
       # that need the real file carry `#[ignore]` and are reported as ignored
       # here — never as passed. Everything else, the synthetic models included,
       # runs for real.
+      #
+      # `--no-fail-fast`, or the first test file with a red would hide the ones
+      # after it.
       - name: Tests
-        run: cargo test -p ombra --all-features -- --nocapture
+        run: cargo test -p ombra --all-features --no-fail-fast -- --nocapture
 
       # Where the material is on disk — a developer machine, not this runner —
       # the checks that read it run by name:
