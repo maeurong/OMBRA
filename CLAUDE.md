@@ -6,12 +6,18 @@ riproducibile e citabile. Alternativa libera a ENVI-met.
 ## Dove stanno le decisioni
 
 **Le decisioni di progetto non sono nel codice.** Vivono nelle mappe wayfinder
-di `maeurong/OMBRA`, con i ticket come sub-issue: la **#1** per il nucleo
-(chiusa), la **#29** per la catena radiativa fino a Tmrt e UTCI (aperta). Prima di
-rispondere a una domanda di progetto, leggi quella pertinente: `gh issue view 1`,
-`gh issue view 29`. La risposta a
-un ticket chiuso sta nel suo commento di risoluzione, non nella mappa, che ne
-tiene solo il sunto.
+di `maeurong/OMBRA`, con i ticket come sub-issue: la **#1** per il prodotto e il
+nucleo (chiusa), la **#29** per la catena radiativa fino a Tmrt e UTCI (aperta).
+Prima di rispondere a una domanda di progetto, leggi la mappa pertinente:
+`gh issue view 1`, `gh issue view 29`. La risposta a un ticket chiuso sta nel suo
+commento di risoluzione, non nella mappa, che ne tiene solo il sunto.
+
+Le decisioni costose da invertire stanno anche negli ADR. Dove un ADR contraddice
+la #1 o un suo ticket, vale l'ADR: lo
+[0002](docs/adr/0002-vendoring-del-motore.md) sul Motore, lo
+[0003](docs/adr/0003-catena-radiativa-e-cucitura-a-monte.md) sulla cache dello
+*sky view factor*, lo [0004](docs/adr/0004-psi-per-cella.md) sulla trasmissività
+delle chiome, lo [0008](docs/adr/0008-app-locale.md) sull'interfaccia.
 
 Quattro documenti, quattro mestieri distinti. Non scriverne uno al posto di un
 altro:
@@ -23,13 +29,17 @@ altro:
 | [`CONTEXT.md`](CONTEXT.md) | come si chiamano le cose | la skill `domain-modeling` |
 | [`docs/adr/`](docs/adr/) | le decisioni costose da invertire | `domain-modeling`, con parsimonia |
 
+Cosa si costruisce, e in che forma, sta in [`docs/spec.md`](docs/spec.md).
+
 ## Il vocabolario è vincolante
 
-Un **Progetto** contiene una **Griglia**, uno o più **Scenari** e uno o più
-**Periodi**. Una **Corsa** è uno Scenario calcolato per un Periodo, e porta un
-**Giornale**. Dentro uno Scenario stanno **Edifici**, **Alberi**, **Superfici**,
-**Punti di osservazione**, ciascuno con la propria **Provenienza**. La
-**Derivazione** trasforma gli oggetti nei raster che il **Motore** consuma.
+Un **Progetto** contiene una **Griglia**, i **Punti di osservazione**, gli
+**Scenari** e i **Periodi**; appena costruito da un `.INX` non ha ancora né Punti
+né Periodi. Una **Corsa** è uno Scenario calcolato per un Periodo, e porta un
+**Giornale**. Dentro uno Scenario stanno il terreno, gli **Edifici**, gli
+**Alberi** e le **Superfici**. Lo Scenario ha una **Provenienza**, ed Edifici e
+Alberi possono averne una propria. La **Derivazione** trasforma gli oggetti nei
+raster che il **Motore** consuma.
 
 Definizioni e termini da evitare in [`CONTEXT.md`](CONTEXT.md). Usa quelle parole
 nel codice, nei commenti e nell'interfaccia: un sinonimo introdotto per comodità
@@ -38,27 +48,30 @@ costa più di quanto risparmia.
 **La regola che genera il resto** ([ADR 0001](docs/adr/0001-oggetti-e-raster.md)):
 si disegna in oggetti, si calcola in raster. Gli oggetti sono la verità, i raster
 sono derivati rigenerabili. Il Motore parla raster, quindi l'istinto sarà di
-tenere quelli come verità: è l'errore che l'ADR esiste per prevenire.
+tenere quelli come verità: è l'errore che l'ADR esiste per prevenire. Fa eccezione
+il terreno, che è un campo campionato: lo Scenario lo porta come un valore per
+cella.
 
 ## Ambiente
 
-Rust non è nel PATH:
+Se `cargo` non è nel PATH (con rustup sta in `~/.cargo/bin`, con Homebrew c'è già):
 
 ```bash
 export PATH=$HOME/.cargo/bin:$PATH
 cargo test
 ```
 
-Serve un linker C (`gcc` e `libc6-dev`): le macro procedurali di `serde` si
-compilano sempre per l'host, quindi senza linker non compila nemmeno un test.
-Su una macchina che non ce l'ha, `sudo apt-get install -y gcc libc6-dev`, da un
+Serve un linker C (su Debian e Ubuntu `gcc` e `libc6-dev`, su macOS gli strumenti
+a riga di comando di Xcode): le macro procedurali di `serde` si compilano sempre
+per l'host, quindi senza linker non compila nemmeno un test. Su una macchina
+Debian o Ubuntu che non ce l'ha, `sudo apt-get install -y gcc libc6-dev`, da un
 terminale vero — un prompt di password non compare dentro un agente.
 
 **Il codice vendorato non si formatta e non si corregge.** `vendor/solweig/` è
 codice di altri: `cargo fmt --all` ci entra dentro seguendo la dipendenza di
 percorso, quindi si usa `cargo fmt -p ombra`. Riformattarlo o correggerne gli
-avvisi renderebbe irriconciliabile il prossimo aggiornamento, e l'unica modifica
-ammessa è quella dichiarata in `vendor/solweig/PROVENIENZA.toml`.
+avvisi renderebbe irriconciliabile il prossimo aggiornamento, e le uniche modifiche
+ammesse sono quelle dichiarate in `vendor/solweig/PROVENIENZA.toml`.
 
 **E non si modifica a mano.** L'intera cartella `vendor/solweig/src` è prodotto di
 `estrai.py`, `lib.rs` compreso, e il lavoro `Vendor check` riesegue lo script sul
@@ -77,6 +90,10 @@ apre. Niente GDAL, niente PROJ, niente NetCDF, niente toolchain da installare.
 Prima di aggiungere una dipendenza, controlla su crates.io se tira dietro una
 libreria C.
 
+**L'interfaccia sarà un'applicazione locale.** Si scarica, si apre con un doppio
+clic e funziona senza rete, su Windows e macOS. Sostituisce la pagina nel browser
+([ADR 0008](docs/adr/0008-app-locale.md)).
+
 **Il colore è un'unità di misura.** L'interfaccia è carta, inchiostro, filetti e
 un solo inchiostro segnale. Non aggiungere colore alla grafica: ogni pixel
 colorato deve essere un dato. Regole in [`DESIGN.md`](DESIGN.md), valori in
@@ -87,12 +104,18 @@ AA, e una mappa termica è un'immagine di dati: ogni campo calcolato deve avere
 una vista tabellare alternativa.
 
 **Le stringhe non si annidano nel codice.** Interfaccia in italiano e inglese dal
-primo giorno. Ogni messaggio sta in [`src/lingua.rs`](src/lingua.rs), in un unico
-struct con due istanze costanti: un messaggio aggiunto a una lingua e dimenticato
-nell'altra non compila. I termini tecnici del dominio restano in inglese in
-entrambe le lingue — si dice *sky view factor*, non "fattore di vista del cielo" —
-e i nomi dei comandi non si traducono affatto, perché uno script scritto su una
-macchina deve girare su un'altra.
+primo giorno. Ogni messaggio dell'interfaccia sta in
+[`src/lingua.rs`](src/lingua.rs), in un unico struct con due istanze costanti: un
+messaggio aggiunto a una lingua e dimenticato nell'altra non compila. Fa eccezione
+il Giornale, che è sempre in italiano: i suoi testi, tranne il motivo di una Corsa
+fallita, stanno nel codice che lo scrive.
+
+Tmrt, UTCI e *sky view factor* restano uguali in entrambe le lingue: si dice *sky
+view factor*, non "fattore di vista del cielo". I nomi del dominio, come Progetto
+e Corsa, restano in italiano anche nei messaggi inglesi. Si traducono soltanto i
+Punti di osservazione (*observation points*) e i nomi delle dieci Categorie di
+stress (*extreme heat stress*). I nomi dei comandi non si traducono affatto,
+perché uno script scritto su una macchina deve girare su un'altra.
 
 ## Il caso di riferimento
 
@@ -112,7 +135,8 @@ repository in nessuna forma.
 
 ## Convenzioni
 
-Codice, commenti e messaggi di commit in **inglese**.
+Codice, commenti e messaggi di commit in **inglese**, tranne i nomi del dominio,
+che sono le parole di [`CONTEXT.md`](CONTEXT.md) e restano in italiano.
 Documentazione, file di dati, testi di issue e discussione in **italiano**: la
 mappa wayfinder e i suoi ticket sono discussione, e così sono sempre stati scritti.
 
