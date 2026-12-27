@@ -289,6 +289,31 @@ impl Default for ScelteDiProgetto {
     }
 }
 
+/// The thresholds the user chooses for the checks of the Giornale. Kept apart
+/// from [`ScelteDiProgetto`] because no result of a Corsa depends on them, and
+/// part of its Impronta all the same: the Giornale writes the one it used.
+///
+/// A misspelled key is an error, as in [`ScelteDiProgetto`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VerificheDiProgetto {
+    /// The degrees between the Motore's shadow and the geometric one past which
+    /// the Verifica del Motore raises its flag, from 4 to 45.
+    pub soglia_del_motore_gradi: f64,
+}
+
+// By hand: `valida` refuses the 0.0 a derived Default would give.
+impl Default for VerificheDiProgetto {
+    fn default() -> Self {
+        Self {
+            // 1.5° over the most a sound Motore strays under footprints along the
+            // axes of the Griglia, 3.5° (maeurong/OMBRA#75). Under slabs a few
+            // cells wide, turned from them, it strays further.
+            soglia_del_motore_gradi: 5.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Progetto {
     pub nome: String,
@@ -297,4 +322,5 @@ pub struct Progetto {
     pub scenari: Vec<Scenario>,
     pub periodi: Vec<Periodo>,
     pub scelte: ScelteDiProgetto,
+    pub verifiche: VerificheDiProgetto,
 }

@@ -504,7 +504,7 @@ use ombra::corsa::{self, CorsaError, Esito, Grandezza, NonAbbinato};
 use ombra::dominio::{
     Albero, Data, Edificio, FonteAltezza, Griglia, ModelloDiCielo, Periodo, Postura, Progetto,
     Provenienza, PuntoDiOsservazione, Rettangolo, ScelteDiProgetto, Scenario, Superficie,
-    TipoSuperficie,
+    TipoSuperficie, VerificheDiProgetto,
 };
 use ombra::lingua::ITALIANO;
 
@@ -553,6 +553,7 @@ fn progetto_di_prova(lato: usize, periodi: Vec<Periodo>) -> Progetto {
         }],
         periodi,
         scelte: ScelteDiProgetto::default(),
+        verifiche: VerificheDiProgetto::default(),
     }
 }
 
@@ -799,8 +800,10 @@ fn il_giornale_registra_ingressi_versioni_scelte_e_inviluppi() {
     // the sky two canopy layers share; 0.4.0 took the sun from upstream's SPA;
     // 0.5.0 carried the chain to Tmrt and UTCI. 0.6.0 subtracts the rotation of
     // the Griglia from the azimuth of the sun; 0.7.0 orients the Muri near the
-    // edge of the Griglia away from their Edificio.
-    assert_eq!(tabella["binario"]["versione"].as_str(), Some("0.7.0"));
+    // edge of the Griglia away from their Edificio. 0.8.0 changes no result: it
+    // gives the Verifica del Motore a section, and two Giornali of different
+    // shape do not carry the same version.
+    assert_eq!(tabella["binario"]["versione"].as_str(), Some("0.8.0"));
     assert_eq!(tabella["griglia"]["nx"].as_integer(), Some(6));
     assert_eq!(
         tabella["derivazione"]["celle_costruite"].as_integer(),
@@ -2259,13 +2262,13 @@ fn la_lunghezza_dell_ombra_torna_con_l_altezza_dell_edificio() {
     assert!(v.get("edificio").is_none() && v.get("ora").is_none());
 }
 
-/// The Ore with the sun at the centre of the Ora at 10° or more, from the sun
-/// the Giornale cites.
-fn ore_col_sole_alto(tabella: &toml::Table, periodo: &Periodo) -> i64 {
+/// The heights of the sun at the centre of the Ore, in degrees, where they are
+/// 10° or more, from the sun the Giornale cites.
+fn altezze_del_sole_alto(tabella: &toml::Table, periodo: &Periodo) -> Vec<f64> {
     let sole = tabella["sole"].as_table().unwrap();
     let numero = |chiave: &str| sole[chiave].as_float().unwrap();
     (0..periodo.ore)
-        .filter(|&ora| {
+        .map(|ora| {
             ombra::sole::posizione(
                 periodo.inizio,
                 f64::from(ora) + 0.5,
@@ -2276,9 +2279,14 @@ fn ore_col_sole_alto(tabella: &toml::Table, periodo: &Periodo) -> i64 {
             )
             .unwrap()
             .altezza_gradi
-                >= 10.0
         })
-        .count() as i64
+        .filter(|&altezza| altezza >= 10.0)
+        .collect()
+}
+
+/// How many Ore [`altezze_del_sole_alto`] finds.
+fn ore_col_sole_alto(tabella: &toml::Table, periodo: &Periodo) -> i64 {
+    altezze_del_sole_alto(tabella, periodo).len() as i64
 }
 
 /// The length check casts each Edificio alone on ideal flat ground, so the
@@ -2342,6 +2350,159 @@ fn su_terreno_in_pendio_si_misurano_tutti_gli_edifici() {
         verso["coppie_verificate"].as_integer().unwrap() > ore,
         "{verso}"
     );
+}
+
+/// On this Griglia a shadow of 12 cells reaches the edge: the Verifica del
+/// Motore has no pair to look at, says it did not run and leaves its flag down,
+/// where the checks of the direction and of the length would raise theirs.
+#[test]
+fn senza_ombre_di_dodici_celle_la_verifica_del_motore_si_dichiara_non_eseguita() {
+    let progetto = progetto_di_prova(21, vec![periodo("estate", 7, 15, 24)]);
+    let (_, rapporto) = scrivi_ed_esegui("motore-non-eseguita", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let v = tabella["verifica_motore"].as_table().unwrap();
+    assert_eq!(v["eseguita"].as_bool(), Some(false), "{v}");
+    assert_eq!(v["coppie_verificate"].as_integer(), Some(0), "{v}");
+    assert!(!v.contains_key("scarto_massimo_gradi"), "{v}");
+    assert!(!v.contains_key("scarto_medio_gradi"), "{v}");
+    assert_eq!(v["bandiera"].as_bool(), Some(false), "{v}");
+}
+
+/// A winter day on cells of 2 m, and one Edificio 10 m high over 10 × 10 cells:
+/// under a low sun it casts 12 cells and more, inside the Griglia.
+fn progetto_con_ombre_di_dodici_celle() -> Progetto {
+    let mut progetto = progetto_di_prova(81, vec![periodo("inverno", 1, 15, 24)]);
+    progetto.griglia.passo_m = 2.0;
+    progetto.scelte.modello_di_cielo = ModelloDiCielo::Isotropo;
+    progetto.scenari[0].edifici[0].impronta = vec![Rettangolo {
+        x_min_m: 70.0,
+        y_min_m: 40.0,
+        x_max_m: 90.0,
+        y_max_m: 60.0,
+    }];
+    progetto
+}
+
+/// Twelve cells of expected shadow, not twelve metres: on cells of 2 m, the
+/// shadows from 6 to 12 cells long are left out, though this Edificio is wide
+/// enough to tell the direction of the longest of them. The threshold is the
+/// Progetto's.
+#[test]
+fn la_verifica_del_motore_guarda_le_ombre_da_dodici_celle_in_su() {
+    let mut progetto = progetto_con_ombre_di_dodici_celle();
+    progetto.verifiche.soglia_del_motore_gradi = 6.5;
+    let (_, rapporto) = scrivi_ed_esegui("motore-dodici-celle", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let ombre: Vec<f64> = altezze_del_sole_alto(&tabella, &progetto.periodi[0])
+        .iter()
+        .map(|altezza| 10.0 / altezza.to_radians().tan() / 2.0)
+        .collect();
+    let lunghe = ombre.iter().filter(|&&celle| celle >= 12.0).count();
+    assert!(lunghe > 0, "{ombre:?}");
+    assert!(
+        ombre.iter().any(|celle| (9.5..12.0).contains(celle)),
+        "{ombre:?}"
+    );
+    let v = tabella["verifica_motore"].as_table().unwrap();
+    assert_eq!(v["eseguita"].as_bool(), Some(true), "{v}");
+    assert_eq!(
+        v["coppie_verificate"].as_integer(),
+        Some(lunghe as i64),
+        "{ombre:?}: {v}"
+    );
+    assert_eq!(v["soglia_gradi"].as_float(), Some(6.5), "{v}");
+    assert_eq!(v["bandiera"].as_bool(), Some(false), "{v}");
+}
+
+/// The geometric shadow is drawn in cells of 2 m, as the Motore's: drawn in
+/// cells of 1 m, twice as long, it raised the flag under this slab of 20 by 3
+/// cells with a sound Motore.
+#[test]
+fn su_celle_di_due_metri_un_motore_sano_non_alza_la_bandiera() {
+    let mut progetto = progetto_con_ombre_di_dodici_celle();
+    progetto.scenari[0].edifici[0].impronta = vec![Rettangolo {
+        x_min_m: 60.0,
+        y_min_m: 48.0,
+        x_max_m: 100.0,
+        y_max_m: 54.0,
+    }];
+    let (_, rapporto) = scrivi_ed_esegui("motore-due-metri", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let v = tabella["verifica_motore"].as_table().unwrap();
+    assert_eq!(v["eseguita"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["bandiera"].as_bool(), Some(false), "{v}");
+}
+
+/// Two Edifici that share cells: the Derivazione may have taken the height of
+/// either there, so the shadow of neither is held against its geometry.
+#[test]
+fn la_verifica_del_motore_non_guarda_gli_edifici_sovrapposti() {
+    let mut progetto = progetto_con_ombre_di_dodici_celle();
+    let edifici = &mut progetto.scenari[0].edifici;
+    let mut gemello = edifici[0].clone();
+    gemello.impronta[0].x_min_m += 2.0;
+    gemello.impronta[0].x_max_m += 2.0;
+    edifici.push(gemello);
+    let (_, rapporto) = scrivi_ed_esegui("motore-sovrapposti", &progetto);
+    let tabella = rileggi(&rapporto.corse[0].giornale);
+    let lunghezza = tabella["verifica_lunghezza_ombra"].as_table().unwrap();
+    assert!(
+        lunghezza["coppie_sovrapposte"].as_integer() > Some(0),
+        "{lunghezza}"
+    );
+    let v = tabella["verifica_motore"].as_table().unwrap();
+    assert_eq!(v["coppie_verificate"].as_integer(), Some(0), "{v}");
+}
+
+/// The flag of a whole Corsa, and the pair it names. Under this Edificio a
+/// sound Motore passes no threshold a Progetto may set, so this one is under
+/// any scarto: in memory alone, where nothing refuses it.
+#[test]
+fn la_bandiera_del_motore_dice_quale_edificio_e_quale_ora() {
+    let mut progetto = progetto_con_ombre_di_dodici_celle();
+    // Edificio 0, 3 m high, never casts 12 cells: the first pair is of the other.
+    let edifici = &mut progetto.scenari[0].edifici;
+    let mut basso = edifici[0].clone();
+    basso.altezza_m = 3.0;
+    basso.impronta[0].x_min_m -= 50.0;
+    basso.impronta[0].x_max_m -= 50.0;
+    edifici.insert(0, basso);
+    progetto.verifiche.soglia_del_motore_gradi = -1.0;
+    let dir = tempdir_di_prova("motore-bandiera-meteo");
+    let epw = ombra::meteo::Epw::leggi(&scrivi_epw_di(&dir, 1.0, 1, &due_giorni("0"))).unwrap();
+    let esito = esegui_su(&progetto, &epw, "motore-bandiera");
+    let tabella = rileggi(&esito.giornale);
+    let v = tabella["verifica_motore"].as_table().unwrap();
+    assert_eq!(v["bandiera"].as_bool(), Some(true), "{v}");
+    assert_eq!(v["edificio"].as_integer(), Some(1), "{v}");
+    // The first Ora with the sun at 10° or more.
+    assert_eq!(
+        v["ora"].as_str(),
+        Some("2021-01-15T09:00+01:00/PT1H"),
+        "{v}"
+    );
+    assert!(v["scarto_massimo_gradi"].as_float() > Some(0.0), "{v}");
+}
+
+/// Bastia with a sound Motore: the pairs were counted, and their greatest
+/// scarto measured, on the two Periodi of the reference case.
+#[test]
+fn a_bastia_il_motore_concorda_con_la_geometria() {
+    for (nome, tabella, coppie) in [
+        ("estate", &giornale_di_bastia(), 6),
+        ("inverno", giornale_di_bastia_inverno(), 22),
+    ] {
+        let v = tabella["verifica_motore"].as_table().unwrap();
+        assert_eq!(
+            v["coppie_verificate"].as_integer(),
+            Some(coppie),
+            "{nome}: {v}"
+        );
+        let massimo = v["scarto_massimo_gradi"].as_float().unwrap();
+        assert!(massimo <= 1.5, "{nome}: {v}");
+        assert_eq!(v["soglia_gradi"].as_float(), Some(5.0), "{nome}: {v}");
+        assert_eq!(v["bandiera"].as_bool(), Some(false), "{nome}: {v}");
+    }
 }
 
 /// Two Edifici of very different heights on flat ground: each shadow is
@@ -2873,44 +3034,31 @@ fn ogni_punto_di_osservazione_porta_il_suo_sky_view_factor() {
     );
 }
 
-/// Same objects, same files, one choice apart: a different Corsa. Run through
-/// `esegui` with the same `ingressi` and not `esegui_progetto`, because the
-/// latter reads the manifesto as an input and would pass with no code at all.
+/// Same objects, same files, one choice or one threshold apart: a different
+/// Corsa. Run through `esegui` with the same `ingressi` and not
+/// `esegui_progetto`, because the latter reads the manifesto as an input and
+/// would pass with no code at all.
 #[test]
-fn ogni_scelta_cambia_l_impronta() {
+fn ogni_scelta_e_ogni_soglia_cambiano_l_impronta() {
     let base = progetto_di_prova(8, vec![periodo("estate", 7, 15, 2)]);
-    let varianti = [
-        (
-            "modello di cielo",
-            ScelteDiProgetto {
-                modello_di_cielo: ModelloDiCielo::Isotropo,
-                ..ScelteDiProgetto::default()
-            },
-        ),
-        (
-            "postura",
-            ScelteDiProgetto {
-                postura: Postura::Seduta,
-                ..ScelteDiProgetto::default()
-            },
-        ),
-        (
-            "soglia del muro",
-            ScelteDiProgetto {
-                soglia_del_muro_m: 2.5,
-                ..ScelteDiProgetto::default()
-            },
-        ),
+    type Cambio = fn(&mut Progetto);
+    let varianti: [(&str, Cambio); 4] = [
+        ("modello di cielo", |p| {
+            p.scelte.modello_di_cielo = ModelloDiCielo::Isotropo;
+        }),
+        ("postura", |p| p.scelte.postura = Postura::Seduta),
+        ("soglia del muro", |p| p.scelte.soglia_del_muro_m = 2.5),
+        ("soglia del motore", |p| {
+            p.verifiche.soglia_del_motore_gradi = 6.0;
+        }),
     ];
     // A real weather file: the Corsa must succeed, so the Impronta is compared
     // between Corse that ran and not between Corse that stopped.
     let dir_meteo = tempdir_di_prova("scelte-meteo");
     let epw = ombra::meteo::Epw::leggi(&scrivi_epw(&dir_meteo, 1.0)).unwrap();
-    let impronta_con = |nome: &str, scelte: ScelteDiProgetto| {
-        let progetto = Progetto {
-            scelte,
-            ..base.clone()
-        };
+    let impronta_con = |nome: &str, cambia: Cambio| {
+        let mut progetto = base.clone();
+        cambia(&mut progetto);
         let raster = ombra::derivazione::deriva(
             &progetto.griglia,
             &progetto.scenari[0],
@@ -2931,12 +3079,12 @@ fn ogni_scelta_cambia_l_impronta() {
         assert_eq!(errore_di(&esito), None, "la Corsa di prova deve riuscire");
         esito.impronta
     };
-    let predefinita = impronta_con("scelte-base", ScelteDiProgetto::default());
-    for (nome, scelte) in varianti {
+    let predefinita = impronta_con("scelte-base", |_| {});
+    for (nome, cambia) in varianti {
         assert_ne!(
             predefinita,
-            impronta_con("scelte-variante", scelte),
-            "la scelta «{nome}» non entra nell'Impronta"
+            impronta_con("scelte-variante", cambia),
+            "«{nome}» non entra nell'Impronta"
         );
     }
 }
@@ -4095,9 +4243,15 @@ fn le_verifiche_dell_ombra_dicono_lo_stesso_se_si_gira_la_griglia_o_il_modello()
         progetto.scenari[0].edifici = edifici_di(edifici);
         let (_, rapporto) = scrivi_ed_esegui(nome, &progetto);
         let tabella = rileggi(&rapporto.corse[0].giornale);
-        ["verifica_ombra", "verifica_lunghezza_ombra"].map(|sezione| {
+        [
+            "verifica_ombra",
+            "verifica_lunghezza_ombra",
+            "verifica_motore",
+        ]
+        .map(|sezione| {
             let v = tabella[sezione].clone();
-            // A check that never ran raises it.
+            // Each looked at some pair, and found nothing over its threshold.
+            assert!(v["coppie_verificate"].as_integer() > Some(0), "{nome}: {v}");
             assert_eq!(v["bandiera"].as_bool(), Some(false), "{nome}: {v}");
             v
         })

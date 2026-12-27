@@ -12,7 +12,7 @@ use crate::comfort::{self, CategoriaDiStress, LimiteSuperato, SOGLIE_DELLE_CATEG
 use crate::derivazione::{self, DerivazioneError, Raster, RasterDiScenario, Stagione};
 use crate::dominio::{
     Data, FonteAltezza, Griglia, ModelloDiCielo, Periodo, Postura, Progetto, ScelteDiProgetto,
-    Scenario,
+    Scenario, VerificheDiProgetto,
 };
 use crate::giornale::{
     arrotonda, conta_provenienza, inviluppo, inviluppo_per_ora, Giornale, GiornaleError, Impronta,
@@ -32,7 +32,7 @@ use crate::{scalari, stato_termico, suolo};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::ops::{Range, RangeInclusive};
+use std::ops::{ControlFlow, Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -58,6 +58,12 @@ const SCARTO_AMMESSO_GRADI: f64 = 45.0;
 /// down to 0.61, and a Motore with `passo_m` doubled stands only 0.098 away
 /// from it (Bastia with the rotation of the Griglia at zero, maeurong/OMBRA#71).
 const CELLE_MINIME_DELL_OMBRA: f64 = 4.0;
+
+/// Shortest expected shadow, in cells, that the Verifica del Motore looks at.
+/// With a sound Motore, under footprints along the axes of the Griglia, the
+/// scarto reaches 5.5° from 8 to 12 cells, past the default threshold of 5°,
+/// and 3.5° from 12 up (`src/corsa/prove/banco_del_motore.rs`).
+const CELLE_MINIME_PER_IL_MOTORE: f64 = 12.0;
 
 /// Range of measured over expected shadow length, each Edificio cast alone on
 /// ideal flat ground. Measured on the Bastia Progetto with `ITA_Perugia.161810_IGDG.epw`
@@ -514,9 +520,6 @@ struct VerificaOmbra {
     notte_tutta_in_ombra: bool,
     scarto_massimo_gradi: f64,
     scarto_medio_gradi: f64,
-    coppie_geometriche: usize,
-    scarto_geometrico_massimo_gradi: f64,
-    scarto_geometrico_medio_gradi: f64,
     altezza_minima_gradi: f64,
     scarto_ammesso_gradi: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -547,6 +550,27 @@ struct VerificaLunghezzaOmbra {
     ora: Option<String>,
     bandiera: bool,
     nota: &'static str,
+}
+
+/// The shadow the Motore casts for each Edificio alone, its direction against
+/// the geometry.
+#[derive(Serialize)]
+struct VerificaMotore {
+    /// False without a pair to look at: the flag then stays down, and this says
+    /// that nobody looked.
+    eseguita: bool,
+    coppie_verificate: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scarto_massimo_gradi: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scarto_medio_gradi: Option<f64>,
+    soglia_gradi: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edificio: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ora: Option<String>,
+    bandiera: bool,
+    nota: String,
 }
 
 /// The step's own shadow against OMBRA's, cell by cell.
@@ -949,13 +973,14 @@ fn utci_citata(celle_ora_estrapolate: CelleEstrapolate) -> UtciCitata {
 }
 
 /// The parameters the Impronta is taken over: everything that decides the
-/// answer and is not already an input file.
+/// answer, or what the Giornale says of it, and is not already an input file.
 #[derive(Serialize)]
 struct Parametri<'a> {
     griglia: &'a Griglia,
     scenario: &'a Scenario,
     periodo: &'a Periodo,
     scelte: &'a ScelteDiProgetto,
+    verifiche: &'a VerificheDiProgetto,
 }
 
 // ---------------------------------------------------------------------------
@@ -1111,8 +1136,8 @@ const NOTA_DEL_SOLE: &str = "posizione solare dallo SPA di solweig (NREL/TP-560-
     portato in OMBRA e non chiesto al Motore. Lo SPA conta l'azimut dal nord vero, in senso \
     orario. rotazione_applicata_gradi dice a quanti gradi dal nord vero, in senso orario, \
     punta l'asse y della Griglia: la Corsa la sottrae all'azimut e riporta il risultato fra 0 \
-    e 360. Ombre, passo e verifiche leggono l'azimut contato da quell'asse. La verifica \
-    dell'ombra controlla il verso delle righe e la convenzione dell'azimut, non il sole né la \
+    e 360. Ombre, passo e verifiche leggono l'azimut contato da quell'asse. La Verifica \
+    del Motore controlla il verso delle righe e la convenzione dell'azimut, non il sole né la \
     rotazione: se nel Progetto la rotazione è scritta male, può accorgersene solo chi legge. \
     L'Ora k di un Periodo, contata da zero, va da k a k + 1 ore dopo la mezzanotte del primo \
     giorno, nel fuso scritto in fuso_ore. \
@@ -1127,8 +1152,8 @@ const NOTA_DEL_FILE_METEO: &str = ". Le ore di un file EPW sono in ora solare tu
 const FONTE_FILE_METEO: &str = "file meteo";
 
 const NOTA_DEL_VERSO: &str =
-    "Il verso dell'ombra di ogni Edificio, misurato in due modi per ogni coppia \
-    Edificio-Ora con il sole a 10° o più. Il primo, scarto_massimo_gradi, \
+    "Il verso dell'ombra di ogni Edificio, misurato per ogni coppia Edificio-Ora \
+    con il sole a 10° o più. La verifica \
     confronta l'ombra della Corsa con l'ombra attesa, cioè l'Edificio proiettato \
     da solo dal calcolo delle ombre del Motore nella finestra di \
     [verifica_lunghezza_ombra]: lo scarto è l'angolo, visto dal centro \
@@ -1139,72 +1164,14 @@ const NOTA_DEL_VERSO: &str =
     che il terreno da solo mette in ombra e i tetti di altri Edifici dove l'ombra \
     non arriva. Un tetto conta quando un raggio del Motore partito dall'impronta \
     ci arriva sopra la sua quota, con gli stessi passi del calcolo delle ombre. La \
-    soglia è scarto_ammesso_gradi, 45°. Il primo modo vede un sole sbagliato nella \
+    soglia è scarto_ammesso_gradi, 45°. La verifica vede un sole sbagliato nella \
     sola Corsa: a Bastia, sul file meteo di Perugia, nello stato di fatto, con \
     la rotazione della Griglia a zero e l'azimut del sole della Corsa spostato di \
     +5, -5, +10, -10, +15, -15, +20, \
     -20, +30 e -30° lo scarto massimo arriva d'estate a 15, 18, 24, 36, 32, 79, \
     64, 81, 90 e 94°, d'inverno a 17, 13, 28, 24, 38, 33, 42, 41, 44,8 e 49°. \
     D'estate la bandiera si alza da -15° e da +20°, d'inverno solo con -30°: +30° \
-    resta a 44,8°, sotto la soglia. Il secondo modo, \
-    scarto_geometrico_massimo_gradi, è informativo: si scrive nel Giornale e non \
-    alza mai la bandiera. Confronta l'ombra che il Motore proietta per l'Edificio \
-    da solo con l'ombra geometrica di un prisma alto quanto l'Edificio sulla sua \
-    impronta, su un suolo piano: l'impronta trascinata in senso opposto al sole, \
-    calcolata sulla geometria continua e senza il Motore. Lo scarto è il giro \
-    dell'azimut che sovrappone meglio l'ombra geometrica a quella del Motore, cioè \
-    che lascia la minore area coperta da una sola delle due. A ogni giro l'ombra \
-    geometrica prende la lunghezza che si sovrappone meglio fra 0,65 e 1,15 volte \
-    quella attesa, le lunghezze che [verifica_lunghezza_ombra] lascia passare: \
-    un'ombra del Motore più corta o più lunga di una cella sposta la lunghezza, \
-    non il giro. Il giro si cerca fino a 45° da una parte e dall'altra ogni 3°, \
-    poi ogni 0,5° fino a 3° attorno al migliore: la risoluzione è 0,5° e un giro \
-    trovato vale al più 48°; se il giro migliore non copre nessuna cella del \
-    Motore lo scarto è 180°. \
-    scarto_geometrico_medio_gradi dà la media degli scarti, coppie_geometriche il \
-    numero delle coppie misurate, a parte dagli altri contatori. Il secondo modo \
-    misura solo le coppie che [verifica_lunghezza_ombra] misura, e fra queste solo \
-    quelle in cui il verso si distingue: l'ombra geometrica, girata di 12° da una \
-    parte o dall'altra, deve scostarsi da sé stessa di almeno 20 celle. Con ombre \
-    fino a 34 celle e l'azimut ogni 5°, un quadrato di 3 celle di lato non si \
-    misura con ombre sotto le 10 celle e si misura con ogni azimut da 12 celle in \
-    su; uno di 10 celle non si misura sotto 6,5 celle e si misura con ogni azimut \
-    da 9,5; uno di 30 celle si misura con qualche azimut da 4 celle e con ogni \
-    azimut da 6,75. Non si misura nemmeno una coppia in cui 0,65 volte la \
-    lunghezza attesa, in celle, supera la somma delle righe e delle colonne della \
-    Griglia: [verifica_lunghezza_ombra] la segnala già, con un rapporto sotto \
-    0,65. \
-    Senza nessun errore lo scarto arriva al più a 9°, su un banco \
-    di 430 impronte: rettangoli fino a 100 per 100 celle, L, U, T, Z e corti con \
-    il lato da 6 a 100 celle e i bracci spessi da 2 a 16, L con i bracci diversi e \
-    due blocchi staccati, alte 3, 6, 10, 20 e 40 m, a passo 1 e 2 m, con il sole \
-    da 10° a 75° ogni 5° e l'azimut ogni 5°, con ombre fino a 70 celle. Il massimo \
-    è 8,5° per L, T, U, Z e corti, e ciascuna lo tocca su un'impronta larga 90 \
-    celle, alta 3 m a passo 1 m, con il sole a 35°, l'azimut a 26,3° e un'ombra di \
-    4,28 celle; 9° per le L con i bracci diversi, su una con i bracci lunghi 100 e \
-    10 celle e spessi 2 e l'azimut a 121,3°, e per i rettangoli, su uno di 5 per \
-    100 celle con l'azimut a 31,3°, tutti e due alti 20 m a passo 1 m con il sole \
-    a 65° e un'ombra di 9,33 celle; 3° per i due blocchi staccati. È una misura, \
-    non un limite garantito. Il criterio toglie alcuni casi da 8,5° e 9°, e la \
-    soglia passa vicina: su una T con il lato di 16 celle e i bracci spessi 3 \
-    restano due casi da 8,5°, e in uno girare l'ombra di 12° costa 20,04 celle; \
-    se ne tolgono quattro, e uno ne costa 19,63. \
-    Sullo stesso banco l'angolo fra i centri \
-    delle due ombre, misurato solo con i centri ad almeno 6 celle, arrivava a \
-    36,19° sulle L, 41,36° sulle L con i bracci diversi, 23,81° sulle T, 23,32° \
-    sulle U, 18,6° sulle Z, 7,87° su corti e rettangoli e 2,34° sui due blocchi \
-    staccati. Delle 2.848.320 coppie del banco quel criterio ne misurava \
-    2.353.902, questo ne misura 2.608.575: più su L, U, T, Z e corti, meno sui \
-    rettangoli. Il secondo modo vede un errore dentro il calcolo delle ombre del \
-    Motore, che sposta insieme l'ombra della Corsa e quella attesa e che il primo \
-    modo per questo non vede: a Bastia, nello stato di fatto, con la rotazione \
-    della Griglia a zero e l'azimut \
-    spostato dentro il Motore di +5, -5, +10, -10, +15, -15, +20, -20, +30 e -30°, \
-    lo scarto geometrico massimo arriva d'estate a 7,5, 8,5, 10,5, 13, 18, 17, \
-    21,5, 22, 32,5 e 33°, d'inverno a 7,5, 6, 12, 12, 17,5, 18, 22, 21,5, 32 e \
-    32,5°. Senza errore resta a 2° d'estate, su 20 delle 36 coppie, e a 2,5° \
-    d'inverno, su 26 delle 34: un errore di 5° resta sotto il massimo del banco, \
-    uno di 10° lo supera. Si misurano le coppie che \
+    resta a 44,8°, sotto la soglia. Si misurano le coppie che \
     [verifica_lunghezza_ombra] misura, e le altre si contano a parte con gli \
     stessi nomi e la stessa regola: coppie_corte, coppie_al_bordo, \
     coppie_senza_impronta, coppie_sovrapposte. Una coppia con l'ombra attesa che \
@@ -1213,27 +1180,27 @@ const NOTA_DEL_VERSO: &str =
     conta quelle con l'ombra attesa che cade anche solo in parte dove il terreno \
     da solo fa ombra, perché lì l'ombra dell'Edificio si confonde con quella del \
     rilievo; e coppie_coperte conta quelle a cui restano meno di 4 celle d'ombra \
-    attesa fra quelle che il primo modo conta, o con il centro di quelle celle sul \
+    attesa fra quelle che la verifica conta, o con il centro di quelle celle sul \
     centro dell'impronta, perché allora non c'è un verso da confrontare. Succede \
     accanto a un Edificio più alto o alto quasi quanto il suo, e quando la \
     Derivazione schiaccia l'Edificio e l'ombra attesa resta vuota: quel caso \
     [verifica_lunghezza_ombra] lo segnala con rapporto 0. Le esclusioni non \
     leggono l'ombra della Corsa, ma l'ombra attesa viene dallo stesso calcolo \
     delle ombre del Motore: un errore lì dentro cambia anche l'ombra attesa e può \
-    spostare le coppie fra i contatori. I sette contatori del primo modo sommano \
+    spostare le coppie fra i contatori. I sette contatori sommano \
     le stesse coppie dei cinque di [verifica_lunghezza_ombra]. Un Edificio \
-    misurato nel primo modo a cui non resta nessuna cella d'ombra della Corsa ha \
+    misurato a cui non resta nessuna cella d'ombra della Corsa ha \
     scarto 180°, perché un sole che porta l'ombra altrove non deve passare \
-    inosservato. La bandiera si alza alla prima coppia oltre la soglia del primo \
-    modo: edificio e ora dicono quale, contando gli Edifici da zero. Si alza anche \
+    inosservato. La bandiera si alza alla prima coppia oltre la soglia: \
+    edificio e ora dicono quale, contando gli Edifici da zero. Si alza anche \
     quando di notte il Motore illumina almeno una cella della Griglia, e quando \
-    il primo modo non \
-    misura nessuna coppia, perché una verifica non eseguita non è una verifica \
+    nessuna coppia è misurata, perché una verifica non eseguita non è una verifica \
     passata: senza Edifici o senza Ore con il sole a 10° o più la causa sta nel \
     Progetto stesso, con tutte le coppie escluse la dicono i sei contatori a \
     parte. Quello che [verifica_ombra] e [verifica_lunghezza_ombra] non colgono: \
-    un errore dentro il calcolo delle ombre del Motore, che il secondo modo misura \
-    senza alzare la bandiera; un modello specchiato all'ingresso, perché il Motore \
+    un errore d'azimut dentro il calcolo delle ombre del Motore, che sposta \
+    insieme l'ombra della Corsa e quella attesa: lo cerca [verifica_motore]; \
+    un modello specchiato all'ingresso, perché il Motore \
     e le verifiche leggono lo stesso raster, e lo difendono i test di \
     tests/da_inx.rs; un passo della Griglia sbagliato, che non cambia il verso \
     dell'ombra e che [verifica_lunghezza_ombra] usa sia per proiettare l'ombra sia \
@@ -1243,6 +1210,79 @@ const NOTA_DEL_VERSO: &str =
     bandiera; un azimut sbagliato prima di tutte e due, per un errore nel calcolo \
     del sole o per una rotazione della Griglia scritta male nel Progetto: quella \
     applicata sta in [sole], in rotazione_applicata_gradi";
+
+/// What `[verifica_motore]` says in the Giornale of a Corsa with that threshold.
+fn nota_del_motore(soglia_gradi: f64) -> String {
+    let soglia = soglia_gradi.to_string().replace('.', ",");
+    format!(
+        "La direzione dell'ombra che il Motore proietta per ogni Edificio da solo, \
+         confrontata con quella che la geometria prevede: l'ombra di un prisma alto quanto \
+         l'Edificio sulla sua impronta, su un suolo piano, cioè l'impronta trascinata in \
+         senso opposto al sole, calcolata sulla geometria continua e senza il Motore. Lo \
+         scarto è il giro dell'azimut, contato senza segno, che sovrappone meglio l'ombra \
+         geometrica a quella del Motore, cioè che lascia la minore area coperta da una sola \
+         delle due. A ogni giro l'ombra geometrica prende la lunghezza che si sovrappone \
+         meglio fra 0,65 e 1,15 volte quella attesa, che è l'altezza dell'Edificio divisa \
+         per la tangente dell'altezza del sole. Sono le lunghezze che \
+         [verifica_lunghezza_ombra] lascia passare: un'ombra del Motore più corta o più \
+         lunga di una cella sposta la lunghezza, non il giro. Il giro si cerca ogni 0,5°, \
+         fino a 48° da una parte e dall'altra. Se il giro migliore non copre nessuna cella \
+         del Motore lo scarto è 180°. La soglia in uso è {soglia}°. La sceglie l'utente per \
+         l'intero Progetto, da 4 a 45°, con soglia_del_motore_gradi nella sezione \
+         [verifiche] di progetto.toml; se manca vale 5°. La bandiera si alza alla prima \
+         coppia Edificio-Ora con lo scarto oltre la soglia: edificio e ora dicono quale, \
+         contando gli Edifici da zero. Una bandiera alzata dice che il Motore e la \
+         geometria non concordano; dallo scarto non si capisce quale dei due sbaglia. Si \
+         guardano le coppie che [verifica_lunghezza_ombra] misura, quindi con il sole a 10° \
+         o più, ma solo con l'ombra attesa lunga almeno 12 celle e con il verso \
+         riconoscibile: girando l'ombra geometrica di 12°, da una parte e dall'altra, \
+         l'area coperta da una sola delle due posizioni deve crescere di almeno 20 celle. \
+         Le ombre sotto le 12 celle non si guardano, perché lì lo scarto cresce anche con \
+         il Motore sano. Non si guardano nemmeno le coppie senza ombra del Motore e quelle \
+         in cui 0,65 volte la lunghezza attesa, in celle, supera la somma delle righe e \
+         delle colonne della Griglia: [verifica_lunghezza_ombra] le segnala già, con un \
+         rapporto sotto 0,65. coppie_verificate conta le coppie guardate. Se non c'è \
+         nemmeno una coppia da guardare, la verifica non è stata eseguita: il campo \
+         eseguita vale false, gli scarti mancano e la bandiera resta giù, al contrario di \
+         quelle di [verifica_ombra] e [verifica_lunghezza_ombra]. Può succedere a un \
+         Progetto sano: con Edifici di 3 m e il passo di 2 m le 12 celle non si raggiungono \
+         mai. Con il Motore sano lo scarto arriva al più a 3,5° su un banco di 430 impronte \
+         con i lati paralleli agli assi della Griglia e ombre da 12 a 70 celle: rettangoli \
+         fino a 100 per 100 celle; L, U, T, Z e impronte a corte con il lato da 6 a 100 \
+         celle e i bracci spessi da 2 a 16; L con i bracci diversi; due blocchi staccati. \
+         Gli Edifici sono alti 3, 6, 10, 20 e 40 m, il passo è di 1 e 2 m, il sole va da \
+         10° a 75° ogni 5° e l'azimut cambia ogni 5°. Con le impronte girate rispetto a \
+         quegli assi lo scarto del Motore sano può essere più grande, ma di rado. Su \
+         stecche lunghe 45, 60 e 90 celle, girate di 10°, 17,5°, 25° e 45°, con ombre da 12 \
+         a 14 celle e l'azimut ogni 2,5°, arriva a 3,5° se sono larghe da 6 a 12 celle. Se \
+         sono larghe da 2 a 4 arriva a 7,5°, e supera i 5° in 4 coppie su 20.036: l'ombra \
+         di una stecca così sottile è una striscia lungo il fianco, e un'ombra più corta e \
+         più girata copre quasi le stesse celle. Con un Edificio di questa forma la \
+         bandiera può alzarsi anche se il Motore è sano. Sono misure, non limiti garantiti: \
+         il banco non copre tutte le forme. Su 167 delle 430 impronte, con l'azimut ogni \
+         15°, il sole è stato girato nel solo Motore di 2,5°, 5°, 7,5°, 10°, 15°, 20° e \
+         30°, da una parte e dall'altra. Il più piccolo di questi errori che la verifica \
+         vede in almeno il 95% delle coppie, con ombre da 12 a 20 celle, da 20 a 40 e da 40 \
+         a 70, è di 7,5°, 7,5° e 5° con la soglia a 4°; di 7,5° in tutte e tre le fasce con \
+         la soglia a 5°; di 10°, 7,5° e 7,5° con la soglia a 6°. Per le altre soglie non è \
+         misurato. Se il Motore sbaglia di molto l'azimut, fino a proiettare l'ombra dalla \
+         parte opposta, lo scarto può essere piccolo e la bandiera può restare giù: dentro \
+         una corte, o lungo un fianco, le due ombre hanno comunque celle in comune. \
+         Quell'errore lo segnala [verifica_lunghezza_ombra], perché nella direzione attesa \
+         l'ombra del Motore è troppo corta. Un errore d'azimut uguale nel Motore e nella \
+         geometria non si vede, a nessuna soglia: per esempio se è sbagliata la posizione \
+         del sole, che è la stessa per tutti e due. Un errore nella lunghezza attesa lo \
+         prende [verifica_lunghezza_ombra], da 0,85 volte quella vera in giù e da 1,5 in \
+         su, in quasi tutte le Corse simulate sul banco. Uno nella sola lunghezza \
+         dell'ombra geometrica, fra 0,85 e 1,45 volte quella vera, non lo vede nessuna \
+         delle due verifiche; fuori da quei limiti lo vede solo questa, e solo in una parte \
+         delle coppie. I metodi sono in docs/ricerca/08-secondo-modo-ombra.md, \
+         docs/ricerca/09-verifica-geometria.md e docs/ricerca/10-geometria-nelle-corse.md, \
+         che cercavano il giro in due passate, prima ogni 3° e poi ogni 0,5°. Le misure con \
+         il Motore sano e quelle con il sole girato nel solo Motore sono rifatte con \
+         src/corsa/prove/banco_del_motore.rs."
+    )
+}
 
 /// The centre of `celle`, in cells, along the axes of the Griglia: cell (riga,
 /// colonna) spans `x` from `colonna` to `colonna + 1` and `y` from
@@ -1358,21 +1398,25 @@ const PUNTI_PER_CELLA: f64 = 4.0;
 /// hands `visita` each point, in the cells of [`centro`], with the area it
 /// stands for and how far past the footprint it lies along the shadow: the
 /// points up to any length under `lunghezza` are the shadow that length casts.
+/// `visita` can break the walk off.
+///
 /// The shadow is the footprint swept opposite the sun, minus the footprint, on
 /// the continuous geometry and with nothing from the Motore. Lines run along
-/// it, [`PUNTI_PER_CELLA`] per cell across; on each, past every interval of
-/// the footprint the shadow runs up to `lunghezza` or to the next interval,
-/// and gets a point in each of its equal steps, [`PUNTI_PER_CELLA`] or a
-/// little more per cell, as far into the step as the line's own offset in the
-/// golden-ratio sequence. With the sun along a side of a footprint along the
-/// axes, the areas add up to the shadow's exactly; otherwise a line across a
-/// corner measures the middle of a kink, and they are a little off.
+/// it, [`PUNTI_PER_CELLA`] per cell across, from its two sides inwards: a
+/// shadow turned away from another one sticks out at a side. On each, past
+/// every interval of the footprint the shadow runs up to `lunghezza` or to the
+/// next interval, and gets a point in each of its equal steps,
+/// [`PUNTI_PER_CELLA`] or a little more per cell, as far into the step as the
+/// line's own offset in the golden-ratio sequence. With the sun along a side of
+/// a footprint along the axes, the areas add up to the shadow's exactly;
+/// otherwise a line across a corner measures the middle of a kink, and they are
+/// a little off.
 fn percorri_l_ombra(
     impronta: &[(Range<usize>, Range<usize>)],
     ny: usize,
     lunghezza: f64,
     azimut_gradi: f64,
-    mut visita: impl FnMut((f64, f64), f64, f64),
+    mut visita: impl FnMut((f64, f64), f64, f64) -> ControlFlow<()>,
 ) {
     /// Sorted and merged.
     fn unisci(mut intervalli: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
@@ -1429,7 +1473,9 @@ fn percorri_l_ombra(
     // lines' edges, where a line in the middle measures it exactly.
     let linee = ((t_max - t_min) * PUNTI_PER_CELLA).round().max(1.0);
     let larghezza = (t_max - t_min) / linee;
-    for i in 0..linee as usize {
+    let n = linee as usize;
+    for i in 0..n {
+        let i = if i % 2 == 0 { i / 2 } else { n - 1 - i / 2 };
         let t = t_min + (i as f64 + 0.5) * larghezza;
         // Points at the same distance on every line would line up along a
         // footprint's side, and on a side along the axes they would cross a
@@ -1456,11 +1502,10 @@ fn percorri_l_ombra(
             for k in 0..passi as usize {
                 let oltre = (k as f64 + scarto) * passo;
                 let s = b + oltre;
-                visita(
-                    (s * u.0 + t * v.0, s * u.1 + t * v.1),
-                    passo * larghezza,
-                    oltre,
-                );
+                let punto = (s * u.0 + t * v.0, s * u.1 + t * v.1);
+                if visita(punto, passo * larghezza, oltre).is_break() {
+                    return;
+                }
             }
         }
     }
@@ -1474,22 +1519,30 @@ fn cella_del_punto((x, y): (f64, f64), ny: usize) -> Option<(usize, usize)> {
         .then(|| (ny - 1 - da_sud as usize, colonna as usize))
 }
 
-/// How far, in degrees, [`verso_geometrico`] turns the geometric shadow either
-/// way, and its two steps: every [`PASSO_GROSSO_GRADI`] over the whole range,
-/// then every [`PASSO_FINE_GRADI`] within one coarse step of the best.
-const RICERCA_GRADI: f64 = 45.0;
-const PASSO_GROSSO_GRADI: f64 = 3.0;
-const PASSO_FINE_GRADI: f64 = 0.5;
+/// How far, in degrees, [`scarto_dalla_geometria`] turns the geometric shadow
+/// either way: past the 45° a Progetto may set as its threshold. A shadow the
+/// Motore turns further, up to the opposite side, can still share cells with
+/// the geometric one, in a courtyard or along a side, and come out at a small
+/// turn: the length check flags it, because it falls short along the expected
+/// direction.
+const RICERCA_GRADI: f64 = 48.0;
+
+/// The step of that search, in degrees. No coarser step comes first: under a
+/// long and narrow Edificio the disagreement has valleys a few degrees apart,
+/// and one of 3° stopped in the wrong one.
+const PASSO_DEL_GIRO_GRADI: f64 = 0.5;
 
 /// The turn of the geometric shadow, either way, whose cost in cells tells
-/// whether [`verso_geometrico`] can measure a pair.
+/// whether [`scarto_dalla_geometria`] can measure a pair.
 const GIRO_PER_IL_VERSO_GRADI: f64 = 12.0;
 
 /// Least disagreement, in cells, that turning the geometric shadow by
-/// [`GIRO_PER_IL_VERSO_GRADI`] either way must add for [`verso_geometrico`]
-/// to measure the pair. On the bench the NOTA of `[verifica_ombra]` describes,
-/// the most it strays with no error is 17.5° with no minimum, 12.5° with 8
-/// cells, 9° with 20 and 8.5° with 30, which measures 6% fewer pairs than 20.
+/// [`GIRO_PER_IL_VERSO_GRADI`] either way must add for
+/// [`scarto_dalla_geometria`] to measure the pair. With the search that tried
+/// every 3° first, the most it strayed with no error was 17.5° with no minimum,
+/// 12.5° with 8 cells, 9° with 20 and 8.5° with 30, which measures 6% fewer
+/// pairs than 20 (maeurong/OMBRA#71). The bench of
+/// `src/corsa/prove/banco_del_motore.rs` measures it with 20 alone.
 const CELLE_PER_IL_VERSO: f64 = 20.0;
 
 /// Whether turning the geometric shadow by [`GIRO_PER_IL_VERSO_GRADI`] adds
@@ -1510,11 +1563,10 @@ fn insensibile(aggiunte: f64) -> bool {
 /// takes, at each turn, the length that disagrees least from
 /// `RAPPORTO_AMMESSO.0` to `RAPPORTO_AMMESSO.1` times `attesa_m`, the lengths
 /// the length check lets pass: a Motore that shades a cell less or more
-/// along the whole shadow moves the length, not the turn. The search runs every
-/// [`PASSO_GROSSO_GRADI`] up to [`RICERCA_GRADI`] either way, then every
-/// [`PASSO_FINE_GRADI`] within one coarse step of the best, and on equal
-/// disagreement keeps the turn nearer to where its step starts; 180 when the
-/// best turn covers no cell of the Motore.
+/// along the whole shadow moves the length, not the turn. The search tries
+/// every [`PASSO_DEL_GIRO_GRADI`] up to [`RICERCA_GRADI`] either way, and on
+/// equal disagreement keeps the smaller turn; 180 when the best turn covers no
+/// cell of the Motore.
 ///
 /// `None` with no shadow from the Motore, which [`lunghezza_dell_ombra`]
 /// already measures as 0; when the expected length in cells is NaN or, times
@@ -1530,7 +1582,7 @@ fn insensibile(aggiunte: f64) -> bool {
 /// shadow falls where the geometry puts it, which is the direction of the rows
 /// and the azimuth convention, and not whether the sun itself or the rotation is
 /// right.
-fn verso_geometrico(
+fn scarto_dalla_geometria(
     impronta: &[(Range<usize>, Range<usize>)],
     isolata: &OmbraIsolata,
     ny: usize,
@@ -1557,12 +1609,17 @@ fn verso_geometrico(
     // The disagreement with `celle` at the turn `delta_gradi` and the best
     // length, and the area of `celle` the shadow covers at that length. The
     // lengths run a point's step apart, and a point counts from the first
-    // length that reaches it.
+    // length that reaches it. What the shortest length lays outside `celle`
+    // every length does, so a turn is given up once that alone reaches
+    // `da_battere`: it could still win only by the error of the points' areas.
+    // In the worst cases looked for on purpose, 1.5 cells and the next step of
+    // the search.
     let (corta, passo) = (RAPPORTO_AMMESSO.0 * lunghezza, 1.0 / PUNTI_PER_CELLA);
     let lunghezze =
         ((RAPPORTO_AMMESSO.1 - RAPPORTO_AMMESSO.0) * lunghezza / passo).ceil() as usize + 1;
-    let disaccordo = |celle: &ndarray::Array2<bool>, delta_gradi: f64| {
+    let disaccordo = |celle: &ndarray::Array2<bool>, delta_gradi: f64, da_battere: f64| {
         let (mut ombra, mut sopra) = (vec![0.0; lunghezze], vec![0.0; lunghezze]);
+        let mut fuori = 0.0;
         percorri_l_ombra(
             impronta,
             ny,
@@ -1573,9 +1630,18 @@ fn verso_geometrico(
                 ombra[k] += area;
                 if nella_finestra(punto).is_some_and(|cella| celle[cella]) {
                     sopra[k] += area;
+                } else if k == 0 {
+                    fuori += area;
+                    if fuori >= da_battere {
+                        return ControlFlow::Break(());
+                    }
                 }
+                ControlFlow::Continue(())
             },
         );
+        if fuori >= da_battere {
+            return (f64::INFINITY, 0.0);
+        }
         let quante = celle.iter().filter(|&&c| c).count() as f64;
         let (mut area, mut coperta) = (0.0, 0.0);
         ombra
@@ -1605,12 +1671,15 @@ fn verso_geometrico(
             if let Some(cella) = nella_finestra(punto) {
                 coperta[cella] += area;
             }
+            ControlFlow::Continue(())
         },
     );
     let geometrica = coperta.mapv(|a| a >= 0.5);
-    let (dritta, _) = disaccordo(&geometrica, 0.0);
+    let (dritta, _) = disaccordo(&geometrica, 0.0, f64::INFINITY);
     let aggiunte = [-1.0, 1.0]
-        .map(|verso| disaccordo(&geometrica, verso * GIRO_PER_IL_VERSO_GRADI).0 - dritta)
+        .map(|verso| {
+            disaccordo(&geometrica, verso * GIRO_PER_IL_VERSO_GRADI, f64::INFINITY).0 - dritta
+        })
         .into_iter()
         .fold(f64::INFINITY, f64::min);
     if insensibile(aggiunte) {
@@ -1621,30 +1690,19 @@ fn verso_geometrico(
     for &(riga, colonna) in &isolata.celle {
         motore[[riga - righe.start, colonna - colonne.start]] = true;
     }
-    // From `centro` outwards, `passo` at a time, `passi` each way: on equal
-    // disagreement the first, the nearer to `centro`, stays.
-    let cerca = |centro: f64, passo: f64, passi: i32| {
-        (0..=2 * passi)
-            .map(|k| centro + passo * f64::from(if k % 2 == 1 { -(k + 1) / 2 } else { k / 2 }))
-            .map(|delta| (delta, disaccordo(&motore, delta)))
-            .fold((centro, (f64::INFINITY, 0.0)), |migliore, prova| {
-                if prova.1 .0 < migliore.1 .0 {
-                    prova
-                } else {
-                    migliore
-                }
-            })
-    };
-    let (grosso, _) = cerca(
-        0.0,
-        PASSO_GROSSO_GRADI,
-        (RICERCA_GRADI / PASSO_GROSSO_GRADI) as i32,
-    );
-    let (delta, (_, coperta)) = cerca(
-        grosso,
-        PASSO_FINE_GRADI,
-        (PASSO_GROSSO_GRADI / PASSO_FINE_GRADI) as i32,
-    );
+    // From zero outwards, a step each way at a time: of equal disagreements the
+    // first, the smaller turn, stays.
+    let passi = (RICERCA_GRADI / PASSO_DEL_GIRO_GRADI) as i32;
+    let (delta, (_, coperta)) = (0..=2 * passi)
+        .map(|k| PASSO_DEL_GIRO_GRADI * f64::from(if k % 2 == 1 { -(k + 1) / 2 } else { k / 2 }))
+        .fold((0.0, (f64::INFINITY, 0.0)), |migliore, delta| {
+            let prova = disaccordo(&motore, delta, migliore.1 .0);
+            if prova.0 < migliore.1 .0 {
+                (delta, prova)
+            } else {
+                migliore
+            }
+        });
     Some(if coperta > 0.0 { delta } else { 180.0 })
 }
 
@@ -1771,7 +1829,7 @@ fn arriva_sul_tetto(
     }
 }
 
-/// One of the two measures of the direction check, over its pairs.
+/// The scarti of a check, over its pairs.
 #[derive(Default)]
 struct Scarti {
     coppie: usize,
@@ -1808,9 +1866,6 @@ struct VersiDelleOmbre {
     coperte: usize,
     /// The Corsa's shadow against the expected one, [`verso_dell_edificio`].
     dall_attesa: Scarti,
-    /// The Motore's shadow against the geometric one, [`verso_geometrico`]:
-    /// reported, never raising the flag.
-    geometrico: Scarti,
     /// (Edificio, Ora) of the first pair over [`SCARTO_AMMESSO_GRADI`].
     prima_fuori: Option<(usize, usize)>,
 }
@@ -1834,10 +1889,6 @@ impl VersiDelleOmbre {
         }
     }
 
-    fn osserva_geometrico(&mut self, scarto: f64) {
-        self.geometrico.aggiungi(scarto);
-    }
-
     fn verifica(
         self,
         intervalli: &[String],
@@ -1856,9 +1907,6 @@ impl VersiDelleOmbre {
             notte_tutta_in_ombra,
             scarto_massimo_gradi: arrotonda(self.dall_attesa.massimo),
             scarto_medio_gradi: self.dall_attesa.medio(),
-            coppie_geometriche: self.geometrico.coppie,
-            scarto_geometrico_massimo_gradi: arrotonda(self.geometrico.massimo),
-            scarto_geometrico_medio_gradi: self.geometrico.medio(),
             altezza_minima_gradi: ALTEZZA_MINIMA_PER_LA_VERIFICA_GRADI,
             scarto_ammesso_gradi: SCARTO_AMMESSO_GRADI,
             edificio: self.prima_fuori.map(|(edificio, _)| edificio),
@@ -1872,6 +1920,55 @@ impl VersiDelleOmbre {
                 || self.dall_attesa.coppie == 0
                 || !notte_tutta_in_ombra,
             nota: NOTA_DEL_VERSO,
+        }
+    }
+}
+
+/// The Verifica del Motore over the Ore of a Corsa.
+struct ScartiDelMotore {
+    scarti: Scarti,
+    soglia_gradi: f64,
+    /// (Edificio, Ora) of the first pair over the threshold.
+    prima_fuori: Option<(usize, usize)>,
+}
+
+impl ScartiDelMotore {
+    fn con_la_soglia(soglia_gradi: f64) -> Self {
+        Self {
+            scarti: Scarti::default(),
+            soglia_gradi,
+            prima_fuori: None,
+        }
+    }
+
+    /// `giro_gradi` is the turn [`scarto_dalla_geometria`] finds, either way.
+    fn osserva(&mut self, ora: usize, edificio: usize, giro_gradi: f64) {
+        let scarto = giro_gradi.abs();
+        self.scarti.aggiungi(scarto);
+        // Asked this way round, a NaN on either side is not within.
+        let entro = scarto <= self.soglia_gradi;
+        if !entro {
+            self.prima_fuori.get_or_insert((edificio, ora));
+        }
+    }
+
+    fn verifica(self, intervalli: &[String]) -> VerificaMotore {
+        let eseguita = self.scarti.coppie > 0;
+        VerificaMotore {
+            eseguita,
+            coppie_verificate: self.scarti.coppie,
+            scarto_massimo_gradi: eseguita.then(|| arrotonda(self.scarti.massimo)),
+            scarto_medio_gradi: eseguita.then(|| self.scarti.medio()),
+            soglia_gradi: self.soglia_gradi,
+            edificio: self.prima_fuori.map(|(edificio, _)| edificio),
+            ora: self
+                .prima_fuori
+                .and_then(|(_, ora)| intervalli.get(ora).cloned()),
+            // Unlike the other checks, down when it never ran: with the sun at
+            // 10° or more Edifici of 3 m on cells of 2 m never cast 12 cells, and
+            // a flag up on every sound Progetto of theirs would say nothing.
+            bandiera: self.prima_fuori.is_some(),
+            nota: nota_del_motore(self.soglia_gradi),
         }
     }
 }
@@ -2303,6 +2400,7 @@ struct Marcia {
     campi: Campi,
     verifica: VerificaOmbra,
     lunghezza_ombra: VerificaLunghezzaOmbra,
+    motore: VerificaMotore,
     due_ombre: VerificaDueOmbre,
     notte_buia: VerificaNotteBuia,
     cielo_aperto: VerificaCieloAperto,
@@ -2496,6 +2594,8 @@ fn marcia(
             .is_some_and(|&primo| terreno.iter().any(|&z| z != primo));
     let mut lunghezze = LunghezzeDelleOmbre::default();
     let mut versi = VersiDelleOmbre::default();
+    let mut scarti_del_motore =
+        ScartiDelMotore::con_la_soglia(progetto.verifiche.soglia_del_motore_gradi);
 
     debug_assert_eq!(record.len(), periodo.ore as usize, "one record per Ora");
     for (ora, &valori) in (0u32..periodo.ore).zip(record) {
@@ -2661,11 +2761,20 @@ fn marcia(
                     ),
                 };
                 versi.osserva(ora as usize, edificio, verso);
-                if let Lunghezza::Rapporto(_) = lunghezza {
-                    if let Some(scarto) =
-                        verso_geometrico(impronta, isolata, forma.0, attesa, griglia.passo_m, sole)
-                    {
-                        versi.osserva_geometrico(scarto.abs());
+                // Here and not in the measure, which its tests run on shorter
+                // shadows too.
+                if matches!(lunghezza, Lunghezza::Rapporto(_))
+                    && attesa >= CELLE_MINIME_PER_IL_MOTORE * griglia.passo_m
+                {
+                    if let Some(giro) = scarto_dalla_geometria(
+                        impronta,
+                        isolata,
+                        forma.0,
+                        attesa,
+                        griglia.passo_m,
+                        sole,
+                    ) {
+                        scarti_del_motore.osserva(ora as usize, edificio, giro);
                     }
                 }
             }
@@ -2761,6 +2870,7 @@ fn marcia(
         },
         verifica: versi.verifica(&intervalli, ore_notturne, notte_tutta_in_ombra),
         lunghezza_ombra: lunghezze.verifica(&intervalli),
+        motore: scarti_del_motore.verifica(&intervalli),
         due_ombre: verifica_due_ombre(
             ore_due_ombre,
             ore_sole_basso,
@@ -3011,8 +3121,9 @@ pub fn esegui(
         scenario,
         periodo,
         scelte: &progetto.scelte,
+        verifiche: &progetto.verifiche,
     })
-    .expect("Griglia, Scenario e Periodo si serializzano già in un Progetto");
+    .expect("Griglia, Scenario, Periodo, scelte e verifiche si serializzano già in un Progetto");
     let impronta = Impronta::calcola(ingressi, versione_binario, &motore, &parametri);
 
     // The folder is named by the Impronta and by nothing else: two Corse with
@@ -3233,6 +3344,7 @@ pub fn esegui(
             giornale.annota("serie", &fatto.campi.serie)?;
             giornale.annota("verifica_ombra", &fatto.verifica)?;
             giornale.annota("verifica_lunghezza_ombra", &fatto.lunghezza_ombra)?;
+            giornale.annota("verifica_motore", &fatto.motore)?;
             giornale.annota("verifica_due_ombre", &fatto.due_ombre)?;
             giornale.annota("verifica_notte_buia", &fatto.notte_buia)?;
             giornale.annota("verifica_cielo_aperto", &fatto.cielo_aperto)?;
@@ -3345,6 +3457,8 @@ pub fn esegui_progetto(dir: impl AsRef<Path>) -> Result<Rapporto, CorsaError> {
 #[cfg(test)]
 mod prove {
     use super::*;
+
+    mod banco_del_motore;
 
     fn raster(righe: [[f32; 2]; 2]) -> Raster {
         Raster::from_shape_fn((2, 2), |(r, c)| righe[r][c])
@@ -3982,6 +4096,7 @@ mod prove {
             area += a;
             x += a * px;
             y += a * py;
+            ControlFlow::Continue(())
         });
         (area, (x / area, y / area))
     }
@@ -4065,6 +4180,7 @@ mod prove {
                 fino_a_tre += area;
             }
             lontano = lontano.max(oltre);
+            ControlFlow::Continue(())
         });
         assert!((fino_a_tre - 3.0).abs() < 1e-9, "{fino_a_tre}");
         assert!(lontano < 5.0 && lontano > 4.8, "{lontano}");
@@ -4147,9 +4263,9 @@ mod prove {
                     finestra: (0..61, 0..61),
                     celle: ombra_a_mano(&t.impronta, 61, attesa, azimut + girata),
                 };
-                let delta = verso_geometrico(&t.impronta, &isolata, 61, attesa, 1.0, s);
+                let delta = scarto_dalla_geometria(&t.impronta, &isolata, 61, attesa, 1.0, s);
                 assert!(
-                    delta.is_some_and(|d| (d - girata).abs() <= PASSO_FINE_GRADI),
+                    delta.is_some_and(|d| (d - girata).abs() <= PASSO_DEL_GIRO_GRADI),
                     "{rettangoli:?} {azimut}: {delta:?}"
                 );
             }
@@ -4184,12 +4300,12 @@ mod prove {
                     .collect(),
             };
             assert!(accorciata.celle.len() < intera.celle.len());
-            let prima = verso_geometrico(&t.impronta, &intera, 61, attesa, 1.0, s);
-            let dopo = verso_geometrico(&t.impronta, &accorciata, 61, attesa, 1.0, s);
+            let prima = scarto_dalla_geometria(&t.impronta, &intera, 61, attesa, 1.0, s);
+            let dopo = scarto_dalla_geometria(&t.impronta, &accorciata, 61, attesa, 1.0, s);
             assert!(
                 prima
                     .zip(dopo)
-                    .is_some_and(|(p, d)| (p - d).abs() <= PASSO_FINE_GRADI),
+                    .is_some_and(|(p, d)| (p - d).abs() <= PASSO_DEL_GIRO_GRADI),
                 "{rettangoli:?} {azimut}: {prima:?} {dopo:?}"
             );
         }
@@ -4215,31 +4331,33 @@ mod prove {
                 |_| true,
                 &illuminata,
             ),
-            verso_geometrico(
+            scarto_dalla_geometria(
                 &b.impronta,
                 &isolata,
                 41,
                 ombra_attesa_m(10.0, dichiarato),
                 1.0,
                 dichiarato,
-            )
-            .map(f64::abs),
+            ),
         )
     }
 
     #[test]
     fn un_sole_sbagliato_nella_corsa_lo_vede_il_confronto_con_l_attesa() {
-        let giusto = sole(40.0, 160.0);
+        let giusto = sole(35.0, 160.0);
         let girato = PosizioneSolare {
             azimut_gradi: 160.0 + 60.0,
             ..giusto
         };
-        let (dall_attesa, geometrico) = i_due_scarti(giusto, giusto, girato);
+        let (dall_attesa, dalla_geometria) = i_due_scarti(giusto, giusto, girato);
         assert!(
             matches!(dall_attesa, Verso::Scarto(s) if s > 45.0),
             "{dall_attesa:?}"
         );
-        assert!(geometrico.is_some_and(|s| s < 5.0), "{geometrico:?}");
+        assert!(
+            dalla_geometria.is_some_and(|s| s.abs() < 5.0),
+            "{dalla_geometria:?}"
+        );
         let (dall_attesa, _) = i_due_scarti(giusto, giusto, giusto);
         assert!(
             matches!(dall_attesa, Verso::Scarto(s) if s < 1e-9),
@@ -4248,46 +4366,83 @@ mod prove {
     }
 
     #[test]
-    fn un_errore_nel_motore_lo_vede_il_confronto_con_la_geometria() {
+    fn un_errore_nel_motore_alza_la_bandiera_del_motore_e_non_quella_del_verso() {
         // Both shadows turned the same way, as an error in the Motore's
         // shadows would turn them: only the geometry tells.
-        let giusto = sole(40.0, 160.0);
-        let girato = PosizioneSolare {
-            azimut_gradi: 160.0 + 15.0,
-            ..giusto
-        };
-        let (dall_attesa, geometrico) = i_due_scarti(giusto, girato, girato);
-        assert!(
-            matches!(dall_attesa, Verso::Scarto(s) if s < 1e-9),
-            "{dall_attesa:?}"
-        );
-        assert!(
-            geometrico.is_some_and(|s| (s - 15.0).abs() <= 2.0 * PASSO_FINE_GRADI),
-            "{geometrico:?}"
-        );
+        let giusto = sole(35.0, 160.0);
+        let ore = ["ora 0".to_owned(), "ora 1".to_owned()];
+        for giro in [15.0, 30.0, -30.0] {
+            let girato = PosizioneSolare {
+                azimut_gradi: 160.0 + giro,
+                ..giusto
+            };
+            let (dall_attesa, dalla_geometria) = i_due_scarti(giusto, girato, girato);
+            let mut versi = VersiDelleOmbre::default();
+            versi.osserva(1, 2, dall_attesa);
+            let verso = versi.verifica(&ore, 0, true);
+            assert_eq!((verso.scarto_massimo_gradi, verso.bandiera), (0.0, false));
+
+            let mut motore = ScartiDelMotore::con_la_soglia(6.5);
+            motore.osserva(1, 2, dalla_geometria.expect("a pair the check measures"));
+            let r = motore.verifica(&ore);
+            assert!(r.eseguita && r.bandiera, "{giro}");
+            assert_eq!(
+                (r.edificio, r.ora.as_deref(), r.soglia_gradi),
+                (Some(2), Some("ora 1"), 6.5)
+            );
+            assert!(r.nota.contains("La soglia in uso è 6,5°."), "{}", r.nota);
+            assert!(
+                r.scarto_massimo_gradi
+                    .is_some_and(|s| (s - giro.abs()).abs() <= 2.0 * PASSO_DEL_GIRO_GRADI),
+                "{giro}: {:?}",
+                r.scarto_massimo_gradi
+            );
+        }
     }
 
     #[test]
-    fn un_errore_grande_nel_motore_si_legge_nel_numero_e_non_alza_la_bandiera() {
-        let giusto = sole(40.0, 160.0);
+    fn un_errore_oltre_la_soglia_piu_alta_alza_ancora_la_bandiera_del_motore() {
+        let giusto = sole(35.0, 160.0);
         let girato = PosizioneSolare {
-            azimut_gradi: 160.0 + 30.0,
+            azimut_gradi: 160.0 + 60.0,
             ..giusto
         };
-        let (dall_attesa, geometrico) = i_due_scarti(giusto, girato, girato);
-        let mut v = VersiDelleOmbre::default();
-        v.osserva(0, 0, dall_attesa);
-        if let Some(scarto) = geometrico {
-            v.osserva_geometrico(scarto);
+        let (_, giro) = i_due_scarti(giusto, girato, girato);
+        let mut motore = ScartiDelMotore::con_la_soglia(45.0);
+        motore.osserva(0, 0, giro.expect("a pair the check measures"));
+        assert!(motore.verifica(&[]).bandiera, "{giro:?}");
+    }
+
+    #[test]
+    fn un_ombra_dalla_parte_opposta_la_prende_la_lunghezza() {
+        // With the sun along an axis, no turn searched covers a cell of the
+        // shadow opposite a solid block. Inside a courtyard the two shadows
+        // share cells, and no turn at all fits best: only the length tells,
+        // short along the expected direction.
+        let blocco = vec![(0..15, 0..15)];
+        let corte = vec![(0..2, 0..7), (5..7, 0..7), (2..5, 0..2), (2..5, 5..7)];
+        for (rettangoli, atteso) in [(blocco, 180.0), (corte, 0.0)] {
+            let lato = 60;
+            let t = sagoma(lato, &rettangoli, 10.0);
+            let s = sole((10.0_f64 / 14.0).atan().to_degrees(), 180.0);
+            let rovescio = PosizioneSolare {
+                azimut_gradi: 0.0,
+                ..s
+            };
+            let attesa = ombra_attesa_m(10.0, s);
+            let isolata = ombra_isolata(&t.costruite, &t.impronta, 1.0, attesa, rovescio);
+            assert_eq!(
+                scarto_dalla_geometria(&t.impronta, &isolata, lato, attesa, 1.0, s),
+                Some(atteso),
+                "{rettangoli:?}"
+            );
+            let lunghezza =
+                lunghezza_dell_ombra(&t.impronta, &isolata.celle, (lato, lato), 1.0, attesa, s);
+            assert!(
+                matches!(lunghezza, Lunghezza::Rapporto(r) if r < RAPPORTO_AMMESSO.0),
+                "{rettangoli:?}: {lunghezza:?}"
+            );
         }
-        let r = v.verifica(&["ora 0".to_owned()], 0, true);
-        assert_eq!((r.coppie_verificate, r.coppie_geometriche), (1, 1));
-        assert!(
-            (r.scarto_geometrico_massimo_gradi - 30.0).abs() <= 2.0 * PASSO_FINE_GRADI,
-            "{}",
-            r.scarto_geometrico_massimo_gradi
-        );
-        assert!(!r.bandiera && r.edificio.is_none());
     }
 
     /// `rettangoli` of a footprint, as rows and columns from its corner, `h`
@@ -4320,12 +4475,12 @@ mod prove {
         }
     }
 
-    /// The most [`verso_geometrico`] strays with no error, as the NOTA of
-    /// `[verifica_ombra]` declares it.
-    const RUMORE_DICHIARATO_GRADI: f64 = 9.0;
+    /// The most [`scarto_dalla_geometria`] strays with no error on the bench of
+    /// [`banco_del_motore`], whatever the length of the shadow.
+    const RUMORE_DEL_BANCO_GRADI: f64 = 8.5;
 
     #[test]
-    fn senza_errore_l_u_e_t_restano_sotto_il_rumore_dichiarato() {
+    fn senza_errore_l_u_e_t_restano_sotto_il_rumore_del_banco() {
         let forme: [&[Riquadro]; 3] = [
             &[(0..6, 0..2), (4..6, 2..6)],
             &[(0..6, 0..2), (0..6, 4..6), (4..6, 2..4)],
@@ -4339,10 +4494,11 @@ mod prove {
                     let s = sole(altezza, 3.0 * f64::from(k));
                     let attesa = ombra_attesa_m(10.0, s);
                     let isolata = ombra_isolata(&t.costruite, &t.impronta, passo, attesa, s);
-                    let scarto = verso_geometrico(&t.impronta, &isolata, 81, attesa, passo, s);
+                    let scarto =
+                        scarto_dalla_geometria(&t.impronta, &isolata, 81, attesa, passo, s);
                     misurate += usize::from(scarto.is_some());
                     assert!(
-                        scarto.is_none_or(|d| d.abs() <= RUMORE_DICHIARATO_GRADI),
+                        scarto.is_none_or(|d| d.abs() <= RUMORE_DEL_BANCO_GRADI),
                         "{rettangoli:?} {altezza} {passo} {k}: {scarto:?}"
                     );
                 }
@@ -4365,14 +4521,14 @@ mod prove {
             let s = sole(altezza, 160.0);
             let attesa = ombra_attesa_m(10.0, s);
             let isolata = ombra_isolata(&b.costruite, &b.impronta, 1.0, attesa, s);
-            verso_geometrico(&b.impronta, &isolata, 41, attesa, 1.0, s)
+            scarto_dalla_geometria(&b.impronta, &isolata, 41, attesa, 1.0, s)
         };
         assert_eq!(misura(75.0), None);
         assert!(misura(30.0).is_some());
     }
 
     #[test]
-    fn le_forme_che_hanno_ingannato_la_stima_restano_sotto_il_rumore_dichiarato() {
+    fn le_forme_che_hanno_ingannato_la_stima_restano_sotto_il_rumore_del_banco() {
         // Four L whose arms the Motore shades a band short or long, which
         // turned the line between the two centres by 12 to 18°; and a U whose
         // arms along the axes turned 11.5° with the points of every line at
@@ -4415,9 +4571,9 @@ mod prove {
             let s = sole(altezza, azimut);
             let attesa = ombra_attesa_m(f64::from(h), s);
             let isolata = ombra_isolata(&t.costruite, &t.impronta, passo, attesa, s);
-            let scarto = verso_geometrico(&t.impronta, &isolata, lato, attesa, passo, s);
+            let scarto = scarto_dalla_geometria(&t.impronta, &isolata, lato, attesa, passo, s);
             assert!(
-                scarto.is_some_and(|d| d.abs() <= RUMORE_DICHIARATO_GRADI),
+                scarto.is_some_and(|d| d.abs() <= RUMORE_DEL_BANCO_GRADI),
                 "{rettangoli:?}: {scarto:?}"
             );
         }
@@ -4429,13 +4585,41 @@ mod prove {
         let isolata = ombra_isolata(&t.costruite, &t.impronta, 2.0, attesa, s);
         assert!(!isolata.celle.is_empty());
         assert_eq!(
-            verso_geometrico(&t.impronta, &isolata, 101, attesa, 2.0, s),
+            scarto_dalla_geometria(&t.impronta, &isolata, 101, attesa, 2.0, s),
             None
         );
     }
 
     #[test]
-    fn un_oggetto_altissimo_non_blocca_il_verso_geometrico() {
+    fn un_edificio_lungo_e_stretto_non_ferma_la_ricerca_del_giro_lontano_dal_minimo() {
+        // Their disagreement has a valley every few degrees, narrower than 3°:
+        // a search that looked every 3° first stopped 5.5 and 6° away with no
+        // error in the Motore. A slab of 90 by 6 m at 45° to the axes, and one
+        // of 100 by 2 m along them.
+        let stecca: Vec<Riquadro> = (0..68_usize)
+            .map(|r| (r..r + 1, r.abs_diff(4)..(r + 5).min(131 - r)))
+            .collect();
+        for (rettangoli, h, altezza, azimut) in [
+            (stecca, 6.0, 22.25, 178.4),
+            (
+                vec![(0..2, 0..100)],
+                10.0,
+                (10.0_f64 / 12.5).atan().to_degrees(),
+                20.5,
+            ),
+        ] {
+            let lato = 160;
+            let t = sagoma(lato, &rettangoli, h);
+            let s = sole(altezza, azimut);
+            let attesa = ombra_attesa_m(f64::from(h), s);
+            let isolata = ombra_isolata(&t.costruite, &t.impronta, 1.0, attesa, s);
+            let scarto = scarto_dalla_geometria(&t.impronta, &isolata, lato, attesa, 1.0, s);
+            assert_eq!(scarto.map(f64::abs), Some(1.5), "{azimut}: {scarto:?}");
+        }
+    }
+
+    #[test]
+    fn un_oggetto_altissimo_non_blocca_la_verifica_del_motore() {
         // A raster 10 m high under an object of 1e30 m: the length check
         // flags the pair, and the direction must not walk 1e30 cells.
         let b = blocco(41, 19..22, 19..22, 10.0);
@@ -4443,12 +4627,12 @@ mod prove {
         let isolata = ombra_isolata(&b.costruite, &b.impronta, 1.0, 1e30, s);
         assert!(!isolata.celle.is_empty());
         assert_eq!(
-            verso_geometrico(&b.impronta, &isolata, 41, 1e30, 1.0, s),
+            scarto_dalla_geometria(&b.impronta, &isolata, 41, 1e30, 1.0, s),
             None
         );
         // A NaN length would walk forever too: f64::min drops the NaN.
         assert_eq!(
-            verso_geometrico(&b.impronta, &isolata, 41, f64::NAN, 1.0, s),
+            scarto_dalla_geometria(&b.impronta, &isolata, 41, f64::NAN, 1.0, s),
             None
         );
     }
@@ -4457,10 +4641,9 @@ mod prove {
     fn la_guardia_lascia_misurare_un_ombra_lunga_e_valida() {
         // 30 m cast 130 m north-west across a Griglia of 101, against 185 m
         // expected: a Motore short of the expected length but in range, which
-        // the guard must leave to the second mode. 0.65 × 185 = 120.25 lies
-        // between a side of the Griglia and its rows plus columns, 1.15 × 185 =
-        // 212.75 above both: a guard on one side, or on the upper bound, takes
-        // the pair.
+        // the guard must let through. 0.65 × 185 = 120.25 lies between a side of
+        // the Griglia and its rows plus columns, 1.15 × 185 = 212.75 above both:
+        // a guard on one side, or on the upper bound, takes the pair.
         let b = blocco(101, 96..99, 96..99, 30.0);
         let s = sole(30.0_f64.atan2(130.0).to_degrees(), 135.0);
         let attesa = 185.0;
@@ -4473,7 +4656,7 @@ mod prove {
             "{r}"
         );
         assert_eq!(
-            verso_geometrico(&b.impronta, &isolata, 101, attesa, 1.0, s),
+            scarto_dalla_geometria(&b.impronta, &isolata, 101, attesa, 1.0, s),
             Some(0.0)
         );
     }
@@ -4489,37 +4672,71 @@ mod prove {
         );
     }
 
-    #[test]
-    fn senza_coppie_geometriche_la_bandiera_resta_giu() {
-        let mut v = VersiDelleOmbre::default();
-        v.osserva(0, 0, Verso::Scarto(1.0));
-        let r = v.verifica(&["ora 0".to_owned()], 0, true);
-        assert_eq!((r.coppie_geometriche, r.bandiera), (0, false));
+    /// The Verifica del Motore at 5° over `scarti`, each the pair of an Edificio
+    /// and an Ora of its own, from Edificio 10 and Ora 0.
+    fn verifica_motore(scarti: &[f64]) -> VerificaMotore {
+        let mut v = ScartiDelMotore::con_la_soglia(5.0);
+        for (ora, &scarto) in scarti.iter().enumerate() {
+            v.osserva(ora, 10 + ora, scarto);
+        }
+        let ore: Vec<String> = (0..scarti.len()).map(|o| format!("ora {o}")).collect();
+        v.verifica(&ore)
     }
 
     #[test]
-    fn il_secondo_modo_non_alza_la_bandiera_nemmeno_a_180_gradi() {
-        let mut v = VersiDelleOmbre::default();
-        v.osserva(0, 0, Verso::Scarto(1.0));
-        v.osserva_geometrico(180.0);
-        let r = v.verifica(&["ora 0".to_owned()], 0, true);
-        assert_eq!((r.coppie_geometriche, r.bandiera), (1, false));
+    fn senza_coppie_la_verifica_del_motore_si_dichiara_non_eseguita() {
+        let r = verifica_motore(&[]);
+        assert_eq!(
+            (r.eseguita, r.coppie_verificate, r.bandiera),
+            (false, 0, false)
+        );
+        // A zero would read as two shadows that agree.
+        assert_eq!((r.scarto_massimo_gradi, r.scarto_medio_gradi), (None, None));
+    }
+
+    #[test]
+    fn uno_scarto_pari_alla_soglia_del_motore_non_la_supera() {
+        let r = verifica_motore(&[-5.0, 0.0]);
+        assert_eq!(
+            (r.eseguita, r.coppie_verificate, r.bandiera),
+            (true, 2, false)
+        );
+        assert_eq!((r.edificio, r.ora), (None, None));
+        assert_eq!(
+            (r.scarto_massimo_gradi, r.scarto_medio_gradi),
+            (Some(5.0), Some(2.5))
+        );
+    }
+
+    #[test]
+    fn la_prima_coppia_oltre_la_soglia_del_motore_alza_la_bandiera_e_dice_quale() {
+        // 180 is a shadow no turn finds; a NaN is not under the threshold.
+        for oltre in [5.5, -5.5, 180.0, f64::NAN] {
+            let r = verifica_motore(&[5.0, oltre, 50.0]);
+            assert!(r.bandiera, "{oltre}");
+            assert_eq!(
+                (r.coppie_verificate, r.edificio, r.ora.as_deref()),
+                (3, Some(11), Some("ora 1")),
+                "{oltre}"
+            );
+        }
+        // Nothing is under a threshold that is not a number: `progetto` refuses
+        // it, and a caller of the library can still write one.
+        let mut v = ScartiDelMotore::con_la_soglia(f64::NAN);
+        v.osserva(0, 0, 0.0);
+        assert!(v.verifica(&[]).bandiera);
     }
 
     #[test]
     fn la_prima_coppia_oltre_la_soglia_alza_la_bandiera_del_verso_e_dice_quale() {
         let mut v = VersiDelleOmbre::default();
         v.osserva(0, 1, Verso::Scarto(10.0));
-        v.osserva_geometrico(4.0);
         v.osserva(1, 2, Verso::Scarto(30.0));
-        v.osserva_geometrico(50.0);
         v.osserva(2, 0, Verso::Scarto(110.0));
-        v.osserva_geometrico(2.0);
         v.osserva(2, 1, Verso::Corto);
         v.osserva(2, 2, Verso::SenzaImpronta);
         v.osserva(3, 0, Verso::Sovrapposto);
         v.osserva(3, 1, Verso::NelRilievo);
-        v.osserva_geometrico(6.0);
         v.osserva(3, 2, Verso::AlBordo);
         v.osserva(1, 0, Verso::Coperto);
         let intervalli: Vec<String> = (0..4).map(|o| format!("ora {o}")).collect();
@@ -4539,13 +4756,6 @@ mod prove {
         assert_eq!(
             (r.scarto_massimo_gradi, r.scarto_medio_gradi),
             (110.0, 50.0)
-        );
-        assert_eq!(
-            (
-                r.scarto_geometrico_massimo_gradi,
-                r.scarto_geometrico_medio_gradi
-            ),
-            (50.0, 15.5)
         );
         assert_eq!((r.edificio, r.ora.as_deref()), (Some(0), Some("ora 2")));
         assert!(r.bandiera);

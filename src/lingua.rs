@@ -175,6 +175,7 @@ pub struct Messaggi {
     pub progetto_non_finito: fn(&str, f32, &str) -> String,
     pub progetto_ore_zero: fn(&str) -> String,
     pub progetto_soglia_del_muro: fn(f64) -> String,
+    pub progetto_soglia_del_motore: fn(f64) -> String,
     pub parte_dello_scenario: fn(Parte) -> &'static str,
 
     /// The errors of the `.INX`, one message for each `InxError`. A message
@@ -463,6 +464,15 @@ pub const ITALIANO: Messaggi = Messaggi {
              Sotto 0,5 m l'orientamento del muro resta a nord (solweig@41840b7 \
              rust/src/wall_aspect.rs:156). Correggi «soglia_del_muro_m» nella sezione [scelte] di \
              progetto.toml"
+        )
+    },
+    progetto_soglia_del_motore: |soglia| {
+        format!(
+            "una soglia di {soglia} gradi per la Verifica del Motore non è valida: dev'essere un \
+             numero da 4 a 45. Sotto i 4 gradi si avvicina al rumore della misura, 3,5 gradi \
+             sul banco di prova con le impronte parallele agli assi della Griglia; sopra i 45 si \
+             avvicina al limite entro cui si cerca lo scarto, 48 gradi. Correggi \
+             «soglia_del_motore_gradi» nella sezione [verifiche] di progetto.toml"
         )
     },
     parte_dello_scenario: |parte| match parte {
@@ -858,6 +868,15 @@ pub const INGLESE: Messaggi = Messaggi {
              Below 0.5 m the aspect of the Muri stays north (solweig@41840b7 \
              rust/src/wall_aspect.rs:156). Correct \"soglia_del_muro_m\" in the [scelte] section \
              of progetto.toml"
+        )
+    },
+    progetto_soglia_del_motore: |soglia| {
+        format!(
+            "a threshold of {soglia} degrees for [verifica_motore] is not valid: it must be a \
+             number from 4 to 45. Below 4 degrees it nears the noise of the measure, 3.5 degrees \
+             on the test bench under footprints along the axes of the Griglia; above 45 it nears \
+             the limit of the search, 48 degrees. Correct \"soglia_del_motore_gradi\" in the \
+             [verifiche] section of progetto.toml"
         )
     },
     parte_dello_scenario: |parte| match parte {

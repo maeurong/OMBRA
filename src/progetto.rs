@@ -59,6 +59,9 @@ pub enum ProgettoError {
     OreZero(String),
     /// A wall threshold under half a metre, or one that is not a number.
     SogliaDelMuro(f64),
+    /// A threshold of the Verifica del Motore outside 4 to 45 degrees, or one
+    /// that is not a number.
+    SogliaDelMotore(f64),
 }
 
 /// What is wrong with a Griglia.
@@ -140,6 +143,7 @@ impl ProgettoError {
             } => (m.progetto_non_finito)(scenario, *quota, (m.parte_dello_scenario)(*di)),
             Self::OreZero(nome) => (m.progetto_ore_zero)(nome),
             Self::SogliaDelMuro(soglia) => (m.progetto_soglia_del_muro)(*soglia),
+            Self::SogliaDelMotore(soglia) => (m.progetto_soglia_del_motore)(*soglia),
         }
     }
 }
@@ -163,6 +167,9 @@ struct Manifesto {
     /// Absent from a manifest written before the choices existed.
     #[serde(default)]
     scelte: ScelteDiProgetto,
+    /// Absent from a manifest written before 0.8.0.
+    #[serde(default)]
+    verifiche: VerificheDiProgetto,
 }
 
 /// Device names Windows resolves whatever the extension, so `CON.toml` is not a
@@ -238,6 +245,13 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
     // on the number and not only on its sign.
     if !(p.scelte.soglia_del_muro_m.is_finite() && p.scelte.soglia_del_muro_m >= 0.5) {
         return Err(ProgettoError::SogliaDelMuro(p.scelte.soglia_del_muro_m));
+    }
+    // Under 4° the threshold nears the noise of the measure, 3.5° under
+    // footprints along the axes of the Griglia; past 45° it nears the end of the
+    // search, 48° (maeurong/OMBRA#75). A NaN is in no range.
+    let soglia_del_motore = p.verifiche.soglia_del_motore_gradi;
+    if !(4.0..=45.0).contains(&soglia_del_motore) {
+        return Err(ProgettoError::SogliaDelMotore(soglia_del_motore));
     }
     let troppe_celle = GrigliaNonValida::TroppeCelle {
         nx: p.griglia.nx,
@@ -382,6 +396,7 @@ pub fn scrivi(dir: impl AsRef<Path>, p: &Progetto) -> Result<(), ProgettoError> 
         griglia: p.griglia.clone(),
         punti: p.punti.clone(),
         scelte: p.scelte,
+        verifiche: p.verifiche,
     };
     scrivi_toml(&dir.join("progetto.toml"), &manifesto)
 }
@@ -406,6 +421,7 @@ pub fn leggi(dir: impl AsRef<Path>) -> Result<Progetto, ProgettoError> {
         scenari,
         periodi,
         scelte: manifesto.scelte,
+        verifiche: manifesto.verifiche,
     };
     valida(&p)?;
     Ok(p)

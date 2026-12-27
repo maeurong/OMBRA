@@ -152,6 +152,7 @@ fn scrivi_progetto(dir: &Path) {
             },
         }],
         scelte: ScelteDiProgetto::default(),
+        verifiche: VerificheDiProgetto::default(),
     };
     ombra::progetto::scrivi(dir, &progetto).unwrap();
 }
@@ -373,12 +374,13 @@ fn interroga_conta_tutte_le_verifiche() {
     let sezioni = [
         "verifica_ombra",
         "verifica_lunghezza_ombra",
+        "verifica_motore",
         "verifica_due_ombre",
         "verifica_notte_buia",
         "verifica_cielo_aperto",
     ];
     for (alzate, atteso) in [
-        (5, "5 verifiche con la bandiera alzata"),
+        (6, "6 verifiche con la bandiera alzata"),
         (1, "1 verifica con"),
     ] {
         let testo: String = sezioni
