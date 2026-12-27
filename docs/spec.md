@@ -6,7 +6,7 @@ perché: quello sta altrove e va letto prima.
 | Per | Leggi |
 |---|---|
 | a chi serve, cosa deve fare, cosa è fuori | [`PRODUCT.md`](../PRODUCT.md) |
-| come si chiamano le cose | [`CONTEXT.md`](../CONTEXT.md) |
+| come si chiamano le cose | [`GLOSSARY.md`](../GLOSSARY.md) |
 | che faccia ha, e la regola della stampa | [`DESIGN.md`](../DESIGN.md) |
 | oggetti contro raster, e perché | [`adr/0001-oggetti-e-raster.md`](adr/0001-oggetti-e-raster.md) |
 | ogni decisione, con la sua motivazione | mappe wayfinder, issue **#1** (prodotto e nucleo) e **#29** (catena radiativa); le decisioni costose da invertire in [`adr/`](adr/) |
@@ -271,7 +271,7 @@ HTML: si rivedranno se la finestra non lo sarà.
 **Lingua**: italiano e inglese dal primo giorno, nessuna stringa dell'interfaccia
 annidata nel codice. Il Giornale si scrive in italiano, qualunque lingua si
 chieda. *Sky view factor*, *Tmrt* e *UTCI* restano uguali in entrambe; le parole
-di [`CONTEXT.md`](../CONTEXT.md), come Progetto, Corsa e Giornale, restano italiane
+di [`GLOSSARY.md`](../GLOSSARY.md), come Progetto, Corsa e Giornale, restano italiane
 in entrambe. Si traducono soltanto i Punti di osservazione, che in inglese sono
 *observation points*, e i nomi delle dieci Categorie di stress.
 

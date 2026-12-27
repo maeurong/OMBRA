@@ -20,7 +20,7 @@ Un subagente non eredita niente. Le righe qui sotto vanno **copiate in ogni prom
 6. **I record di monte li genera solo Mario.** Il generatore non entra in CI e non lo lancia un agente. Un implementatore che trova un record mancante o un caso che il record non copre si ferma e lo riporta. Un file in `tests/record/` non si scrive e non si corregge a mano.
 7. **Rosso per il motivo giusto.** Ogni test nuovo fallisce prima della riga di produzione, e fallisce per l'assenza della funzione o per lo scarto dal record, non per un errore di setup. Una tolleranza si allenta solo con la misura scritta accanto.
 8. **Le righe dei raster corrono da nord**: riga 0 è la più settentrionale.
-9. **Vocabolario di `CONTEXT.md`** nei nomi: Ora, Corsa, Giornale, Muro, Stato termico, Trasmissività lungo il raggio, Trasmissività verso il cielo, Chiome riunite, Strato di chioma. «Sky view factor» resta il nome dei due valori pubblicati. Codice, commenti e commit in inglese.
+9. **Vocabolario di `GLOSSARY.md`** nei nomi: Ora, Corsa, Giornale, Muro, Stato termico, Trasmissività lungo il raggio, Trasmissività verso il cielo, Chiome riunite, Strato di chioma. «Sky view factor» resta il nome dei due valori pubblicati. Codice, commenti e commit in inglese.
 10. **Un commento descrive il codice che c'è adesso.** Ciò che verrà si scrive al futuro e dice che verrà.
 11. **`git add` con percorsi espliciti**, mai `-A` né `.`: un altro agente può star scrivendo nell'albero.
 12. **Il piano non è vangelo.** La sezione 5 di questo documento elenca i difetti già trovati, e il brief copia la correzione che riguarda il task. Un difetto nuovo si riporta invece di aggirarlo: la decisione resta a chi dispaccia.

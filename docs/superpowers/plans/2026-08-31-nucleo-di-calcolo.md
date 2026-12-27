@@ -14,7 +14,7 @@
 
 - **Nessuna dipendenza nativa.** Prima di aggiungere un crate, verificare su crates.io che non tiri dietro una libreria C. Niente GDAL, PROJ, NetCDF.
 - **Codice, commenti e messaggi di commit in inglese.** Documentazione e file di dati in italiano.
-- **Il vocabolario di [`CONTEXT.md`](../../../CONTEXT.md) è vincolante** anche nei nomi dei tipi: `Progetto`, `Griglia`, `Scenario`, `Periodo`, `Corsa`, `Giornale`, `Edificio`, `Albero`, `Superficie`, `PuntoDiOsservazione`, `Provenienza`, `Derivazione`, `Motore`. I nomi di dominio restano in italiano; tutto il resto della lingua del codice è inglese.
+- **Il vocabolario di [`GLOSSARY.md`](../../../GLOSSARY.md) è vincolante** anche nei nomi dei tipi: `Progetto`, `Griglia`, `Scenario`, `Periodo`, `Corsa`, `Giornale`, `Edificio`, `Albero`, `Superficie`, `PuntoDiOsservazione`, `Provenienza`, `Derivazione`, `Motore`. I nomi di dominio restano in italiano; tutto il resto della lingua del codice è inglese.
 - **Si disegna in oggetti, si calcola in raster** ([ADR 0001](../../adr/0001-oggetti-e-raster.md)). Nessuna funzione può prendere un raster e restituire un oggetto di dominio.
 - **Le righe corrono da nord.** Riga `0` di ogni raster è la più settentrionale. `inx::Matrix::at` fa già la conversione dagli indici ENVI-met; non reimplementarla.
 - **Test prima dell'implementazione.** Ogni task comincia da un test che fallisce.
@@ -193,7 +193,7 @@ Expected: FAIL, `unresolved import ombra::dominio`.
 ```rust
 //! The domain types. This module reads nothing and computes nothing.
 //!
-//! Names come from CONTEXT.md and are binding: the domain speaks Italian, the
+//! Names come from GLOSSARY.md and are binding: the domain speaks Italian, the
 //! rest of the code speaks English.
 
 use serde::{Deserialize, Serialize};

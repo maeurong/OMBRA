@@ -44,7 +44,7 @@ predefinito.
 
 - **[`docs/spec.md`](docs/spec.md)** — cosa si costruisce e in che forma.
 - **[`PRODUCT.md`](PRODUCT.md)** — a chi serve, cosa deve fare, cosa è fuori.
-- **[`CONTEXT.md`](CONTEXT.md)** — come si chiamano le cose. Progetto, Griglia,
+- **[`GLOSSARY.md`](GLOSSARY.md)** — come si chiamano le cose. Progetto, Griglia,
   Scenario, Periodo, Corsa, Giornale.
 - **[`DESIGN.md`](DESIGN.md)** — che faccia ha, e perché il colore è un'unità di
   misura invece che una decorazione.

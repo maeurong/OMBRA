@@ -12,7 +12,7 @@ solari differiscono al più di 0,47°. La misura è in
 [`docs/ricerca/02-sole-meta-passo.md`](../ricerca/02-sole-meta-passo.md), la decisione è stata
 presa nel ticket [Istante del sole per un record orario](https://github.com/maeurong/OMBRA/issues/35).
 
-Si decide: **il sole di un'[Ora](../../CONTEXT.md) si calcola al suo centro.** L'Ora `k` di un
+Si decide: **il sole di un'[Ora](../../GLOSSARY.md) si calcola al suo centro.** L'Ora `k` di un
 Periodo, contata da zero, va da `k` a `k + 1` ore dopo la mezzanotte del primo giorno, nell'ora
 del fuso che il file meteo dichiara, senza ora legale. Le corrisponde il record EPW numero
 `k + 1` contato dall'ora 1 di quel giorno, e il suo sole è quello di `k + 0:30`. Vale per tutto

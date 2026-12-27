@@ -144,7 +144,7 @@ fn il_singolare_e_il_plurale_si_accordano() {
 
 #[test]
 fn i_termini_del_dominio_restano_gli_stessi_in_tutte_e_due() {
-    // Progetto, Corsa, Periodo, Giornale: the vocabulary of `CONTEXT.md` is
+    // Progetto, Corsa, Periodo, Giornale: the vocabulary of `GLOSSARY.md` is
     // binding, and translating it in the English messages would give an English
     // reader a second set of names for the same things.
     assert!(INGLESE.senza_periodi.contains("Periodo"));

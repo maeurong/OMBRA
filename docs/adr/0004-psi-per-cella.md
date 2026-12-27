@@ -8,8 +8,8 @@ confermate come vincolo. Un solo scalare sbaglia per costruzione proprio a Basti
 dove il sole sotto le chiome è la domanda per cui il caso esiste.
 
 Si decide: **nella copia estratta il nucleo riceve `psi` come raster, per cella**, e ne riceve
-due. La [trasmissività lungo il raggio](../../CONTEXT.md) per l'ombra del sole, calcolata ogni
-ora, e la [trasmissività verso il cielo](../../CONTEXT.md) per la volta celeste, calcolata una
+due. La [trasmissività lungo il raggio](../../GLOSSARY.md) per l'ombra del sole, calcolata ogni
+ora, e la [trasmissività verso il cielo](../../GLOSSARY.md) per la volta celeste, calcolata una
 volta per Scenario. La sostituzione la farà `estrai.py` e sarà dichiarata in `PROVENIENZA.toml`
 con il conteggio dei punti toccati. All'11 novembre 2026 né la regola né la dichiarazione
 esistono ancora, e il conteggio scritto qui, «uno per il raggio, sette per il cielo», era
