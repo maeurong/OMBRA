@@ -512,9 +512,10 @@ fn di_notte_nemmeno_una_chioma_illumina() {
 #[test]
 fn nel_caso_di_riferimento_i_due_scenari_non_danno_piu_la_stessa_ombra() {
     // The defect this whole layer exists to close. With the vegetation outside
-    // the shadow calculation, 616 trees and 846 trees produced fields identical
-    // to the last digit — and two identical results read as "the planting does
-    // nothing", which is a claim the model was not entitled to make.
+    // the shadow calculation, a Scenario of 616 trees and one of 846 gave fields
+    // identical to the last digit — and two identical results read as "the
+    // planting does nothing", which is a claim the model was not entitled to
+    // make. The 846 are the interventions as they were until 2026-12-27.
     let progetto = ombra::progetto::leggi("casi/bastia/progetto").unwrap();
     let sole = sole_a(45.0, 180.0);
     let campo = |nome: &str, periodo: &ombra::dominio::Periodo| {
@@ -543,7 +544,7 @@ fn nel_caso_di_riferimento_i_due_scenari_non_danno_piu_la_stessa_ombra() {
              entrando nel calcolo",
             periodo.nome
         );
-        // 846 trees against 616: the planted Scenario is the darker one.
+        // 859 trees against 616: the planted Scenario is the darker one.
         assert!(
             sole_totale(&interventi) < sole_totale(&fatto),
             "nel Periodo «{}» lo Scenario con più alberi prende più sole: {} contro {}",
@@ -874,17 +875,26 @@ fn con_uno_strato_e_con_nessuno_i_bit_sono_quelli_della_0_2_0() {
 //
 // ADR 0006. The expected means with two layers are the measurements of
 // `docs/ricerca/03-chiome-riunite.md`, table M3, row «differenza fra i tre
-// campi»: they agree with a patch-by-patch count on the kernel's own bits to
-// better than 1e-6. They were measured on aarch64-apple-darwin, and the
-// tolerances leave room for a patch or two that another libm might flip.
+// campi», except for the interventions of the reference case, a Scenario that has
+// changed since then. They all agree with a patch-by-patch count on the kernel's
+// own bits to better than 1e-6. They were measured on aarch64-apple-darwin, and
+// the tolerances leave room for a patch or two that another libm might flip.
 
 #[test]
 fn nel_caso_di_riferimento_il_cielo_con_le_chiome_ha_i_valori_misurati() {
     // The winter numbers are the ones a sum of the two layers' deductions
     // cannot give: it counts twice the sky both layers cover and lands on
-    // 0.706417 and 0.593398, row «somma per Strato» of the same table. The
+    // 0.706417, row «somma per Strato» of the same table, and on 0.612350. The
     // summer ones have a single layer and must not have moved from 0.2.0:
     // they are what the code at commit `080ddf8` gives.
+    //
+    // The interventions were measured again on 2026-12-27, when the hedges and
+    // the pool went where the report shows them. 0.473901 and 0.612350 are what
+    // the code at `080ddf8` gives on the Scenario as it is now. 0.630705 is the
+    // patch-by-patch count of M3, by a bench that on the Scenario as it was gives
+    // the 0.607712 of the table. That bench takes the canopies and the kernel's
+    // bits from the code under test, one layer at a time: its own are the patch
+    // weights and the way the two layers combine.
     let progetto = ombra::progetto::leggi("casi/bastia/progetto").unwrap();
     let media_con_le_chiome = |nome: &str, stagione: Stagione| {
         let periodo = progetto
@@ -908,9 +918,9 @@ fn nel_caso_di_riferimento_il_cielo_con_le_chiome_ha_i_valori_misurati() {
     };
     for (nome, stagione, atteso) in [
         ("stato-di-fatto", Stagione::SenzaFoglie, 0.710361),
-        ("interventi", Stagione::SenzaFoglie, 0.607712),
+        ("interventi", Stagione::SenzaFoglie, 0.630705),
         ("stato-di-fatto", Stagione::ConFoglie, 0.627570),
-        ("interventi", Stagione::ConFoglie, 0.429054),
+        ("interventi", Stagione::ConFoglie, 0.473901),
     ] {
         let misurato = media_con_le_chiome(nome, stagione);
         assert!(

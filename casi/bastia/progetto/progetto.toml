@@ -24,3 +24,11 @@ etichetta = "punto 2 — cella 25;35"
 id = 3
 posizione_m = [36.5, 14.5]
 etichetta = "punto 3 — cella 37;15"
+
+[scelte]
+modello_di_cielo = "anisotropo"
+postura = "in piedi"
+soglia_del_muro_m = 1.0
+
+[verifiche]
+soglia_del_motore_gradi = 5.0

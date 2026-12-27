@@ -562,28 +562,62 @@ fn il_progetto_convertito_e_accettato_da_progetto_scrivi() {
 
 // --- Il generatore del caso di riferimento --------------------------------
 
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const MODELLO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/materiale università/LAB1.INX");
 
+/// A species as an Albero carries it: plant id, height in metres, trunk fraction.
+type Specie = (&'static str, f32, f64);
+
 /// The species the reconstruction plants, pinned here so that a change of mind in
-/// the generator has to be a change of mind in a test too. The report calls them
-/// H2 and H4, codes whose `plantID` is not in the course material.
-const SIEPE_DI_CONFINE: &str = "020060";
-const VERDE_ADDOSSATO: &str = "0000PR";
+/// the generator has to be a change of mind in a test too. They stand in for the
+/// report's H2 and H4, codes whose `plantID` is not in the course material.
+const AL_POSTO_DI_H2: Specie = ("020060", 15.0, 0.35);
+const AL_POSTO_DI_H4: Specie = ("0000PR", 12.0, 0.35);
+
+/// The hedges the report shows, one row of cells after the other from the north:
+/// the row, the columns of each run and the species planted.
+///
+/// By row, as a map is read, and not by rectangle, as the generator has them: a
+/// slip in one of the two forms does not repeat itself in the other.
+const SIEPI: [(usize, RangeInclusive<usize>, Specie); 16] = [
+    (50, 1..=50, AL_POSTO_DI_H2),
+    (49, 1..=1, AL_POSTO_DI_H2),
+    (48, 1..=1, AL_POSTO_DI_H2),
+    (47, 1..=1, AL_POSTO_DI_H2),
+    (46, 1..=1, AL_POSTO_DI_H2),
+    (42, 11..=24, AL_POSTO_DI_H2),
+    (42, 31..=44, AL_POSTO_DI_H2),
+    (41, 11..=24, AL_POSTO_DI_H2),
+    (41, 31..=44, AL_POSTO_DI_H2),
+    (33, 11..=23, AL_POSTO_DI_H4),
+    (33, 32..=44, AL_POSTO_DI_H4),
+    (17, 21..=34, AL_POSTO_DI_H4),
+    (3, 40..=50, AL_POSTO_DI_H2),
+    (2, 3..=26, AL_POSTO_DI_H2),
+    (2, 40..=50, AL_POSTO_DI_H2),
+    (1, 4..=50, AL_POSTO_DI_H2),
+];
 
 /// A synthetic model with the shape of the reference one: fifty cells a side at
 /// one metre, two blocks six metres tall either side of a free courtyard, a lower
-/// block to the south, grass wherever nothing is built, and three plants.
+/// block to the south, five plants, one of them where the report shows a hedge and
+/// one where it shows the pool, and grass on every cell neither built nor planted.
 ///
 /// Synthetic and not the course file, because `materiale università/` is not
 /// redistributable: a check that quietly passes where the file is missing is a
 /// check that proves nothing on any machine but this one.
 fn modello_sintetico() -> String {
     const LATO: usize = 50;
-    const PIANTE: [(usize, usize, &str); 3] =
-        [(26, 30, "020027"), (27, 30, "020060"), (5, 5, "0000PA")];
+    const PIANTE: [(usize, usize, &str); 5] = [
+        (26, 30, "020027"),
+        (27, 30, "020060"),
+        (5, 5, "0000PA"),
+        (30, 1, "020027"),
+        (35, 10, "020060"),
+    ];
     let quota = |i: usize, j: usize| -> f64 {
         let duplex = ((11..=23).contains(&i) || (32..=44).contains(&i)) && (26..=32).contains(&j);
         let simplex = (21..=34).contains(&i) && (18..=24).contains(&j);
@@ -779,17 +813,21 @@ fn lo_scenario_ricostruito_lo_dichiara_in_testa_al_file() {
         "the head of the file should say the Scenario is rebuilt, was: {}",
         interventi.provenienza.origine
     );
-    // The species the report calls H2 and H4 stand in for two of the model, and
-    // the file says which, by catalogue name.
-    assert!(
-        interventi
-            .provenienza
-            .origine
-            .contains(".London Plane Tree (middle)")
-            && interventi.provenienza.origine.contains(".Tilia"),
-        "was: {}",
-        interventi.provenienza.origine
-    );
+    // Two species of the model stand in for the report's H2 and H4, and the file
+    // says which for which. It also says what the figures leave unknown.
+    for parola in [
+        "020060 .London Plane Tree (middle) per H2",
+        "0000PR .Tilia per H4",
+        "ignoti le specie",
+        "altezze",
+        "profilo di suolo",
+    ] {
+        assert!(
+            interventi.provenienza.origine.contains(parola),
+            "«{parola}» missing from: {}",
+            interventi.provenienza.origine
+        );
+    }
     let testo = std::fs::read_to_string(uscita.join("scenari/interventi.toml")).unwrap();
     let aggiunti = interventi
         .alberi
@@ -823,44 +861,140 @@ fn gli_oggetti_ereditati_dicono_di_essere_rilevati() {
     }
 }
 
-#[test]
-fn le_siepi_stanno_al_bordo_e_il_verde_e_addossato_agli_edifici() {
-    let (_, p) = caso_sintetico("generatore-siepi");
+/// Asserts that `p` plants a hedge in every cell of [`SIEPI`] and in no other.
+///
+/// The trees the survey found stay, also where a hedge joins them: the report's
+/// plan of the interventions still draws them there. The slice skips as many trees
+/// as the survey has, so one of those gone would leave 242 here and not 243.
+fn controlla_le_siepi_della_relazione(p: &Progetto) {
     let fatto = p.scenari.iter().find(|s| s.derivato_da.is_none()).unwrap();
-    let interventi = scenario_ricostruito(&p);
-    let aggiunti = &interventi.alberi[fatto.alberi.len()..];
-    let in_cella = |i: usize, j: usize| {
-        aggiunti
-            .iter()
-            .find(|a| a.posizione_m == da_inx::centro_cella_m(i, j, 1.0))
-    };
-
-    // All four sides of the grid, not just the first column.
-    for (i, j) in [
-        (1usize, 1usize),
-        (50, 1),
-        (1, 50),
-        (50, 50),
-        (25, 1),
-        (1, 25),
-    ] {
-        let albero = in_cella(i, j).unwrap_or_else(|| panic!("no hedge at ({i};{j})"));
-        assert_eq!(albero.specie, SIEPE_DI_CONFINE, "at ({i};{j})");
+    let aggiunti = &scenario_ricostruito(p).alberi[fatto.alberi.len()..];
+    let mut celle = 0;
+    for (j, colonne, siepe) in SIEPI {
+        for i in colonne {
+            let qui: Vec<_> = aggiunti
+                .iter()
+                .filter(|a| a.posizione_m == da_inx::centro_cella_m(i, j, 1.0))
+                .map(|a| (a.specie.as_str(), a.altezza_m, a.frazione_tronco))
+                .collect();
+            assert_eq!(qui, [siepe], "the hedge at ({i};{j})");
+            celle += 1;
+        }
     }
-    // West of the western duplex, which starts at i = 11 over j 26 to 32.
-    assert_eq!(in_cella(10, 26).unwrap().specie, VERDE_ADDOSSATO);
-    // South of the lower block, which spans j 18 to 24 over i 21 to 34.
-    assert_eq!(in_cella(25, 17).unwrap().specie, VERDE_ADDOSSATO);
-    // Free, inside, and against nothing: the reconstruction leaves it alone.
-    assert!(in_cella(8, 8).is_none(), "open ground stays open");
-    // Nothing is planted on a building or in the pool.
-    for albero in aggiunti {
+    assert_eq!(celle, 243, "the cells the maps of the report show");
+    assert_eq!(aggiunti.len(), celle, "a hedge where the report shows none");
+}
+
+/// Asserts that `p` has the pool of the report, i 29 to 41 and j 7 to 15, and no
+/// other Superficie under it.
+fn controlla_la_vasca_della_relazione(p: &Progetto) {
+    let (acqua, altre): (Vec<&Superficie>, Vec<&Superficie>) = scenario_ricostruito(p)
+        .superfici
+        .iter()
+        .partition(|s| s.tipo == TipoSuperficie::Acqua);
+    let [vasca] = acqua[..] else {
+        panic!("one pool, not {}", acqua.len());
+    };
+    assert_eq!(celle_coperte(&vasca.impronta, 50), 117);
+    for j in 7..=15 {
+        for i in 29..=41 {
+            assert!(
+                vasca.impronta.iter().any(|r| copre(r, i, j)),
+                "the pool should cover ({i};{j})"
+            );
+            for altra in &altre {
+                assert!(
+                    !altra.impronta.iter().any(|r| copre(r, i, j)),
+                    "{:?} still covers ({i};{j}) under the pool",
+                    altra.tipo
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn le_siepi_stanno_dove_le_mostra_la_relazione() {
+    let (_, p) = caso_sintetico("generatore-siepi");
+    controlla_le_siepi_della_relazione(&p);
+}
+
+#[test]
+fn lo_specchio_d_acqua_sta_dove_lo_mostra_la_relazione_e_toglie_il_terreno_sotto() {
+    let (_, p) = caso_sintetico("generatore-vasca");
+    controlla_la_vasca_della_relazione(&p);
+}
+
+/// The Progetto in the repository, which no clean clone can build again: the
+/// model it comes from is not there.
+#[test]
+fn il_caso_versionato_ha_le_siepi_e_la_vasca_della_relazione() {
+    let p = ombra::progetto::leggi("casi/bastia/progetto").unwrap();
+    controlla_le_siepi_della_relazione(&p);
+    controlla_la_vasca_della_relazione(&p);
+    assert_eq!(scenario_ricostruito(&p).alberi.len(), 616 + 243);
+    // The head of the file says what the generator says today.
+    let (_, generato) = caso_sintetico("generatore-versionato");
+    assert_eq!(
+        scenario_ricostruito(&p).provenienza,
+        scenario_ricostruito(&generato).provenienza
+    );
+}
+
+/// The cells are those of Bastia. Another model may be smaller, or built where
+/// Bastia has a hedge or the pool: there the reconstruction leaves the cell alone.
+/// Forty columns by thirty-five rows, so that taking one for the other shows.
+#[test]
+fn su_un_altro_modello_siepi_e_vasca_si_fermano_al_bordo_e_agli_edifici() {
+    let dir = cartella_di_prova("generatore-altra-forma");
+    let edificio = (1..=35)
+        .rev()
+        .map(|j| {
+            (1..=40)
+                .map(|i| match (30..=34).contains(&i) && (10..=17).contains(&j) {
+                    true => "6",
+                    false => "0",
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let testo = wrap_griglia(
+        40,
+        35,
+        1.0,
+        1.0,
+        &format!(
+            "<buildings2D><zTop type=\"matrix-data\" dataI=\"40\" dataJ=\"35\">
+{edificio}
+</zTop></buildings2D>"
+        ),
+    );
+    let uscita = dir.join("progetto");
+    let esito = genera(&uscita, &modello_su_disco(&dir, "altro.INX", &testo));
+    assert!(
+        esito.status.success(),
+        "{}",
+        String::from_utf8_lossy(&esito.stderr)
+    );
+
+    let p = ombra::progetto::leggi(&uscita).unwrap();
+    let interventi = scenario_ricostruito(&p);
+    // Rows 33, 17, 3, 2 and 1 up to column 40, less columns 30 to 34 of row 17.
+    assert_eq!(interventi.alberi.len(), 22 + 9 + 1 + 25 + 37);
+    let [vasca] = &interventi.superfici[..] else {
+        panic!("the pool and nothing else: {:?}", interventi.superfici);
+    };
+    // Twelve columns by nine rows, less five by six under the building.
+    assert_eq!(celle_coperte(&vasca.impronta, 40), 108 - 30);
+    for albero in &interventi.alberi {
         assert!(
             !interventi.edifici.iter().any(|e| e
                 .impronta
                 .iter()
                 .any(|r| copre_posizione(r, albero.posizione_m))),
-            "a tree on a roof: {albero:?}"
+            "a hedge on a roof: {albero:?}"
         );
     }
 }
@@ -884,38 +1018,6 @@ fn nessuna_cella_del_progetto_generato_prende_due_superfici() {
             "scenario {}: 2500 cells, one class each",
             scenario.nome
         );
-    }
-}
-
-#[test]
-fn lo_specchio_d_acqua_sta_nella_corte_e_toglie_il_terreno_sotto() {
-    let (_, p) = caso_sintetico("generatore-vasca");
-    let interventi = scenario_ricostruito(&p);
-    let vasca = interventi
-        .superfici
-        .iter()
-        .find(|s| s.tipo == TipoSuperficie::Acqua)
-        .unwrap();
-    // The courtyard between the two duplexes: i 24 to 31, j 26 to 28.
-    assert_eq!(celle_coperte(&vasca.impronta, 50), 24);
-    for j in 26..=28 {
-        for i in 24..=31 {
-            assert!(
-                vasca.impronta.iter().any(|r| copre(r, i, j)),
-                "the pool should cover ({i};{j})"
-            );
-            for altra in interventi
-                .superfici
-                .iter()
-                .filter(|s| s.tipo != TipoSuperficie::Acqua)
-            {
-                assert!(
-                    !altra.impronta.iter().any(|r| copre(r, i, j)),
-                    "{:?} still covers ({i};{j}) under the pool",
-                    altra.tipo
-                );
-            }
-        }
     }
 }
 
@@ -1044,4 +1146,26 @@ fn il_modello_del_corso_da_tre_edifici_seicentosedici_alberi_e_l_erba_dove_sta()
         .find(|s| s.tipo == TipoSuperficie::TerrenoNudo)
         .expect("the rest has a soil profile and no plant code");
     assert_eq!(celle_coperte(&nudo.impronta, 50), 2500 - 1602);
+}
+
+/// The Progetto in the repository is what the generator writes today, file by file.
+/// Only the course model can tell, so this check too waits for `-- --ignored`.
+#[test]
+#[ignore = "richiede materiale università/"]
+fn il_progetto_versionato_e_quello_che_il_generatore_scrive_dal_modello_del_corso() {
+    let dir = cartella_di_prova("generatore-caso-versionato");
+    let esito = genera(&dir, Path::new(MODELLO));
+    assert!(
+        esito.status.success(),
+        "{}",
+        String::from_utf8_lossy(&esito.stderr)
+    );
+    for (file, scritto) in albero_di_file(&dir) {
+        let versionato = std::fs::read(Path::new("casi/bastia/progetto").join(&file)).ok();
+        assert!(
+            versionato == Some(scritto),
+            "{} in the repository is not what the generator writes",
+            file.display()
+        );
+    }
 }

@@ -186,40 +186,59 @@ fn periodo(r: &PeriodoDiRiferimento, meteo: &Path) -> Result<Periodo, String> {
     })
 }
 
-/// The pool of the reconstructed Scenario, in ENVI-met cell indices.
+/// The pool of the report, in ENVI-met cell indices: its columns and its rows.
 ///
-/// Written down and not derived. In `LAB1.INX` the two six-metre duplexes stand
-/// at i 11-23 and i 32-44 over j 26-32, and the courtyard between them is free of
-/// buildings from i 24 to i 31; its northern rows j 29-32 are already planted, so
-/// what is left is j 26-28. A model of another shape has no courtyard at those
-/// indices, so cells outside the grid, built on, or already planted are dropped,
-/// and a model with none of them free gets no pool at all.
-const VASCA_I: RangeInclusive<usize> = 24..=31;
-const VASCA_J: RangeInclusive<usize> = 26..=28;
+/// Read off the figure of the ground on page 2, where it is a full rectangle south
+/// of the simplex.
+const VASCA_I: RangeInclusive<usize> = 29..=41;
+const VASCA_J: RangeInclusive<usize> = 7..=15;
 
-/// The species the reconstruction plants. The report calls them H2 along the
-/// boundary and H4 against the buildings, but the `plantID` behind either code is
-/// in the ENVI-met plant database, which the course material does not have.
-/// Inventing `0000H2` would put a six-character identifier that looks like an
-/// ENVI-met one into a Progetto somebody may publish, so the reconstruction uses
-/// two species the model itself contains and says, in the Provenienza of the
-/// Scenario, that they stand in for the report's.
-const SIEPE_DI_CONFINE: &str = "020060";
-const VERDE_ADDOSSATO: &str = "0000PR";
+/// The species the reconstruction plants where the report has its codes H2 and H4.
+/// The `plantID` behind either code is in the ENVI-met plant database, which the
+/// course material does not have. Inventing `0000H2` would put a six-character
+/// identifier that looks like an ENVI-met one into a Progetto somebody may publish,
+/// so the reconstruction uses two species the model itself contains and says, in
+/// the Provenienza of the Scenario, that they stand in for the report's.
+const AL_POSTO_DI_H2: &str = "020060";
+const AL_POSTO_DI_H4: &str = "0000PR";
 
-/// The Scenario of the proposed mitigations, rebuilt from the description in the
-/// report — hedges along the boundary, greenery against the buildings, a pool in
-/// the courtyard — because its own `.INX` is not in the course material.
+/// The hedges of the report, in ENVI-met cell indices: the species planted, the
+/// columns and the rows of each strip. No two strips share a cell.
 ///
-/// Rebuilt and not surveyed: it exists to measure how much work a second Scenario
-/// costs the engine, not to publish a result, and the Provenienza of the Scenario
-/// says so once for every object that does not say otherwise. Nothing here draws a
-/// random number: the geometry of a Scenario is a discrete outcome, and two
-/// machines must write the same file.
+/// Read off the eight maps on the right of pages 3 to 5, which draw the hedges in
+/// green and agree on every one of the 243 cells. The green is the same for both
+/// codes: which is which comes from the text, where H4 stands against the
+/// buildings and H2 along the boundary and above the duplexes. Above means north
+/// on the plan, the strips at j 41-42, and not on the roofs: the plan of the
+/// interventions draws those as bare as the plan of the survey does.
+const SIEPI: [(&str, RangeInclusive<usize>, RangeInclusive<usize>); 10] = [
+    (AL_POSTO_DI_H2, 1..=50, 50..=50),
+    (AL_POSTO_DI_H2, 1..=1, 46..=49),
+    (AL_POSTO_DI_H2, 11..=24, 41..=42),
+    (AL_POSTO_DI_H2, 31..=44, 41..=42),
+    (AL_POSTO_DI_H4, 11..=23, 33..=33),
+    (AL_POSTO_DI_H4, 32..=44, 33..=33),
+    (AL_POSTO_DI_H4, 21..=34, 17..=17),
+    (AL_POSTO_DI_H2, 40..=50, 2..=3),
+    (AL_POSTO_DI_H2, 3..=26, 2..=2),
+    (AL_POSTO_DI_H2, 4..=50, 1..=1),
+];
+
+/// The Scenario of the proposed mitigations: the surveyed one, with the hedges and
+/// the pool where the figures of the report show them, because its own `.INX` is
+/// not in the course material.
 ///
-/// The report also puts vegetation on the roofs of the duplexes. An Albero
-/// carries a position and no elevation, so that part is not expressible and is
-/// left out rather than quietly placed on the ground.
+/// Rebuilt and not surveyed: the figures give the cells, and neither the species,
+/// nor the heights, nor the soil profile of the water. It exists to measure how
+/// much work a second Scenario costs the Motore, not to publish a result, and the
+/// Provenienza of the Scenario says so once for every object that does not say
+/// otherwise. Nothing here draws a random number: the geometry of a Scenario is a
+/// discrete outcome, and two machines must write the same file.
+///
+/// Every surveyed tree stays, also where a hedge or the pool takes its cell: the
+/// two plans on page 2 of the report differ in the hedges alone. The cells are
+/// those of Bastia, so on a model of another shape the ones outside the grid or
+/// built on are dropped.
 fn interventi(fatto: &Scenario, letto: &Inx, passo_m: f64) -> Scenario {
     let (nx, ny) = (letto.geometry.grids_i, letto.geometry.grids_j);
     let costruita = |i: usize, j: usize| {
@@ -229,27 +248,21 @@ fn interventi(fatto: &Scenario, letto: &Inx, passo_m: f64) -> Scenario {
             .and_then(|z| z.at(i, j))
             .is_some_and(|&h| h > 0.0)
     };
-    let radicate: HashSet<(usize, usize)> = letto.plants.iter().map(|p| (p.i, p.j)).collect();
-    let libera = |i: usize, j: usize| !costruita(i, j) && !radicate.contains(&(i, j));
-
-    let vasca: Vec<(usize, usize)> = VASCA_J
-        .rev()
-        .flat_map(|j| VASCA_I.map(move |i| (i, j)))
-        .filter(|&(i, j)| i <= nx && j <= ny && libera(i, j))
-        .collect();
-    let nella_vasca = |i: usize, j: usize| vasca.contains(&(i, j));
+    let libere = || celle(nx, ny).filter(|&(i, j)| !costruita(i, j));
 
     let mut scenario = fatto.clone();
     scenario.nome = INTERVENTI.to_owned();
     scenario.derivato_da = Some(fatto.nome.clone());
     scenario.provenienza = Provenienza {
         origine: format!(
-            "ricostruito dalla descrizione della relazione, non rilevato: serve a misurare il \
-             carico di calcolo, non a pubblicare un risultato. Le siepi di confine sono {} e il \
-             verde addossato agli edifici è {}, due specie del modello al posto dei codici H2 e \
-             H4 della relazione, il cui plantID non sta nel materiale del corso",
-            nome_di(SIEPE_DI_CONFINE),
-            nome_di(VERDE_ADDOSSATO)
+            "ricostruito dalla relazione, non rilevato: serve a misurare il carico di calcolo, \
+             non a pubblicare un risultato. Le celle delle siepi e dello specchio d'acqua si \
+             leggono nelle figure (LA01.pdf, pagine 2-5). Restano ignoti le specie dietro i \
+             codici H2 e H4, le loro altezze e il profilo di suolo dell'acqua. Al posto di quelle \
+             specie ci sono due specie del modello, con la loro altezza predefinita: {} per H2 e \
+             {} per H4",
+            nome_di(AL_POSTO_DI_H2),
+            nome_di(AL_POSTO_DI_H4)
         ),
         altezza: FonteAltezza::Predefinito,
     };
@@ -262,28 +275,24 @@ fn interventi(fatto: &Scenario, letto: &Inx, passo_m: f64) -> Scenario {
         });
     }
 
-    let pianta = |specie_id: &str, i: usize, j: usize| Albero {
-        posizione_m: centro_cella_m(i, j, passo_m),
-        specie: specie_id.to_owned(),
-        altezza_m: specie::altezza_di_chioma_m(specie_id),
-        frazione_tronco: specie::frazione_tronco(specie_id),
-        provenienza: None,
-    };
-    for (i, j) in celle(nx, ny) {
-        if !libera(i, j) || nella_vasca(i, j) {
-            continue;
-        }
-        let addossata = costruita(i + 1, j)
-            || costruita(i, j + 1)
-            || (i > 1 && costruita(i - 1, j))
-            || (j > 1 && costruita(i, j - 1));
-        if i == 1 || i == nx || j == 1 || j == ny {
-            scenario.alberi.push(pianta(SIEPE_DI_CONFINE, i, j));
-        } else if addossata {
-            scenario.alberi.push(pianta(VERDE_ADDOSSATO, i, j));
+    for (i, j) in libere() {
+        let siepe = SIEPI
+            .iter()
+            .find(|(_, colonne, righe)| colonne.contains(&i) && righe.contains(&j));
+        if let Some((specie_id, ..)) = siepe {
+            scenario.alberi.push(Albero {
+                posizione_m: centro_cella_m(i, j, passo_m),
+                specie: (*specie_id).to_owned(),
+                altezza_m: specie::altezza_di_chioma_m(specie_id),
+                frazione_tronco: specie::frazione_tronco(specie_id),
+                provenienza: None,
+            });
         }
     }
 
+    let vasca: Vec<(usize, usize)> = libere()
+        .filter(|(i, j)| VASCA_I.contains(i) && VASCA_J.contains(j))
+        .collect();
     if !vasca.is_empty() {
         // The pool replaces the ground under it: two Superfici over one cell would
         // leave the Derivazione to pick, and it has nothing to pick with. The cells

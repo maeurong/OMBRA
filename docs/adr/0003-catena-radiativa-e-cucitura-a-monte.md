@@ -118,7 +118,10 @@ risparmierebbe 0,19 s su 60. Non si costruisce.
 ciascuna pesata per la sua trasmissività secondo la formula di monte
 `svf - (1 - svf_veg) * (1 - psi)` — più il valore in ogni Punto di osservazione.
 Sul caso di riferimento, d'estate, i tre Punti passano dal 66, 60 e 44 per cento
-di cielo visibile al 41, 39 e 25 dopo la piantumazione.
+di cielo visibile al 41, 39 e 25 dopo la piantumazione. (Con gli interventi di
+allora. Dal 27 dicembre 2026 le siepi stanno dove le mostra la relazione, come
+dice l'[ADR 0006](0006-chiome-riunite.md), e i tre Punti passano dal 66, 60 e
+44 al 60, 38 e 35.)
 
 Resta vero tutto il resto: **il passo fuso non ha ancora una porta d'ingresso**.
 

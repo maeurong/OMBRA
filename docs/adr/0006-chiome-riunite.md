@@ -103,7 +103,8 @@ Dalla 0.3.0, con più di due il binario si ferma con un errore invece di calcola
 
 **Dalla 0.3.0 la cima più alta con la zona-tronco più bassa copre anche il vuoto fra due chiome
 che stanno una sopra l'altra.** Resta da misurare: il caso di riferimento è privo di celle condivise, e nella
-Griglia di prova le due chiome si toccavano.
+Griglia di prova le due chiome si toccavano. (Le celle condivise ora ci sono, il vuoto no: vedi
+l'aggiornamento del 27 dicembre 2026.)
 
 **Uno Scenario senza Alberi fa la sola passata senza chioma.** Il nucleo restituisce le due
 matrici della vegetazione tutte a uno e i dieci campi della vegetazione a zero, come li ha
@@ -114,3 +115,25 @@ allocati. A monte è Python a mettere quei campi a uno
 riunite» e la nuova «Trasmissività verso il cielo» precedono il codice, perché il piano e il
 codice si scrivessero con quelle parole. La voce «Sky view factor» dice che cosa il Giornale
 riporta: è cambiata con il commit della 0.3.0, e fino ad allora descriveva la somma per Strato.
+
+## Aggiornamento, 2026-12-27: gli interventi di Bastia sono cambiati
+
+La decisione non cambia. I numeri degli interventi scritti qui sopra valgono per lo Scenario di
+allora, con 846 alberi. Ora siepi e specchio d'acqua stanno dove li mostrano le figure della
+relazione, e gli alberi sono 859. Le stesse misure, d'inverno, allora e ora:
+
+| Interventi, inverno | Allora | Ora |
+|---|---|---|
+| Media con la somma per Strato (0.2.0) | 0,5934 | 0,6123 |
+| Media con la differenza fra i tre campi (dalla 0.3.0) | 0,6077 | 0,6307 |
+| Somma per Strato: scarto dal conto patch per patch, medio e massimo | 0,0143 e 0,188 | 0,0184 e 0,084 |
+| Media pesata: lo stesso scarto | 0,0043 e 0,069 | 0,0054 e 0,033 |
+| Differenza fra i tre campi: scarto massimo | sotto 10⁻⁶ | sotto 10⁻⁶ |
+
+D'inverno il caso di riferimento ha ora 18 celle condivise, cioè con una chioma in entrambi gli
+Strati, tutte negli interventi: in ognuna una siepe spoglia si aggiunge a un pino rilevato. Le matrici
+della passata riunita coincidono ancora con la composizione bit a bit. Il vuoto fra due chiome resta
+da misurare, perché in quelle celle le due chiome si sovrappongono: il pino va da 6,75 a 15 m, la
+siepe da 5,25 a 15.
+
+Il banco sta fuori dal repository. Sullo Scenario di allora ridà i numeri di questo ADR.
