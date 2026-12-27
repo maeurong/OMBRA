@@ -590,3 +590,39 @@ pub fn somma_di_controllo(dati: &[u8]) -> String {
 
     h.iter().map(|parola| format!("{parola:08x}")).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A weather file shared between Progetti lies outside this one, and its
+    /// whole path goes into the Impronta.
+    #[test]
+    fn un_percorso_entra_nell_impronta_con_le_barre_in_avanti() {
+        let (radice, casi): (&str, &[(&str, &str)]) = if cfg!(windows) {
+            (
+                r"C:\progetto",
+                &[
+                    (r"C:\progetto\scenari\oggi.toml", "scenari/oggi.toml"),
+                    (r"C:\meteo\perugia.epw", "C:/meteo/perugia.epw"),
+                    ("C:/meteo/perugia.epw", "C:/meteo/perugia.epw"),
+                    (r"\\server\meteo\perugia.epw", "//server/meteo/perugia.epw"),
+                ],
+            )
+        } else {
+            (
+                "/progetto",
+                &[
+                    ("/progetto/scenari/oggi.toml", "scenari/oggi.toml"),
+                    ("/meteo/perugia.epw", "//meteo/perugia.epw"),
+                ],
+            )
+        };
+        for (percorso, atteso) in casi {
+            assert_eq!(
+                percorso_relativo(Path::new(percorso), Path::new(radice)),
+                *atteso
+            );
+        }
+    }
+}
