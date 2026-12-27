@@ -4,8 +4,9 @@ Calcola il comfort termico all'aperto in uno spazio urbano — dove cade l'ombra
 quanta radiazione riceve una persona, quanto caldo sente — in modo riproducibile
 e citabile.
 
-Un binario singolo: si scarica, si apre, si lavora nel browser. Nessuna
-installazione, nessun account, nessuna licenza da chiedere.
+Sarà un'applicazione da scaricare: un doppio clic e funziona, anche senza rete, su
+Windows e macOS. Nessun account, nessuna licenza da chiedere. Oggi si usa da riga
+di comando.
 
 ## Perché
 
@@ -71,8 +72,8 @@ totale del Rapporto: 2,53 s con i file meteo sintetici; il tetto di progetto,
 file EPW di Perugia il binario impiega in tutto 2,63 s, nel giro di Mario dello
 stesso giorno.
 
-Non esistono ancora la pagina nel browser e la validazione contro le misure di
-campo. L'ordine in cui arrivano è nella [spec](docs/spec.md).
+Non esistono ancora l'applicazione con l'interfaccia grafica e la validazione
+contro le misure di campo. L'ordine in cui arrivano è nella [spec](docs/spec.md).
 
 Il caso di riferimento è la Casa Evolutiva di Renzo Piano a Bastia Umbra: 50 × 50
 celle a un metro, 616 alberi di cinque specie, due scenari, due stagioni. Il
