@@ -165,3 +165,24 @@ tabella in `src/specie.rs`, `casi/bastia/valori-di-riferimento.toml`, il file
 `.INX`. Un codice che *sembra* un plant-id di ENVI-met ma non lo è finisce in un
 Progetto che qualcuno pubblicherà, ed è esattamente il difetto che il progetto
 contesta agli altri.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues di `maeurong/OMBRA`, con `gh`. Prima di leggere o scrivere una
+issue, e per scegliere il prossimo ticket di una mappa wayfinder:
+[`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).
+
+### Triage labels
+
+Le cinque etichette predefinite delle skill, con gli stessi nomi. Prima di
+etichettare una issue: [`docs/agents/triage-labels.md`](docs/agents/triage-labels.md).
+
+### Domain docs
+
+Single-context. Prima di esplorare un'area del codice leggi le sue voci in
+[`GLOSSARY.md`](GLOSSARY.md) e gli ADR che la toccano in [`docs/adr/`](docs/adr/).
+Se manca una voce, o se una proposta contraddice un ADR:
+[`docs/agents/domain.md`](docs/agents/domain.md). Le issue e le PR precedenti alla
+rinomina chiamano il glossario `CONTEXT.md`.
