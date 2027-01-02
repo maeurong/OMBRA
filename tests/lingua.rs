@@ -465,7 +465,18 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
                 "\"p-1\" has a \"meteo\" whose path the system does not let OMBRA check",
             ),
             uguale(", prova.epw: causa-1. "),
-            ("Se l'hai scritto tu", "If you wrote it yourself"),
+            (
+                "potrebbe passare da un collegamento e portare a un altro computer",
+                "could go through a link and lead to another computer",
+            ),
+            (
+                "Se l'hai scritto tu, togli la causa dell'errore",
+                "If you wrote it yourself, fix the cause of the error",
+            ),
+            (
+                "copia il file in una cartella tua",
+                "copy the file to a folder of yours",
+            ),
             (
                 "scrivi il percorso nuovo in periodi/p-1.toml",
                 "write the new path in periodi/p-1.toml",

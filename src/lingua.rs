@@ -524,9 +524,10 @@ pub const ITALIANO: Messaggi = Messaggi {
         format!(
             "il periodo «{nome}» ha un «meteo» di cui il sistema non lascia controllare il \
              percorso, {meteo}: {causa}. Su Windows quel percorso potrebbe passare da un \
-             collegamento e portare a un altro computer. Se l'hai scritto tu, copia il file in \
-             una cartella tua e scrivi il percorso nuovo in periodi/{nome}.toml, con / al posto \
-             di \\. Altrimenti non aprirlo, e chiedi il file a chi ti ha dato il Progetto"
+             collegamento e portare a un altro computer. Se l'hai scritto tu, togli la causa \
+             dell'errore, oppure copia il file in una cartella tua e scrivi il percorso nuovo in \
+             periodi/{nome}.toml, con / al posto di \\. Altrimenti non aprirlo, e chiedi il file \
+             a chi ti ha dato il Progetto"
         )
     },
     progetto_soglia_del_muro: |soglia| {
@@ -979,9 +980,10 @@ pub const INGLESE: Messaggi = Messaggi {
         format!(
             "the Periodo \"{nome}\" has a \"meteo\" whose path the system does not let OMBRA \
              check, {meteo}: {causa}. On Windows that path could go through a link and lead to \
-             another computer. If you wrote it yourself, copy the file to a folder of yours and \
-             write the new path in periodi/{nome}.toml, with / instead of \\. Otherwise do not \
-             open it, and ask whoever gave you the Progetto for the file"
+             another computer. If you wrote it yourself, fix the cause of the error, or copy the \
+             file to a folder of yours and write the new path in periodi/{nome}.toml, with / \
+             instead of \\. Otherwise do not open it, and ask whoever gave you the Progetto for \
+             the file"
         )
     },
     progetto_soglia_del_muro: |soglia| {

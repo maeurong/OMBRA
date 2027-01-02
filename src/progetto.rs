@@ -588,7 +588,7 @@ mod tests {
     /// path has no absolute form and `primo_collegamento` finds no link in it.
     #[cfg(unix)]
     #[test]
-    fn un_meteo_che_non_si_lascia_controllare_ferma_il_suo_periodo() {
+    fn un_meteo_che_non_si_lascia_controllare_e_rifiutato_col_nome_del_suo_periodo() {
         let periodo = Periodo {
             nome: "luglio-2021".into(),
             meteo: "a\0b".into(),
