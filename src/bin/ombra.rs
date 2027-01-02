@@ -317,10 +317,18 @@ fn riassunto(tabella: &toml::Table, m: &Messaggi) -> String {
 
     // What the views need to write an Ora as a day and an interval: the start
     // of the Periodo, and the list of Ore the extremes of a field point into.
-    let inizio: Option<Data> = tabella
+    // Read by name: `Data` refuses a name it does not know, as a Progetto must.
+    let inizio = tabella
         .get("periodo")
         .and_then(|p| p.get("inizio"))
-        .and_then(|v| v.clone().try_into().ok());
+        .and_then(|v| {
+            let numero = |nome: &str| v.get(nome).and_then(|n| n.as_integer());
+            Some(Data {
+                anno: numero("anno")?.try_into().ok()?,
+                mese: numero("mese")?.try_into().ok()?,
+                giorno: numero("giorno")?.try_into().ok()?,
+            })
+        });
     let intervalli: Vec<&str> = tabella
         .get("ore")
         .and_then(|o| o.get("intervalli"))

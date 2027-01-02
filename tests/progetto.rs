@@ -514,6 +514,62 @@ fn a_grid_step_that_is_not_a_positive_finite_number_is_rejected() {
     }
 }
 
+/// `[verifica]` in place of `[verifiche]` used to leave the default threshold in
+/// place, and nothing said so.
+#[test]
+fn un_nome_che_ombra_non_conosce_ferma_la_lettura_e_ha_la_sua_riga() {
+    let dir = tempdir_di_prova("nome-sconosciuto");
+    progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+    // The line under which the extra one goes: at least one for every struct the
+    // files fill.
+    for (file, sotto) in [
+        ("progetto.toml", "nome = "),
+        ("progetto.toml", "[griglia]"),
+        ("progetto.toml", "[[punti]]"),
+        ("progetto.toml", "[scelte]"),
+        ("progetto.toml", "[verifiche]"),
+        ("scenari/stato-di-fatto.toml", "nome = "),
+        ("scenari/stato-di-fatto.toml", "[provenienza]"),
+        ("scenari/stato-di-fatto.toml", "[[edifici]]"),
+        ("scenari/stato-di-fatto.toml", "[edifici.provenienza]"),
+        ("scenari/stato-di-fatto.toml", "[[edifici.impronta]]"),
+        ("scenari/stato-di-fatto.toml", "[[alberi]]"),
+        ("scenari/stato-di-fatto.toml", "[[superfici]]"),
+        ("scenari/stato-di-fatto.toml", "[[superfici.impronta]]"),
+        ("periodi/luglio-2021.toml", "nome = "),
+        ("periodi/luglio-2021.toml", "[inizio]"),
+    ] {
+        let percorso = dir.join(file);
+        let intatto = std::fs::read_to_string(&percorso).unwrap();
+        let mut righe: Vec<&str> = intatto.lines().collect();
+        let dove = righe.iter().position(|r| r.starts_with(sotto));
+        let dove = dove.unwrap_or_else(|| panic!("{file} non ha «{sotto}»")) + 1;
+
+        righe.insert(dove, "# nota = 1");
+        std::fs::write(&percorso, righe.join("\n")).unwrap();
+        assert!(
+            progetto::leggi(&dir).is_ok(),
+            "{file}, {sotto}: un commento passa"
+        );
+
+        righe[dove] = "nota = 1";
+        std::fs::write(&percorso, righe.join("\n")).unwrap();
+        let errore = progetto::leggi(&dir).expect_err("deve fallire");
+        let ProgettoError::Sintassi {
+            percorso: detto,
+            causa,
+        } = &errore
+        else {
+            panic!("{file}, {sotto}: {errore:?}");
+        };
+        assert_eq!(*detto, percorso, "{sotto}");
+        for pezzo in ["unknown field `nota`", &format!("line {},", dove + 1)] {
+            assert!(causa.contains(pezzo), "{file}, {sotto}: {causa}");
+        }
+        std::fs::write(&percorso, intatto).unwrap();
+    }
+}
+
 #[test]
 fn una_rotazione_che_non_e_un_numero_finito_si_rifiuta() {
     // TOML has `nan` and `inf`, so a manifest written by hand can carry one.

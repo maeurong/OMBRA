@@ -593,6 +593,23 @@ fn interroga_in_inglese() {
     }
 }
 
+/// The files of a Progetto stop at a name OMBRA does not know. A Giornale is only
+/// shown.
+#[test]
+fn interroga_legge_la_data_di_un_giornale_annotato() {
+    let file = tempdir("cli-interroga-annotato").join("giornale.toml");
+    fs::write(
+        &file,
+        "[periodo.inizio]\nanno = 2021\nmese = 7\ngiorno = 15\nnota = \"mia\"\n\n\
+         [[serie]]\ntemperatura_media_radiante = [20.0]\n",
+    )
+    .unwrap();
+    let esito = ombra(&["--lingua", "it", "interroga", file.to_str().unwrap()]);
+    let detto = uscita(&esito);
+    assert!(detto.contains("15 lug"), "{detto}");
+    assert!(detto.contains("2021"), "{detto}");
+}
+
 #[test]
 fn interroga_su_un_giornale_monco_mette_un_trattino_e_non_inventa() {
     let dir = tempdir("cli-interroga-monco");

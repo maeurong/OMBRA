@@ -208,6 +208,7 @@ impl std::error::Error for ProgettoError {}
 
 /// The manifest: everything but the scenarios and periods themselves.
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Manifesto {
     nome: String,
     scenari: Vec<String>,
