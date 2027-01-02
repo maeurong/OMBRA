@@ -2,10 +2,10 @@
 //! column and an hour column for a view.
 //!
 //! An Ora is counted from the start of the Periodo, so Ora 24 is the first hour
-//! of the next calendar day. `Periodo.inizio` is deserialised and nobody has
-//! validated it by the time it gets here: every function answers `None` for a
-//! Data that is not a date, and `intervallo_iso` also for an offset that is
-//! not finite or lies beyond 24 hours.
+//! of the next calendar day. A Corsa has already refused an `inizio` that is not a
+//! date, but `ombra interroga` reads it from a Giornale, and nobody has validated
+//! that one: every function answers `None` for a Data that is not a date, and
+//! `intervallo_iso` also for an offset that is not finite or lies beyond 24 hours.
 
 use crate::dominio::Data;
 use crate::lingua::Messaggi;

@@ -178,7 +178,8 @@ simulazioni con ENVI-met.
 Oggi OMBRA non calcola né temperatura dell'aria né vento, quindi nessun confronto già scritto
 cambia.
 
-**Trovato per strada: le legende sciolgono tre ambiguità** di `valori-di-riferimento.toml:179-186`.
+**Trovato per strada: le legende sciolgono tre ambiguità** di `valori-di-riferimento.toml:179-186`,
+al commit `4b878c5`.
 Minimi e massimi sono presi sull'intera mappa, al livello `k = 5`, cioè a 1,5 m, e nel **secondo**
 giorno simulato (16 luglio e 16 gennaio). La legenda estiva delle 6 dà 19,05 °C di massimo per gli
 interventi, mentre il testo della relazione e il TOML dicono 19,50. Le legende danno anche i minimi

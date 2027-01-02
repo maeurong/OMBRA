@@ -1,9 +1,9 @@
-//! The Progetto on disk: a directory whose manifest is the truth.
+//! The Progetto on disk: a directory, and a manifest that names its files.
 //!
 //! Layout:
 //! ```text
 //! progetto/
-//! ├── progetto.toml     grid, observation points, scenario and period names
+//! ├── progetto.toml     grid, observation points, choices, checks, scenario and period names
 //! ├── scenari/<nome>.toml
 //! └── periodi/<nome>.toml
 //! ```
@@ -492,9 +492,9 @@ fn leggi_con_nome<T: for<'a> Deserialize<'a>>(
 ///
 /// Not atomic, and it does not pretend to be: an I/O error partway through
 /// leaves the files written so far on disk. It is ordered, though, and the
-/// manifest goes last, so a half-written Progetto has no manifest rather than a
-/// manifest naming files that are not there. `leggi` refuses the first case
-/// loudly and would believe the second.
+/// manifest goes last, so a new Progetto written halfway has no manifest, and
+/// `leggi` refuses it. Over an older Progetto the old manifest is already there,
+/// and `leggi` would take the old files and the new ones together.
 pub fn scrivi(dir: impl AsRef<Path>, p: &Progetto) -> Result<(), ProgettoError> {
     valida(p)?;
     let dir = dir.as_ref();

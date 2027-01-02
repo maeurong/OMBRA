@@ -82,8 +82,11 @@ impl Griglia {
     }
 }
 
-/// Where an object comes from, and which of its attributes were surveyed rather
-/// than estimated. It rides on the object because it outlives any single Corsa.
+/// Where the objects of a Scenario come from, and how their heights were found.
+///
+/// Every Scenario has one, and an Edificio or an Albero can have its own, which
+/// then counts for it alone. It rides on them and not on the Corsa, because it
+/// outlives any single one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Provenienza {

@@ -499,7 +499,8 @@ impl Epw {
                 numero(campi[colonna - 1], percorso, numero_di_riga, campo)
             };
             // As for the minute below: a field that is not a number ends up
-            // here rather than in `NonNumerico`, which the Corsa survives.
+            // here rather than in `NonNumerico`. Both stop the Corsa, and this
+            // one says which numbers go there.
             let del_calendario = |colonna: usize, campo: CampoEpw, massimo: u32| {
                 intero_fino_a(campi[colonna - 1], massimo).ok_or_else(|| {
                     MeteoError::FuoriCalendario {
@@ -516,7 +517,8 @@ impl Epw {
             let ora = del_calendario(4, CampoEpw::Ora, 24)?;
             // The minute is compared as read, not truncated: 0.5 is not 0. A field
             // that is not a number is not 0 or 60 either, and ends up here
-            // rather than in `NonNumerico`, which the Corsa survives.
+            // rather than in `NonNumerico`. Both stop the Corsa, and this one
+            // says what an hourly file carries there.
             let minuto = match campi[4].trim().parse::<f64>() {
                 Ok(minuto) if minuto == 0.0 || minuto == 60.0 => minuto as u32,
                 _ => {

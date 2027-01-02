@@ -433,8 +433,8 @@ fn un_minuto_che_non_e_ne_zero_ne_sessanta_e_rifiutato() {
 fn un_minuto_che_non_e_esattamente_zero_o_sessanta_non_passa() {
     // Truncating before comparing would let 0.5 through as 0 and 60.9 as 60,
     // and a cast would turn NaN into 0. A field that is empty or is not a
-    // number is not 0 or 60 either: it stops the Corsa like a 30 does, instead
-    // of making the file unreadable, which the Corsa survives.
+    // number is not 0 or 60 either: it gets the error a 30 gets, which says what
+    // an hourly file carries there.
     for minuto in [
         "0.5", "60.9", "-60", "15", "45", "NaN", "inf", "", " ", "x", "30x",
     ] {
@@ -672,8 +672,8 @@ fn un_mese_o_un_giorno_che_il_calendario_non_ha_sono_rifiutati() {
 fn un_mese_un_giorno_o_un_ora_che_non_sono_un_numero_del_calendario_fermano_la_corsa() {
     // An `as u32` cast would turn a negative number and NaN into 0 and infinity
     // into `u32::MAX`. A field that is empty or is not a number is not in the
-    // calendar either: it stops the Corsa as a fraction does, instead of
-    // making the file unreadable, which the Corsa survives.
+    // calendar either: it gets the error a fraction gets, which says which
+    // numbers go there.
     for testo in ["-1", "-13", "NaN", "inf", "-inf", "", " ", "x", "13x"] {
         let errore = fuori_calendario(testo, "1", "1");
         assert!(errore.contains("il mese è «"), "«{testo}»: {errore}");

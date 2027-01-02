@@ -253,8 +253,9 @@ pub fn ombre_per_strato(
                 strato.map(|s| s.chiome.view()),
                 strato.map(|s| s.zona_tronco.view()),
                 strato.map(|_| cespugli.view()),
-                // Muri, esposizioni e i due schemi: servono alla temperatura
-                // delle pareti, che questa versione non calcola.
+                // Muri, aspects and the two schemes: the kernel wants them for
+                // the shadow on the Muri, and this asks only for the one on the
+                // ground. The step works out the other by itself.
                 None,
                 None,
                 None,

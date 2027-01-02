@@ -1131,8 +1131,8 @@ fn un_modello_che_non_si_legge_ferma_i_due_programmi_con_la_sua_frase() {
 }
 
 /// The one check the synthetic model cannot make: the counts of the real case.
-/// Ignored where the course material is not on disk, and ignored is what a
-/// clean clone reports — never passed.
+/// It needs the course material, which a clean clone does not have, so it only
+/// runs with `-- --ignored`: a plain run reports it as ignored, never as passed.
 #[test]
 #[ignore = "richiede materiale università/"]
 fn il_modello_del_corso_da_tre_edifici_seicentosedici_alberi_e_l_erba_dove_sta() {

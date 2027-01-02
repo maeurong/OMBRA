@@ -213,7 +213,7 @@ impl Grandezza {
     /// The values a Corsa accepts, in the unit it reads them in.
     ///
     /// The ranges are upstream's `Weather.__post_init__`
-    /// (`solweig@41840b7 pysrc/solweig/models/weather.py:107-117`): humidity in
+    /// (`solweig@41840b7 pysrc/solweig/models/weather.py:107-121`): humidity in
     /// [0, 100], pressure in [300, 1100] hPa, the three radiations not below
     /// zero. Upstream has no range for the air temperature, and neither has
     /// this.
@@ -1113,9 +1113,9 @@ pub fn record_delle_ore<'a>(
             (Grandezza::Diretta, valori.diretta_normale_wm2),
             (Grandezza::Diffusa, valori.diffusa_orizzontale_wm2),
         ];
-        // A value that is not a finite number is as missing as a sentinel: the
-        // reader takes "NaN" and "inf" for numbers, and a NaN would pass every
-        // range below.
+        // A value that is not a finite number is as missing as a sentinel, and
+        // the reader takes "NaN" and "inf" for numbers. The ranges below would
+        // call a NaN out of range, and let an infinite temperature through.
         if let Some(&(campo, _)) = del_record
             .iter()
             .find(|(_, valore)| !valore.is_some_and(f64::is_finite))
@@ -1627,8 +1627,6 @@ fn scarto_dalla_geometria(
     // length that reaches it. What the shortest length lays outside `celle`
     // every length does, so a turn is given up once that alone reaches
     // `da_battere`: it could still win only by the error of the points' areas.
-    // In the worst cases looked for on purpose, 1.5 cells and the next step of
-    // the search.
     let (corta, passo) = (RAPPORTO_AMMESSO.0 * lunghezza, 1.0 / PUNTI_PER_CELLA);
     let lunghezze =
         ((RAPPORTO_AMMESSO.1 - RAPPORTO_AMMESSO.0) * lunghezza / passo).ceil() as usize + 1;
@@ -3387,11 +3385,11 @@ pub fn esegui(
 /// Every Scenario of a Progetto for every one of its Periodi.
 ///
 /// The Derivazione is cached by `(Scenario, Stagione)` and not by Scenario
-/// alone: the leafless Periodo drops the deciduous canopies, so the raster
-/// really does change with the season. On the reference case the two Periodi
-/// fall on either side of the leaf window, so **the cache saves nothing there**;
-/// it pays when one Scenario takes a second Periodo in the same season, which is
-/// what a parametric study is.
+/// alone: the leafless Periodo moves the deciduous canopies to a Strato of their
+/// own, so the rasters really do change with the season. On the reference case
+/// the two Periodi fall on either side of the leaf window, so **the cache saves
+/// nothing there**; it pays when one Scenario takes a second Periodo in the same
+/// season, which is what a parametric study is.
 pub fn esegui_progetto(dir: impl AsRef<Path>) -> Result<Rapporto, CorsaError> {
     let inizio = Instant::now();
     let dir = dir.as_ref();

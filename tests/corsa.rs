@@ -960,7 +960,7 @@ fn il_giornale_registra_ingressi_versioni_scelte_e_inviluppi() {
 #[test]
 fn il_giornale_dichiara_ogni_strato_di_chioma_con_la_sua_trasmissivita() {
     let mut progetto = progetto_di_prova(6, vec![periodo("inverno", 1, 15, 2)]);
-    // A pine and a plane tree: in January the first is still opaque and the
+    // A pine and a plane tree: in January the first is still in leaf and the
     // second is bare, so the Corsa carries two layers and the Giornale has to
     // name both.
     progetto.scenari[0].alberi = vec![
@@ -1489,8 +1489,8 @@ fn epw_con_il_secondo_record_cambiato(cambia: &[(usize, &str)]) -> ombra::meteo:
 
 #[test]
 fn un_valore_non_finito_vale_mancante() {
-    // The reader takes "NaN" and "inf" for numbers. A NaN compares false with
-    // every bound, so without this it would pass every range below.
+    // The reader takes "NaN" and "inf" for numbers. The ranges alone would call a
+    // NaN out of range, and let an infinite temperature through.
     for (colonna, valore, campo) in [
         (7, "NaN", "temperatura"),
         (7, "inf", "temperatura"),
@@ -1512,7 +1512,7 @@ fn un_valore_non_finito_vale_mancante() {
 #[test]
 fn un_valore_fuori_dall_intervallo_di_monte_ferma_la_corsa() {
     // Upstream's `Weather.__post_init__` (solweig@41840b7
-    // pysrc/solweig/models/weather.py:107-117): humidity in [0, 100], the three
+    // pysrc/solweig/models/weather.py:107-121): humidity in [0, 100], the three
     // radiations not below zero. The edges are inside; the air temperature has
     // no range.
     for (colonna, valore, campo) in [

@@ -11,9 +11,10 @@
 //! mechanism, and it buys the only guarantee that matters here: the two
 //! languages cannot drift apart.
 //!
-//! **The technical terms of the domain stay English in both**: *sky view
-//! factor*, *mean radiant temperature*, *UTCI*. Translating them would help
-//! nobody who reads them.
+//! **Tmrt, UTCI and *sky view factor* are the same in both**, and so are the
+//! names of the domain, like Progetto and Corsa, which stay Italian in the
+//! English texts. Of the domain only the Punti di osservazione and the ten
+//! Categorie di stress are translated.
 
 use std::fmt;
 

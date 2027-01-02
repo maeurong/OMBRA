@@ -84,8 +84,8 @@ impl Stagione {
 /// What the Derivazione decided, for the Giornale to publish.
 ///
 /// A modelling choice the program makes on its own is not swallowed in silence:
-/// these are the lines a reader needs to know that a canopy was dropped or a
-/// terrain replaced.
+/// these are the lines a reader needs to know that a canopy lost its leaves or a
+/// terrain was replaced.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScelteDiDerivazione {
     /// Deciduous canopies moved to the bare layer, because the Periodo falls
@@ -114,7 +114,7 @@ pub struct ScelteDiDerivazione {
 /// multiplying what comes back.
 ///
 /// In the season with leaves there is one layer and every tree is in it. In the
-/// season without there are two — the evergreens, still opaque, and the bare
+/// season without there are two — the evergreens, still in leaf, and the bare
 /// ones — and a cell shaded by both gets the product of the two
 /// transmissivities, which is what a beam crossing both canopies does.
 #[derive(Debug, Clone, PartialEq)]

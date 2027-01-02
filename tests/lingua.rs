@@ -284,9 +284,10 @@ fn uguale(testo: &'static str) -> (&'static str, &'static str) {
     (testo, testo)
 }
 
-/// The first word of Italian left in an English message, if there is one. The
-/// words of the domain and the keys of the files are Italian in both languages,
-/// and are not among these.
+/// The first sign of Italian left in an English message: one of 24 short words,
+/// an accented letter, or «». A text with none of these gets through. The words
+/// of the domain and the keys of the files are Italian in both languages, and
+/// are not among these.
 fn italiano_rimasto(en: &str) -> Option<&str> {
     const PAROLE: [&str; 24] = [
         "il", "lo", "la", "gli", "un", "una", "di", "del", "dell", "della", "dei", "delle", "dal",
@@ -334,7 +335,9 @@ fn dal_sistema() -> io::Error {
 }
 
 // Each `match` below has no `_` arm, so a new variant does not compile here
-// until it says what its message holds.
+// until it says what its message holds. Nothing asks for it in the list its
+// test goes through: left out of there, its texts are never read and the test
+// stays green.
 
 fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
     let parte = |parte: Parte| match parte {
