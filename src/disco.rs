@@ -51,10 +51,17 @@ pub(crate) fn primo_collegamento(percorso: &Path) -> io::Result<Option<PathBuf>>
 }
 
 /// Whether `intero` is on a share, and the current folder `qui` on another one or
-/// on a disk. A relative path gets there only from a folder written as `\\?\…`,
-/// where Windows does not stop the way up at the root.
+/// on a disk. A relative path gets to another share only from a folder written as
+/// `\\?\…` or `\\.\…`, where Windows does not stop the way up at the root.
+///
+/// In `\\?\unc\…` and `\\.\UNC\…` the root that `std` reads has no server in it,
+/// and two servers would pass for one. A path with a root like these counts as on
+/// another share, even when the path is local, such as `\\?\Volume{…}\…`.
 fn su_un_altra_condivisione(intero: &Path, qui: &Path) -> bool {
-    intero.components().next() != qui.components().next()
+    let radice = intero.components().next();
+    let muta = matches!(radice, Some(Component::Prefix(p))
+        if matches!(p.kind(), Prefix::Verbatim(_) | Prefix::DeviceNS(_)));
+    (muta || radice != qui.components().next())
         && intero.as_os_str().as_encoded_bytes().starts_with(br"\\")
 }
 
@@ -171,9 +178,29 @@ mod tests {
             (r"\\nas\dati\prova.epw", r"\\nas\dati\progetto", false),
             (r"\\?\C:\prova.epw", r"\\?\C:\progetto", false),
             (r"D:\prova.epw", nas, false),
+            (
+                r"\\?\unc\lontano\dati\prova.epw",
+                r"\\?\unc\nas\dati\progetto",
+                true,
+            ),
+            (
+                r"\\.\UNC\lontano\dati\prova.epw",
+                r"\\.\UNC\nas\dati\progetto",
+                true,
+            ),
         ] {
             let trovato = su_un_altra_condivisione(Path::new(intero), Path::new(qui));
             assert_eq!(trovato, atteso, "{intero} da {qui}");
         }
+    }
+
+    /// Stopped by its text, so no server is asked for. The test would pass even with
+    /// the check after the walk: a server that is not there is a file not found.
+    #[cfg(windows)]
+    #[test]
+    fn un_meteo_su_un_altra_condivisione_conta_come_collegato() {
+        let percorso = Path::new(r"\\lontano\dati\prova.epw");
+        let trovato = primo_collegamento(percorso).unwrap();
+        assert_eq!(trovato.as_deref(), Some(percorso));
     }
 }
