@@ -122,7 +122,7 @@ Da un `.INX` OMBRA non legge nemmeno i Punti di osservazione, e senza Punti il
 Giornale non ha serie. I Punti si scrivono nel manifesto, al posto della riga
 `punti = []`, come nel [caso di riferimento](casi/bastia/progetto/progetto.toml).
 
-Nei file del Progetto OMBRA accetta solo i nomi che conosce: con `[verifica]` al
+Nei file del Progetto, OMBRA accetta solo i nomi che conosce: con `[verifica]` al
 posto di `[verifiche]` il Progetto non si apre, e il messaggio dice il file, la riga
 e il nome. Le annotazioni si scrivono come commenti, dopo un `#`. Il passo della
 Griglia dev'essere di almeno 0,1 m.
