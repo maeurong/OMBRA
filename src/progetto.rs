@@ -11,6 +11,7 @@
 //! cell-sized terrain array and hundreds of objects: keeping them in the manifest
 //! would make the one file a reader is meant to skim unreadable.
 
+use crate::disco::{crea_da_capo, e_un_collegamento};
 use crate::dominio::*;
 use crate::lingua::{Messaggi, ITALIANO};
 use serde::{Deserialize, Serialize};
@@ -335,9 +336,13 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
 /// passes in is the caller's own and is not questioned; everything the Progetto
 /// puts inside it is.
 fn rifiuta_collegamento(percorso: &Path) -> Result<(), ProgettoError> {
-    match std::fs::symlink_metadata(percorso) {
-        Ok(m) if m.file_type().is_symlink() => Err(ProgettoError::Collegamento(percorso.into())),
-        _ => Ok(()),
+    match e_un_collegamento(percorso) {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(ProgettoError::Collegamento(percorso.into())),
+        Err(e) => Err(ProgettoError::Io {
+            percorso: percorso.into(),
+            causa: e,
+        }),
     }
 }
 
@@ -353,10 +358,12 @@ fn scrivi_toml<T: Serialize>(percorso: &Path, valore: &T) -> Result<(), Progetto
             causa: e,
         })?;
     }
-    std::fs::write(percorso, testo).map_err(|e| ProgettoError::Io {
-        percorso: percorso.into(),
-        causa: e,
-    })
+    crea_da_capo(percorso, &testo)
+        .map(drop)
+        .map_err(|e| ProgettoError::Io {
+            percorso: percorso.into(),
+            causa: e,
+        })
 }
 
 fn leggi_toml<T: for<'a> Deserialize<'a>>(percorso: &Path) -> Result<T, ProgettoError> {
@@ -371,7 +378,7 @@ fn leggi_toml<T: for<'a> Deserialize<'a>>(percorso: &Path) -> Result<T, Progetto
     })
 }
 
-/// Writes a Progetto into `dir`, overwriting whatever it finds.
+/// Writes a Progetto into `dir`, replacing the files that have the same names.
 ///
 /// Not atomic, and it does not pretend to be: an I/O error partway through
 /// leaves the files written so far on disk. It is ordered, though, and the

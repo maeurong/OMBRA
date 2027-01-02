@@ -322,6 +322,36 @@ fn costruisci_scrive_un_progetto_e_dice_che_non_ha_periodi() {
     assert!(uscita_dir.join("scenari").join("modellino.toml").is_file());
 }
 
+/// What a full disk does, without filling one: the shell lets no file grow, so
+/// the new one is created and nothing can be written in it.
+#[cfg(unix)]
+#[test]
+fn se_il_file_nuovo_non_si_scrive_resta_quello_di_prima() {
+    let dir = tempdir("cli-disco-pieno");
+    let modello = scrivi_inx(&dir);
+    let progetto = dir.join("progetto");
+    let argomenti = [
+        "--lingua",
+        "it",
+        "costruisci",
+        modello.to_str().unwrap(),
+        progetto.to_str().unwrap(),
+    ];
+    assert_eq!(codice(&ombra(&argomenti)), 0);
+    let scenario = progetto.join("scenari/modellino.toml");
+    let prima = fs::read_to_string(&scenario).unwrap();
+
+    let esito = Command::new("/bin/sh")
+        .args(["-c", r#"trap "" XFSZ; ulimit -f 0; exec "$0" "$@""#])
+        .arg(env!("CARGO_BIN_EXE_ombra"))
+        .args(argomenti)
+        .output()
+        .unwrap();
+    assert_eq!(codice(&esito), 1, "{}", errori(&esito));
+    assert_eq!(fs::read_to_string(&scenario).unwrap(), prima);
+    assert_eq!(fs::read_dir(progetto.join("scenari")).unwrap().count(), 1);
+}
+
 #[test]
 fn esegui_e_interroga_lavorano_sullo_stesso_progetto() {
     let dir = tempdir("cli-esegui");

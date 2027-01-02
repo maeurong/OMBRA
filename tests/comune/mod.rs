@@ -69,6 +69,25 @@ pub fn crea_giunzione(meta: &Path, giunzione: &Path) {
     assert!(esito.status.success(), "mklink /J: {esito:?}");
 }
 
+/// Denies everyone the attributes of `collegamento`, a symbolic link: from then
+/// on `lstat` fails on it, and a write through it still goes where it leads.
+#[cfg(target_os = "macos")]
+pub fn nega_gli_attributi(collegamento: &Path) {
+    cambia_i_diritti(&["+a", "everyone deny readattr"], collegamento);
+}
+
+/// `chmod` on `percorso`, and on the link itself where it is one.
+#[cfg(target_os = "macos")]
+pub fn cambia_i_diritti(argomenti: &[&str], percorso: &Path) {
+    let esito = std::process::Command::new("/bin/chmod")
+        .arg("-h")
+        .args(argomenti)
+        .arg(percorso)
+        .output()
+        .unwrap();
+    assert!(esito.status.success(), "chmod {argomenti:?}: {esito:?}");
+}
+
 fn leggi_toml(nome: &str) -> toml::Table {
     let percorso = cartella().join(format!("{nome}.toml"));
     let testo = std::fs::read_to_string(&percorso)

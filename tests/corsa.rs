@@ -9,8 +9,8 @@ mod comune;
 
 use ombra::derivazione::Raster;
 use ombra::giornale::{
-    conta_provenienza, inviluppo, inviluppo_per_ora, somma_di_controllo, Giornale, Impronta,
-    Ingresso, ASSENTE,
+    conta_provenienza, inviluppo, inviluppo_per_ora, somma_di_controllo, Giornale, GiornaleError,
+    Impronta, Ingresso, ASSENTE,
 };
 use ombra::motore;
 use std::collections::BTreeMap;
@@ -478,15 +478,22 @@ fn corse_altrove_si_rifiutano(nome: &str, collega: fn(&std::path::Path, &std::pa
     let dir = tempdir_di_prova(nome);
     fs::create_dir_all(dir.join("altrove")).unwrap();
     collega(&dir.join("altrove"), &dir.join("corse"));
-    let err = Giornale::apri(&dir, "corse/abc/giornale.toml").expect_err("deve fallire");
-    assert!(
-        matches!(err, ombra::giornale::GiornaleError::Collegamento(_)),
-        "variante: {err:?}"
-    );
-    assert!(
-        !dir.join("altrove/abc").exists(),
-        "nessuna scrittura attraverso il collegamento"
-    );
+    for (radice, relativo) in [
+        (dir.clone(), "corse/abc/giornale.toml"),
+        // `lstat` follows a link that has a separator after it.
+        (dir.join("corse/"), "abc/giornale.toml"),
+    ] {
+        let err = Giornale::apri(&radice, relativo).expect_err("deve fallire");
+        assert!(
+            matches!(err, ombra::giornale::GiornaleError::Collegamento(_)),
+            "{}: {err:?}",
+            radice.display()
+        );
+        assert!(
+            !dir.join("altrove/abc").exists(),
+            "nessuna scrittura attraverso il collegamento"
+        );
+    }
 }
 
 #[test]
@@ -503,6 +510,33 @@ fn un_giornale_che_e_un_collegamento_e_rifiutato() {
         fs::read_to_string(dir.join("fuori.toml")).unwrap(),
         "",
         "nessuna scrittura attraverso il collegamento"
+    );
+}
+
+/// `lstat` can fail on a link that a write goes through: a failure does not say
+/// that there is no link.
+#[cfg(target_os = "macos")]
+#[test]
+fn un_giornale_sotto_un_collegamento_che_non_si_legge_e_rifiutato() {
+    let dir = tempdir_di_prova("corse-collegate-illeggibili");
+    let fuori = dir.join("altrove/abc/giornale.toml");
+    fs::create_dir_all(dir.join("altrove/abc")).unwrap();
+    fs::write(&fuori, "di un altro").unwrap();
+    comune::collega_cartella(&dir.join("altrove"), &dir.join("corse"));
+    comune::nega_gli_attributi(&dir.join("corse"));
+    let esito = Giornale::apri(&dir, "corse/abc/giornale.toml");
+    // Left there, it would stop `git worktree remove`.
+    fs::remove_file(dir.join("corse")).unwrap();
+    assert_eq!(
+        fs::read_to_string(&fuori).unwrap(),
+        "di un altro",
+        "nessuna scrittura attraverso il collegamento"
+    );
+    assert!(
+        matches!(&esito, Err(GiornaleError::Io { percorso, causa })
+            if *percorso == dir.join("corse")
+                && causa.kind() == std::io::ErrorKind::PermissionDenied),
+        "variante: {esito:?}"
     );
 }
 
@@ -606,6 +640,82 @@ fn scrivi_ed_esegui(nome: &str, progetto: &Progetto) -> (PathBuf, corsa::Rapport
     ombra::progetto::scrivi(&dir, &progetto).unwrap();
     let rapporto = corsa::esegui_progetto(&dir).unwrap();
     (dir, rapporto)
+}
+
+/// A Progetto hands `corse` to the Giornale as the folder to start from, and an
+/// archive can carry a link in its place.
+#[test]
+fn una_cartella_corse_collegata_non_porta_il_giornale_altrove() {
+    il_progetto_non_scrive_oltre_corse("progetto-corse-collegata", comune::collega_cartella);
+}
+
+/// A junction leads elsewhere as a symbolic link does, and on Windows anyone
+/// can create one.
+#[cfg(windows)]
+#[test]
+fn una_cartella_corse_che_e_una_giunzione_non_porta_il_giornale_altrove() {
+    il_progetto_non_scrive_oltre_corse("progetto-corse-giunzione", comune::crea_giunzione);
+}
+
+fn il_progetto_non_scrive_oltre_corse(nome: &str, collega: fn(&std::path::Path, &std::path::Path)) {
+    let dir = tempdir_di_prova(nome);
+    fs::create_dir(dir.join("altrove")).unwrap();
+    collega(&dir.join("altrove"), &dir.join("corse"));
+    let progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 1)]);
+    ombra::progetto::scrivi(&dir, &progetto).unwrap();
+    let errore = corsa::esegui_progetto(&dir).err();
+    assert_eq!(
+        fs::read_dir(dir.join("altrove")).unwrap().count(),
+        0,
+        "nessuna scrittura attraverso il collegamento"
+    );
+    assert!(
+        matches!(&errore, Some(CorsaError::Giornale(GiornaleError::Collegamento(p)))
+            if *p == dir.join("corse")),
+        "variante: {errore:?}"
+    );
+}
+
+/// The folder that whoever runs OMBRA names is their own, and so is a link on the
+/// way to it.
+#[test]
+fn un_progetto_raggiunto_da_un_collegamento_si_esegue() {
+    let qui = tempdir_di_prova("progetto-raggiunto-da-un-collegamento");
+    fs::create_dir(qui.join("vero")).unwrap();
+    let dir = qui.join("via");
+    comune::collega_cartella(&qui.join("vero"), &dir);
+    let progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 1)]);
+    ombra::progetto::scrivi(&dir, &progetto).unwrap();
+    let rapporto = corsa::esegui_progetto(&dir).unwrap();
+    assert!(rapporto.corse[0].giornale.is_file());
+}
+
+/// The Giornale of a Corsa run again takes the place of the old one. That one
+/// can be a hard link, which `lstat` shows as a regular file, and emptying a file
+/// empties it under all its names.
+#[test]
+fn rifare_una_corsa_lascia_intatto_il_file_legato_al_suo_giornale() {
+    let progetto = progetto_di_prova(6, vec![periodo("estate", 7, 15, 1)]);
+    let (dir, rapporto) = scrivi_ed_esegui("giornale-con-hard-link", &progetto);
+    let giornale = &rapporto.corse[0].giornale;
+    let fuori = dir.join("fuori.toml");
+    fs::write(&fuori, "di un altro").unwrap();
+    fs::remove_file(giornale).unwrap();
+    fs::hard_link(&fuori, giornale).unwrap();
+
+    // Over the hard link first, then over the Giornale that took its place.
+    for _ in 0..2 {
+        let rifatta = corsa::esegui_progetto(&dir).unwrap();
+        assert_eq!(
+            fs::read_to_string(&fuori).unwrap(),
+            "di un altro",
+            "la scrittura è uscita dal Progetto"
+        );
+        assert_eq!(rifatta.corse[0].giornale, *giornale);
+        // TOML refuses a second `[conclusione]`: a Giornale that re-reads has one.
+        let tabella = rileggi(giornale);
+        assert_eq!(tabella["conclusione"]["esito"].as_str(), Some("riuscita"));
+    }
 }
 
 #[test]

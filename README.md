@@ -158,9 +158,9 @@ sudo apt-get install -y gcc libc6-dev
 
 Su Windows il linker è quello di Visual Studio: lo installa il carico di lavoro
 «Sviluppo di applicazioni desktop con C++», anche nei soli Build Tools. Da
-PowerShell basta `cargo test`. Cinque test creano collegamenti simbolici:
+PowerShell basta `cargo test`. Sette test creano collegamenti simbolici:
 Windows li permette da un terminale aperto come amministratore, o con la
-modalità sviluppatore attiva. Altrimenti quei cinque falliscono.
+modalità sviluppatore attiva. Altrimenti quei sette falliscono.
 
 La CI esegue i test su Ubuntu e Windows Server, entrambi x64, e su macOS arm64.
 
