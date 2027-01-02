@@ -246,6 +246,7 @@ pub struct Messaggi {
     /// The errors of a Corsa, as `CorsaError` tells them apart. The Periodo, the
     /// day, as `giorno_e_mese` writes it, and the year.
     pub corsa_data_impossibile: fn(&str, &str, i32) -> String,
+    pub corsa_prima_del_calendario: fn(&str, &str, i32) -> String,
     pub corsa_senza_latitudine: fn(&str, (f64, f64)) -> String,
     /// The weather file and what its reader said.
     pub corsa_meteo_assente: fn(&str, &str) -> String,
@@ -588,8 +589,9 @@ pub const ITALIANO: Messaggi = Messaggi {
     meteo_non_leggibile: |file, causa| format!("{file}: non si legge: {causa}"),
     meteo_senza_luogo: |file| {
         format!(
-            "{file}: la prima riga non è un LOCATION con latitudine, longitudine e fuso: senza \
-             fuso orario le ore del file non sono collocabili nel giorno"
+            "{file}: la prima riga non è un LOCATION con latitudine, longitudine, fuso e quota: \
+             senza fuso orario le ore del file non sono collocabili nel giorno, e senza quota non \
+             si calcola la posizione del sole"
         )
     },
     meteo_non_numerico: |file, riga, testo, campo| {
@@ -635,9 +637,8 @@ pub const ITALIANO: Messaggi = Messaggi {
     meteo_giorno_monco: |file, attesa, trovata| {
         format!(
             "{file}: il Periodo chiede {attesa}, e il file a quel punto porta {trovata}. Il file \
-             comincia o finisce a metà di un giorno, e un Periodo che arriva in fondo al file \
-             ricomincia dal primo record del file: serve un file con giorni interi, o un Periodo \
-             che stia nei giorni che il file porta interi"
+             comincia o finisce a metà di un giorno: serve un file con giorni interi, o un \
+             Periodo che stia nei giorni che il file porta interi"
         )
     },
     meteo_quando: |giorno, ora| format!("il {giorno}, ora {ora}"),
@@ -666,10 +667,17 @@ pub const ITALIANO: Messaggi = Messaggi {
              dell'anno non c'è posizione solare"
         )
     },
+    corsa_prima_del_calendario: |periodo, giorno, anno| {
+        format!(
+            "il periodo «{periodo}» comincia il {giorno}/{anno}: OMBRA calcola la posizione del \
+             sole solo dal 1583, il primo anno intero del calendario gregoriano"
+        )
+    },
     corsa_senza_latitudine: |crs, (x, y)| {
         format!(
-            "la griglia è in {crs} con origine ({x}, {y}): senza latitudine non c'è posizione \
-             solare, e questo programma non riproietta"
+            "la griglia è in {crs} con origine ({x}, {y}): per la posizione del sole serve \
+             un'origine in EPSG:4326, prima la longitudine, da -180 a 180, poi la latitudine, da \
+             -90 a 90. Questo programma non riproietta"
         )
     },
     corsa_meteo_assente: |file, motivo| {
@@ -1025,8 +1033,9 @@ pub const INGLESE: Messaggi = Messaggi {
     meteo_non_leggibile: |file, causa| format!("{file}: cannot be read: {causa}"),
     meteo_senza_luogo: |file| {
         format!(
-            "{file}: the first line is not a LOCATION with latitude, longitude and time zone: \
-             without a time zone the hours of the file have no place in the day"
+            "{file}: the first line is not a LOCATION with latitude, longitude, time zone and \
+             elevation: without a time zone the hours of the file have no place in the day, and \
+             without an elevation OMBRA cannot compute the position of the sun"
         )
     },
     meteo_non_numerico: |file, riga, testo, campo| {
@@ -1072,9 +1081,8 @@ pub const INGLESE: Messaggi = Messaggi {
     meteo_giorno_monco: |file, attesa, trovata| {
         format!(
             "{file}: the Periodo asks for {attesa}, and at that point the file carries {trovata}. \
-             The file starts or ends in the middle of a day, and a Periodo that reaches the end \
-             of the file starts again from the first record of the file: use a file with whole \
-             days, or a Periodo that stays within the days the file has in full"
+             The file starts or ends in the middle of a day: use a file with whole days, or a \
+             Periodo that stays within the days the file has in full"
         )
     },
     meteo_quando: |giorno, ora| format!("{giorno}, hour {ora}"),
@@ -1103,10 +1111,17 @@ pub const INGLESE: Messaggi = Messaggi {
              day of the year there is no solar position"
         )
     },
+    corsa_prima_del_calendario: |periodo, giorno, anno| {
+        format!(
+            "the Periodo \"{periodo}\" starts on {giorno} {anno}: OMBRA computes the position of \
+             the sun only from 1583, the first whole year of the Gregorian calendar"
+        )
+    },
     corsa_senza_latitudine: |crs, (x, y)| {
         format!(
-            "the Griglia is in {crs} with origin ({x}, {y}): without a latitude there is no solar \
-             position, and this program does not reproject"
+            "the Griglia is in {crs} with origin ({x}, {y}): the position of the sun needs an \
+             origin in EPSG:4326, the longitude first, from -180 to 180, then the latitude, from \
+             -90 to 90. This program does not reproject"
         )
     },
     corsa_meteo_assente: |file, motivo| {

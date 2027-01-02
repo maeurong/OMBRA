@@ -121,9 +121,10 @@ const INTERVALLO_K_WM2: (f64, f64) = (0.0, 1410.0);
 /// [`fmt::Display`] speaks Italian, [`CorsaError::messaggio`] any language.
 #[derive(Debug)]
 pub enum CorsaError {
-    /// A Periodo whose first date is not a date. Without a day of the year there
-    /// is no sun, and a Corsa without a sun computes nothing: it fails and says
-    /// so, rather than picking a day nobody asked for.
+    /// A Periodo whose first date is not a date, or comes before 1583, the first
+    /// year `sole` computes. Without a position there is no sun, and a Corsa
+    /// without a sun computes nothing: it fails and says so, rather than picking
+    /// a day nobody asked for.
     DataImpossibile {
         periodo: String,
         inizio: Data,
@@ -233,7 +234,12 @@ impl CorsaError {
         match self {
             Self::DataImpossibile { periodo, inizio } => {
                 let giorno = (m.giorno_e_mese)(inizio.giorno, inizio.mese);
-                (m.corsa_data_impossibile)(periodo, &giorno, inizio.anno)
+                let testo = if i64::from(inizio.anno) < sole::PRIMO_ANNO_GREGORIANO {
+                    m.corsa_prima_del_calendario
+                } else {
+                    m.corsa_data_impossibile
+                };
+                testo(periodo, &giorno, inizio.anno)
             }
             Self::SenzaLatitudine { crs, origine } => (m.corsa_senza_latitudine)(crs, *origine),
             Self::MeteoNonOrario(e) => di(m.corsa_file_meteo, e.messaggio(m)),
@@ -1058,14 +1064,23 @@ fn coordinate<'a>(
 ///
 /// # Errors
 ///
-/// [`CorsaError::MeteoNonAbbinato`] for a time zone an Ora cannot be written
-/// against, a Periodo that does not fit the file, or a date the file lacks;
-/// [`CorsaError::MeteoMancante`] and [`CorsaError::ValoreFuoriIntervallo`]
-/// for the values.
+/// [`CorsaError::DataImpossibile`], before anything else, for a first day that is
+/// not a date or comes before 1583: an error on a value names its Ora, and a day
+/// that is not a date has none. [`CorsaError::MeteoNonAbbinato`] for a time zone
+/// an Ora cannot be written against, a Periodo that does not fit the file, or a
+/// date the file lacks; [`CorsaError::MeteoMancante`] and
+/// [`CorsaError::ValoreFuoriIntervallo`] for the values.
 pub fn record_delle_ore<'a>(
     epw: &'a Epw,
     periodo: &Periodo,
 ) -> Result<Vec<&'a ValoriOrari>, CorsaError> {
+    let inizio = periodo.inizio;
+    if inizio.giorno_dell_anno().is_none() || i64::from(inizio.anno) < sole::PRIMO_ANNO_GREGORIANO {
+        return Err(CorsaError::DataImpossibile {
+            periodo: periodo.nome.clone(),
+            inizio,
+        });
+    }
     if !epw.fuso_ore.is_finite() || epw.fuso_ore.abs() > 24.0 {
         return Err(CorsaError::MeteoNonAbbinato(NonAbbinato::Fuso(
             epw.fuso_ore,
@@ -2470,8 +2485,9 @@ fn marcia(
         periodo: periodo.nome.clone(),
         inizio: periodo.inizio,
     };
-    // `record_delle_ore` has already refused a time zone an Ora cannot be written
-    // against, so what stops this is a date that is not one.
+    // `record_delle_ore` has already refused a date that is not one and a time
+    // zone an Ora cannot be written against: what is left to stop this is a year
+    // an `i32` does not hold.
     let intervalli = (0..periodo.ore)
         .map(|ora| ore::intervallo_iso(periodo.inizio, ora, luogo.fuso_ore))
         .collect::<Option<Vec<_>>>()

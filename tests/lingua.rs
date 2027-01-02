@@ -799,7 +799,9 @@ fn pezzi_del_meteo(errore: &MeteoError) -> Pezzi {
                 "la prima riga non è un LOCATION",
                 "the first line is not a LOCATION",
             ),
+            ("fuso e quota", "time zone and elevation"),
             ("senza fuso orario", "without a time zone"),
+            ("senza quota", "without an elevation"),
         ],
         MeteoError::NonNumerico { campo, .. } => vec![
             alla_riga,
@@ -860,10 +862,6 @@ fn pezzi_del_meteo(errore: &MeteoError) -> Pezzi {
             uguale("prova.epw: "),
             ("chiede il 15/8, ora 1", "asks for 15 Aug, hour 1"),
             ("porta il 15/8, ora 13", "carries 15 Aug, hour 13"),
-            (
-                "dal primo record del file",
-                "from the first record of the file",
-            ),
         ],
     }
 }
@@ -970,6 +968,13 @@ fn grandezza(campo: Grandezza) -> (&'static str, &'static str) {
 
 fn pezzi_della_corsa(errore: &CorsaError) -> Pezzi {
     match errore {
+        CorsaError::DataImpossibile { inizio, .. } if inizio.anno < 1583 => vec![
+            (
+                "«p-1» comincia il 31/12/1582",
+                "\"p-1\" starts on 31 Dec 1582",
+            ),
+            ("solo dal 1583", "only from 1583"),
+        ],
         CorsaError::DataImpossibile { .. } => vec![
             (
                 "«p-1» comincia il 29/2/2021",
@@ -980,7 +985,11 @@ fn pezzi_della_corsa(errore: &CorsaError) -> Pezzi {
         CorsaError::SenzaLatitudine { .. } => vec![
             uguale("EPSG:32633"),
             uguale("(1.5, 2.5)"),
-            ("senza latitudine", "without a latitude"),
+            (
+                "EPSG:4326, prima la longitudine, da -180 a 180",
+                "EPSG:4326, the longitude first, from -180 to 180",
+            ),
+            ("la latitudine, da -90 a 90", "the latitude, from -90 to 90"),
         ],
         CorsaError::MeteoNonOrario(_) => {
             vec![(
@@ -1090,6 +1099,10 @@ fn ogni_errore_della_corsa_ha_un_messaggio_in_entrambe_le_lingue() {
         CorsaError::DataImpossibile {
             periodo: "p-1".into(),
             inizio: data(2021, 2, 29),
+        },
+        CorsaError::DataImpossibile {
+            periodo: "p-1".into(),
+            inizio: data(1582, 12, 31),
         },
         CorsaError::SenzaLatitudine {
             crs: "EPSG:32633".into(),

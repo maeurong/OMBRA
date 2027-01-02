@@ -2107,6 +2107,40 @@ fn un_fuso_che_non_si_scrive_ferma_la_corsa() {
 }
 
 #[test]
+fn la_data_del_periodo_si_controlla_prima_dei_valori() {
+    // The days are in the file and no hour has a temperature: an error about
+    // the value would send the reader to the wrong file.
+    let senza_temperatura = |anno, mese, giorno| {
+        let righe: Vec<String> = (1..=24)
+            .map(|ora| riga_epw(mese, giorno, ora, "0", &[(7, "99.9")]))
+            .collect();
+        let mut p = periodo("estate", mese, giorno, 3);
+        p.inizio.anno = anno;
+        corsa::record_delle_ore(&epw_da_righe(1.0, &righe), &p)
+            .unwrap_err()
+            .to_string()
+    };
+    for (anno, mese, giorno, causa) in [
+        (2021, 2, 29, "non è una data"),
+        (1582, 12, 31, "solo dal 1583"),
+        // A day of the Julian calendar, which the Gregorian one does not have.
+        (1500, 2, 29, "solo dal 1583"),
+        (1583, 2, 29, "non è una data"),
+        (1583, 1, 1, "manca il valore"),
+    ] {
+        let errore = senza_temperatura(anno, mese, giorno);
+        assert!(errore.contains(causa), "{giorno}/{mese}/{anno}: {errore}");
+    }
+    // Nor does a time zone no Ora can be written against come first, or a day the
+    // file lacks: a typical year has no 29 February.
+    let righe: Vec<String> = (1..=24).map(|o| riga_epw(7, 15, o, "0", &[])).collect();
+    let errore = corsa::record_delle_ore(&epw_da_righe(99.0, &righe), &periodo("a", 2, 29, 3))
+        .unwrap_err()
+        .to_string();
+    assert!(errore.contains("non è una data"), "{errore}");
+}
+
+#[test]
 fn un_valore_mancante_ferma_la_corsa_e_dice_quale() {
     // The value is missing at Ora 1, the second: the message names that Ora in
     // ISO 8601, on the file's clock, and the field.

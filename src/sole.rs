@@ -164,7 +164,7 @@ const SECONDI_AL_GIORNO: i64 = 86_400;
 /// The first whole year of the Gregorian calendar. Upstream takes the Julian
 /// calendar before 15 October 1582 (`:200-218`, U:223-247), and that branch is
 /// not ported: an earlier instant gets no position rather than a wrong one.
-const PRIMO_ANNO_GREGORIANO: i64 = 1583;
+pub(crate) const PRIMO_ANNO_GREGORIANO: i64 = 1583;
 
 fn finiti(valori: &[f64]) -> bool {
     valori.iter().all(|x| x.is_finite())
