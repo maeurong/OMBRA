@@ -180,6 +180,8 @@ pub struct Messaggi {
     pub progetto_meteo_di_rete: fn(&str, &str) -> String,
     /// The Periodo and the link its weather file is reached through.
     pub progetto_meteo_collegato: fn(&str, &str) -> String,
+    /// The Periodo, the path of its weather file, and what the system said.
+    pub progetto_meteo_non_controllato: fn(&str, &str, &str) -> String,
     pub progetto_soglia_del_muro: fn(f64) -> String,
     pub progetto_soglia_del_motore: fn(f64) -> String,
     pub parte_dello_scenario: fn(Parte) -> &'static str,
@@ -486,6 +488,15 @@ pub const ITALIANO: Messaggi = Messaggi {
              collegamento è tuo, scrivi in periodi/{nome}.toml il percorso completo del file \
              senza passare dal collegamento, con / al posto di \\. Altrimenti non aprirlo, e \
              chiedi il file a chi ti ha dato il Progetto"
+        )
+    },
+    progetto_meteo_non_controllato: |nome, meteo, causa| {
+        format!(
+            "il periodo «{nome}» ha un «meteo» di cui il sistema non lascia controllare il \
+             percorso, {meteo}: {causa}. Su Windows quel percorso potrebbe passare da un \
+             collegamento e portare a un altro computer. Se l'hai scritto tu, copia il file in \
+             una cartella tua e scrivi il percorso nuovo in periodi/{nome}.toml, con / al posto \
+             di \\. Altrimenti non aprirlo, e chiedi il file a chi ti ha dato il Progetto"
         )
     },
     progetto_soglia_del_muro: |soglia| {
@@ -915,6 +926,15 @@ pub const INGLESE: Messaggi = Messaggi {
              yours, write in periodi/{nome}.toml the full path of the file without going through \
              the link, with / instead of \\. Otherwise do not open it, and ask whoever gave you \
              the Progetto for the file"
+        )
+    },
+    progetto_meteo_non_controllato: |nome, meteo, causa| {
+        format!(
+            "the Periodo \"{nome}\" has a \"meteo\" whose path the system does not let OMBRA \
+             check, {meteo}: {causa}. On Windows that path could go through a link and lead to \
+             another computer. If you wrote it yourself, copy the file to a folder of yours and \
+             write the new path in periodi/{nome}.toml, with / instead of \\. Otherwise do not \
+             open it, and ask whoever gave you the Progetto for the file"
         )
     },
     progetto_soglia_del_muro: |soglia| {

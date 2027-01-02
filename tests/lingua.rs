@@ -442,6 +442,23 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
             ),
             ("chiedi il file", "ask whoever gave you"),
         ],
+        ProgettoError::MeteoNonControllato { .. } => vec![
+            (
+                "«p-1» ha un «meteo» di cui il sistema non lascia controllare il percorso",
+                "\"p-1\" has a \"meteo\" whose path the system does not let OMBRA check",
+            ),
+            uguale(", prova.epw: causa-1. "),
+            ("Se l'hai scritto tu", "If you wrote it yourself"),
+            (
+                "scrivi il percorso nuovo in periodi/p-1.toml",
+                "write the new path in periodi/p-1.toml",
+            ),
+            (
+                r"con / al posto di \. Altrimenti",
+                r"with / instead of \. Otherwise",
+            ),
+            ("chiedi il file", "ask whoever gave you"),
+        ],
         ProgettoError::SogliaDelMuro(_) => vec![
             ("0.3 m non è valida", "0.3 m is not valid"),
             ("almeno 0,5 m", "at least 0.5 m"),
@@ -521,6 +538,11 @@ fn ogni_errore_del_progetto_ha_un_messaggio_in_entrambe_le_lingue() {
             ProgettoError::MeteoCollegato {
                 periodo: "p-1".into(),
                 collegamento: "rete".into(),
+            },
+            ProgettoError::MeteoNonControllato {
+                periodo: "p-1".into(),
+                meteo: "prova.epw".into(),
+                causa: dal_sistema(),
             },
             ProgettoError::SogliaDelMuro(0.3),
             ProgettoError::SogliaDelMotore(3.9),

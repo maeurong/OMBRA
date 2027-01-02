@@ -3393,8 +3393,10 @@ pub fn esegui_progetto(dir: impl AsRef<Path>) -> Result<Rapporto, CorsaError> {
     // Read once per distinct file and not once per Corsa: an EPW is 8760 records
     // and four Corse of a Progetto usually name the same one.
     //
-    // A file that will not read does not end the Progetto. It is already an
-    // Ingresso, so the Giornale records that it was missing or unreadable, and
+    // A file that will not read does not end the Progetto here. On Windows
+    // `progetto::leggi` has already refused one on a network path, one behind a
+    // link, and one whose path the system does not let it check. Any other becomes
+    // an Ingresso, so the Giornale records that it was missing or unreadable, and
     // the Corsa that names it stops with `SenzaMeteo`, which carries the
     // reader's reason, as one whose file reads and is not hourly stops with
     // `MeteoNonOrario`: the error is kept and not dropped so that `coordinate`

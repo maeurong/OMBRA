@@ -27,7 +27,8 @@ pub(crate) fn e_un_collegamento(percorso: &Path) -> io::Result<bool> {
 /// one are not looked at: they are the caller's own. Another share counts as a
 /// link, and is not looked at either: that alone would call its server.
 pub(crate) fn primo_collegamento(percorso: &Path) -> io::Result<Option<PathBuf>> {
-    // What has no absolute form, an empty path or one with a NUL, opens nothing.
+    // What has no absolute form, an empty path or, on Windows, one with a NUL,
+    // opens nothing.
     let Ok(intero) = absolute(percorso) else {
         return Ok(None);
     };

@@ -20,7 +20,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 /// Why a Progetto was refused. The texts are in `src/lingua.rs`, except for what
-/// the system and TOML said, which `Io` and `Sintassi` repeat:
+/// the system and TOML said, which `Io`, `MeteoNonControllato` and `Sintassi` repeat:
 /// [`fmt::Display`] speaks Italian, [`ProgettoError::messaggio`] any language.
 #[derive(Debug)]
 pub enum ProgettoError {
@@ -78,6 +78,13 @@ pub enum ProgettoError {
     MeteoCollegato {
         periodo: String,
         collegamento: PathBuf,
+    },
+    /// A Periodo whose `meteo` has a path that the system does not let OMBRA
+    /// check for links. Refused on Windows alone, as if it had one.
+    MeteoNonControllato {
+        periodo: String,
+        meteo: PathBuf,
+        causa: std::io::Error,
     },
     /// A wall threshold under half a metre, or one that is not a number.
     SogliaDelMuro(f64),
@@ -176,6 +183,15 @@ impl ProgettoError {
                 periodo,
                 collegamento,
             } => (m.progetto_meteo_collegato)(periodo, &collegamento.display().to_string()),
+            Self::MeteoNonControllato {
+                periodo,
+                meteo,
+                causa,
+            } => (m.progetto_meteo_non_controllato)(
+                periodo,
+                &meteo.display().to_string(),
+                &causa.to_string(),
+            ),
             Self::SogliaDelMuro(soglia) => (m.progetto_soglia_del_muro)(*soglia),
             Self::SogliaDelMotore(soglia) => (m.progetto_soglia_del_motore)(*soglia),
         }
@@ -408,8 +424,9 @@ fn rifiuta_meteo_collegato(periodo: &Periodo) -> Result<(), ProgettoError> {
             periodo: periodo.nome.clone(),
             collegamento,
         }),
-        Err(causa) => Err(ProgettoError::Io {
-            percorso: periodo.meteo.clone(),
+        Err(causa) => Err(ProgettoError::MeteoNonControllato {
+            periodo: periodo.nome.clone(),
+            meteo: periodo.meteo.clone(),
             causa,
         }),
     }
@@ -561,5 +578,31 @@ mod tests {
         ] {
             assert!(!percorso_di_rete(Path::new(percorso)), "{percorso}");
         }
+    }
+
+    /// `std` refuses a NUL before it asks the system. Not on Windows, where such a
+    /// path has no absolute form and `primo_collegamento` finds no link in it.
+    #[cfg(unix)]
+    #[test]
+    fn un_meteo_che_non_si_lascia_controllare_ferma_il_suo_periodo() {
+        let periodo = Periodo {
+            nome: "luglio-2021".into(),
+            meteo: "a\0b".into(),
+            ore: 24,
+            direzione_vento_gradi: None,
+            inizio: Data {
+                anno: 2021,
+                mese: 7,
+                giorno: 21,
+            },
+        };
+        let esito = rifiuta_meteo_collegato(&periodo);
+        assert!(
+            matches!(&esito, Err(ProgettoError::MeteoNonControllato { periodo: nome, meteo, causa })
+                if *nome == periodo.nome
+                    && *meteo == periodo.meteo
+                    && causa.kind() == std::io::ErrorKind::InvalidInput),
+            "{esito:?}"
+        );
     }
 }
