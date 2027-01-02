@@ -495,10 +495,12 @@ fn a_grid_with_more_cells_than_usize_can_count_is_rejected() {
 }
 
 #[test]
-fn a_grid_step_that_is_not_a_positive_finite_number_is_rejected() {
+fn a_grid_step_under_ten_centimetres_or_not_a_finite_number_is_rejected() {
     // A step of zero makes every footprint cover the whole Griglia and every
-    // tree fall outside it, silently; a negative one covers nothing at all.
-    for (i, passo) in [0.0, -1.0, f64::INFINITY, f64::NAN].into_iter().enumerate() {
+    // tree fall outside it, silently; a negative one covers nothing at all. A
+    // tiny one asks the Motore for more memory than any machine has.
+    let impossibili = [0.0, -1.0, f64::INFINITY, f64::NAN, 1e-30, 0.099];
+    for (i, passo) in impossibili.into_iter().enumerate() {
         let dir = tempdir_di_prova(&format!("passo-impossibile-{i}"));
         let mut p = progetto_di_prova();
         p.griglia.passo_m = passo;
@@ -512,6 +514,12 @@ fn a_grid_step_that_is_not_a_positive_finite_number_is_rejected() {
             "un passo rifiutato non deve lasciare un manifesto su disco"
         );
     }
+
+    let dir = tempdir_di_prova("passo-minimo");
+    let mut p = progetto_di_prova();
+    (p.griglia.nx, p.griglia.ny, p.griglia.passo_m) = (500, 500, 0.1);
+    p.scenari[0].terreno_m = vec![0.0; 250_000];
+    progetto::scrivi(&dir, &p).expect("0,1 m è il minimo, e passa");
 }
 
 /// `[verifica]` in place of `[verifiche]` used to leave the default threshold in

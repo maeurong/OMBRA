@@ -425,7 +425,7 @@ pub const ITALIANO: Messaggi = Messaggi {
     progetto_griglia: |difetto| format!("griglia non valida: {difetto}"),
     progetto_lato_stretto: "nx e ny devono essere almeno 2",
     progetto_passo: |metri| {
-        format!("il passo di {metri} m non è una lunghezza: dev'essere finito e maggiore di zero")
+        format!("il passo è di {metri} m, e dev'essere un numero finito di almeno 0,1 m")
     },
     progetto_rotazione: |gradi| {
         format!("la rotazione di {gradi} gradi non è un angolo: dev'essere un numero finito")
@@ -857,7 +857,7 @@ pub const INGLESE: Messaggi = Messaggi {
     progetto_griglia: |difetto| format!("the Griglia is not valid: {difetto}"),
     progetto_lato_stretto: "nx and ny must be at least 2",
     progetto_passo: |metri| {
-        format!("a step of {metri} m is not a length: it must be finite and greater than zero")
+        format!("the step is {metri} m, and it must be a finite number of at least 0.1 m")
     },
     progetto_rotazione: |gradi| {
         format!("a rotation of {gradi} degrees is not an angle: it must be a finite number")

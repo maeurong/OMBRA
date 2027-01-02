@@ -124,7 +124,8 @@ Giornale non ha serie. I Punti si scrivono nel manifesto, al posto della riga
 
 Nei file del Progetto OMBRA accetta solo i nomi che conosce: con `[verifica]` al
 posto di `[verifiche]` il Progetto non si apre, e il messaggio dice il file, la riga
-e il nome. Le annotazioni si scrivono come commenti, dopo un `#`.
+e il nome. Le annotazioni si scrivono come commenti, dopo un `#`. Il passo della
+Griglia dev'essere di almeno 0,1 m.
 
 `--lingua it` o `--lingua en`; senza, la decide l'ambiente. Il codice di uscita
 distingue un comando scritto male (2) da un comando giusto che non è riuscito (1).

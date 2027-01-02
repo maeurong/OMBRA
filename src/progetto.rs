@@ -98,7 +98,7 @@ pub enum ProgettoError {
 pub enum GrigliaNonValida {
     /// A side of fewer than two cells.
     LatoStretto,
-    /// A step, in metres, that is not a length.
+    /// A step, in metres, under 0.1 or not a finite number.
     Passo(f64),
     /// A rotation, in degrees, that is not a finite number.
     Rotazione(f64),
@@ -292,7 +292,10 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
     if p.griglia.nx < 2 || p.griglia.ny < 2 {
         return Err(ProgettoError::Griglia(GrigliaNonValida::LatoStretto));
     }
-    if !(p.griglia.passo_m.is_finite() && p.griglia.passo_m > 0.0) {
+    // The filter that finds which way a Muro faces, `precompute_filters` in
+    // `vendor/solweig/src/wall_aspect.rs`, is about 9 m wide however fine the
+    // Griglia: at a step of 1e-6 m the first of its matrices alone takes 324 TB.
+    if !(p.griglia.passo_m.is_finite() && p.griglia.passo_m >= 0.1) {
         return Err(ProgettoError::Griglia(GrigliaNonValida::Passo(
             p.griglia.passo_m,
         )));

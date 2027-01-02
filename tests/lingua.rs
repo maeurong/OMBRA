@@ -338,10 +338,7 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
                     vec![("devono essere almeno 2", "must be at least 2")]
                 }
                 GrigliaNonValida::Passo(_) => {
-                    vec![
-                        uguale("-1.5 m "),
-                        ("non è una lunghezza", "is not a length"),
-                    ]
+                    vec![uguale("-1.5 m, "), ("almeno 0,1 m", "at least 0.1 m")]
                 }
                 GrigliaNonValida::Rotazione(_) => {
                     vec![
