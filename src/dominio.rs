@@ -2,6 +2,9 @@
 //!
 //! Names come from GLOSSARY.md and are binding: the domain speaks Italian, the
 //! rest of the code speaks English.
+//!
+//! Every struct a file of the Progetto fills refuses a name it does not know. A
+//! misspelled optional one would otherwise be ignored, and nothing would say so.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -50,6 +53,7 @@ pub(crate) mod terreno {
 /// It lives on the Progetto and not on the Scenario: two Scenari with different
 /// grids could not be compared, and comparing them is the whole point.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Griglia {
     pub nx: usize,
     pub ny: usize,
@@ -78,9 +82,13 @@ impl Griglia {
     }
 }
 
-/// Where an object comes from, and which of its attributes were surveyed rather
-/// than estimated. It rides on the object because it outlives any single Corsa.
+/// Where the objects of a Scenario come from, and how their heights were found.
+///
+/// Every Scenario has one, and an Edificio or an Albero can have its own, which
+/// then counts for it alone. It rides on them and not on the Corsa, because it
+/// outlives any single one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Provenienza {
     pub origine: String,
     pub altezza: FonteAltezza,
@@ -114,6 +122,7 @@ pub type Posizione = (f64, f64);
 /// exactly, one square per cell; polygons wait for the OpenStreetMap import
 /// that will actually need them.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rettangolo {
     pub x_min_m: f64,
     pub y_min_m: f64,
@@ -122,6 +131,7 @@ pub struct Rettangolo {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Edificio {
     pub altezza_m: f32,
     /// `None` when the object has nothing to add to `Scenario::provenienza`.
@@ -131,6 +141,7 @@ pub struct Edificio {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Albero {
     pub posizione_m: Posizione,
     /// ENVI-met plant id: the key of the table in `specie.rs`, and the same six
@@ -161,12 +172,14 @@ pub enum TipoSuperficie {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Superficie {
     pub tipo: TipoSuperficie,
     pub impronta: Vec<Rettangolo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PuntoDiOsservazione {
     pub id: u32,
     pub posizione_m: Posizione,
@@ -175,6 +188,7 @@ pub struct PuntoDiOsservazione {
 
 /// A calendar date. A dependency for three fields would not pay for itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Data {
     pub anno: i32,
     pub mese: u32,
@@ -208,6 +222,7 @@ impl Data {
 /// was created from, and stays an annotation: no live inheritance, because a
 /// change to a parent must never silently change an already published result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Scenario {
     pub nome: String,
     pub derivato_da: Option<String>,
@@ -235,6 +250,7 @@ pub struct Scenario {
 
 /// The weather file plus the date range and forcing parameters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Periodo {
     pub nome: String,
     pub meteo: PathBuf,
@@ -252,7 +268,7 @@ pub enum ModelloDiCielo {
     Isotropo,
 }
 
-/// The Postura of the person the Tmrt will be computed for.
+/// The Postura of the person the Tmrt is computed for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Postura {
     #[default]
@@ -272,7 +288,7 @@ pub enum Postura {
 pub struct ScelteDiProgetto {
     pub modello_di_cielo: ModelloDiCielo,
     pub postura: Postura,
-    /// The smallest step between two adjacent cells that will form a Muro.
+    /// The smallest step between two adjacent cells that forms a Muro.
     /// The Corsa passes it to `motore::muri`.
     pub soglia_del_muro_m: f64,
 }

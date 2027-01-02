@@ -525,7 +525,7 @@ fn un_passo_diverso_su_x_e_su_y_e_rifiutato_con_un_messaggio_che_lo_dice() {
         "error should tie each axis to its own value, was: {msg}"
     );
     assert!(
-        msg.contains("riesporta"),
+        msg.contains("Riesporta"),
         "error should say what to do about it, was: {msg}"
     );
 }
@@ -1104,9 +1104,35 @@ fn senza_il_materiale_del_corso_il_generatore_si_ferma_nominando_il_file() {
     );
 }
 
+/// An error that `main` returns is printed with `{:?}`: Rust syntax, and not its
+/// message.
+#[test]
+fn un_modello_che_non_si_legge_ferma_i_due_programmi_con_la_sua_frase() {
+    let dir = cartella_di_prova("generatore-modello-storto");
+    // An escape sequence, as a file somebody else wrote may carry one.
+    let storto = EDIFICI.replace("0,3,0", "0,\u{1b}[31m3,0");
+    let modello = modello_su_disco(&dir, "storto.INX", &wrap(1.0, 1.0, &storto));
+    let estrai = |modello: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_extract_inx"))
+            .arg(modello)
+            .output()
+            .unwrap()
+    };
+    for esito in [genera(&dir.join("progetto"), &modello), estrai(&modello)] {
+        assert_eq!(esito.status.code(), Some(1));
+        let detto = String::from_utf8_lossy(&esito.stderr);
+        assert_eq!(
+            detto.trim_end(),
+            "errore: matrice <zTop>, riga 2, colonna 2 (i=2, j=1): «\u{fffd}[31m3» non è un numero"
+        );
+    }
+    let sano = modello_su_disco(&dir, "sano.INX", &wrap(1.0, 1.0, EDIFICI));
+    assert!(estrai(&sano).status.success());
+}
+
 /// The one check the synthetic model cannot make: the counts of the real case.
-/// Ignored where the course material is not on disk, and ignored is what a
-/// clean clone reports — never passed.
+/// It needs the course material, which a clean clone does not have, so it only
+/// runs with `-- --ignored`: a plain run reports it as ignored, never as passed.
 #[test]
 #[ignore = "richiede materiale università/"]
 fn il_modello_del_corso_da_tre_edifici_seicentosedici_alberi_e_l_erba_dove_sta() {

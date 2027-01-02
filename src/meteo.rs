@@ -5,8 +5,8 @@
 //! longitude and **time zone** — which the header carries, and the hourly
 //! values a Periodo asks for.
 //!
-//! **The time zone is the reason this module exists before the radiation does.**
-//! Until now the Corsa guessed the zone from the longitude, and a guess of one
+//! **The time zone is the reason this module was written before the radiation.**
+//! Until then the Corsa guessed the zone from the longitude, and a guess of one
 //! hour moves every shadow by fifteen degrees of hour angle. The EPW states it,
 //! and the file is already an Ingresso of the Corsa with its own checksum.
 //!
@@ -359,15 +359,17 @@ const ASSENTE_DIREZIONE: f64 = 999.0;
 const ASSENTE_PRESSIONE: f64 = 999_999.0;
 
 fn numero(testo: &str, percorso: &Path, riga: usize, campo: CampoEpw) -> Result<f64, MeteoError> {
-    testo
-        .trim()
-        .parse::<f64>()
-        .map_err(|_| MeteoError::NonNumerico {
-            percorso: percorso.to_path_buf(),
-            riga,
-            campo,
-            testo: citato(testo),
-        })
+    let valore = testo.trim().parse();
+    valore.map_err(|_| non_numerico(testo, percorso, riga, campo))
+}
+
+fn non_numerico(testo: &str, percorso: &Path, riga: usize, campo: CampoEpw) -> MeteoError {
+    MeteoError::NonNumerico {
+        percorso: percorso.to_path_buf(),
+        riga,
+        campo,
+        testo: citato(testo),
+    }
 }
 
 /// A field as an error message quotes it: printable ASCII only, and cut
@@ -465,6 +467,12 @@ impl Epw {
         let longitudine_gradi = numero(luogo[7], percorso, 1, CampoEpw::Longitudine)?;
         let fuso_ore = numero(luogo[8], percorso, 1, CampoEpw::FusoOrario)?;
         let quota_m = numero(luogo[9], percorso, 1, CampoEpw::QuotaDellaStazione)?;
+        // `nan` and `inf` parse as numbers. Further on they would leave the sun
+        // without a position, and the Corsa would blame the date of the Periodo.
+        if !quota_m.is_finite() {
+            let campo = CampoEpw::QuotaDellaStazione;
+            return Err(non_numerico(luogo[9], percorso, 1, campo));
+        }
 
         let mut ore: Vec<ValoriOrari> = Vec::new();
         let mut minuti = Vec::new();
@@ -491,7 +499,8 @@ impl Epw {
                 numero(campi[colonna - 1], percorso, numero_di_riga, campo)
             };
             // As for the minute below: a field that is not a number ends up
-            // here rather than in `NonNumerico`, which the Corsa survives.
+            // here rather than in `NonNumerico`. Both stop the Corsa, and this
+            // one says which numbers go there.
             let del_calendario = |colonna: usize, campo: CampoEpw, massimo: u32| {
                 intero_fino_a(campi[colonna - 1], massimo).ok_or_else(|| {
                     MeteoError::FuoriCalendario {
@@ -508,7 +517,8 @@ impl Epw {
             let ora = del_calendario(4, CampoEpw::Ora, 24)?;
             // The minute is compared as read, not truncated: 0.5 is not 0. A field
             // that is not a number is not 0 or 60 either, and ends up here
-            // rather than in `NonNumerico`, which the Corsa survives.
+            // rather than in `NonNumerico`. Both stop the Corsa, and this one
+            // says what an hourly file carries there.
             let minuto = match campi[4].trim().parse::<f64>() {
                 Ok(minuto) if minuto == 0.0 || minuto == 60.0 => minuto as u32,
                 _ => {

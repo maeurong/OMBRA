@@ -1,9 +1,9 @@
 //! The Giornale: the register of a Corsa, and the only source there is.
 //!
-//! It is a TOML file inside the folder of the Corsa. The view in the page and
-//! the printed appendix will be **renderings** of that file, never parallel
-//! artefacts: two surfaces that say the same thing drift apart, and the one
-//! nobody looks at drifts first.
+//! It is a TOML file inside the folder of the Corsa. `ombra interroga` shows it,
+//! and so will the interface: both are **renderings** of that file, never
+//! parallel artefacts. Two surfaces that say the same thing drift apart, and the
+//! one nobody looks at drifts first.
 //!
 //! Two rules the file shape depends on, both learned the hard way:
 //!
@@ -151,8 +151,8 @@ fn percorso_relativo(percorso: &Path, radice: &Path) -> String {
 /// The name a Corsa gets from its own content: two Corse with the same Impronta
 /// *are* the same Corsa.
 ///
-/// The other name is the etichetta, chosen by whoever launches it, because
-/// nobody calls a run `a3f9c1`.
+/// The other name is the etichetta, which `corsa::esegui_progetto` makes from the
+/// names of the Scenario and of the Periodo, because nobody calls a Corsa `a3f9c1`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Impronta(String);
 
@@ -483,8 +483,7 @@ impl Giornale {
             sezione: sezione.to_owned(),
             causa: e.to_string(),
         })?;
-        // A blank line between sections: the file is what a reader reads, and
-        // the page and the print sheet are renderings of it.
+        // A blank line between sections: people read this file as it is.
         let testo = if self.vuoto {
             self.vuoto = false;
             testo

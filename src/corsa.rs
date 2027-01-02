@@ -121,9 +121,10 @@ const INTERVALLO_K_WM2: (f64, f64) = (0.0, 1410.0);
 /// [`fmt::Display`] speaks Italian, [`CorsaError::messaggio`] any language.
 #[derive(Debug)]
 pub enum CorsaError {
-    /// A Periodo whose first date is not a date. Without a day of the year there
-    /// is no sun, and a Corsa without a sun computes nothing: it fails and says
-    /// so, rather than picking a day nobody asked for.
+    /// A Periodo whose first date is not a date, or comes before 1583, the first
+    /// year `sole` computes. Without a position there is no sun, and a Corsa
+    /// without a sun computes nothing: it fails and says so, rather than picking
+    /// a day nobody asked for.
     DataImpossibile {
         periodo: String,
         inizio: Data,
@@ -212,7 +213,7 @@ impl Grandezza {
     /// The values a Corsa accepts, in the unit it reads them in.
     ///
     /// The ranges are upstream's `Weather.__post_init__`
-    /// (`solweig@41840b7 pysrc/solweig/models/weather.py:107-117`): humidity in
+    /// (`solweig@41840b7 pysrc/solweig/models/weather.py:107-121`): humidity in
     /// [0, 100], pressure in [300, 1100] hPa, the three radiations not below
     /// zero. Upstream has no range for the air temperature, and neither has
     /// this.
@@ -233,7 +234,12 @@ impl CorsaError {
         match self {
             Self::DataImpossibile { periodo, inizio } => {
                 let giorno = (m.giorno_e_mese)(inizio.giorno, inizio.mese);
-                (m.corsa_data_impossibile)(periodo, &giorno, inizio.anno)
+                let testo = if i64::from(inizio.anno) < sole::PRIMO_ANNO_GREGORIANO {
+                    m.corsa_prima_del_calendario
+                } else {
+                    m.corsa_data_impossibile
+                };
+                testo(periodo, &giorno, inizio.anno)
             }
             Self::SenzaLatitudine { crs, origine } => (m.corsa_senza_latitudine)(crs, *origine),
             Self::MeteoNonOrario(e) => di(m.corsa_file_meteo, e.messaggio(m)),
@@ -1058,14 +1064,23 @@ fn coordinate<'a>(
 ///
 /// # Errors
 ///
-/// [`CorsaError::MeteoNonAbbinato`] for a time zone an Ora cannot be written
-/// against, a Periodo that does not fit the file, or a date the file lacks;
-/// [`CorsaError::MeteoMancante`] and [`CorsaError::ValoreFuoriIntervallo`]
-/// for the values.
+/// [`CorsaError::DataImpossibile`], before anything else, for a first day that is
+/// not a date or comes before 1583: an error on a value names its Ora, and a day
+/// that is not a date has none. [`CorsaError::MeteoNonAbbinato`] for a time zone
+/// an Ora cannot be written against, a Periodo that does not fit the file, or a
+/// date the file lacks; [`CorsaError::MeteoMancante`] and
+/// [`CorsaError::ValoreFuoriIntervallo`] for the values.
 pub fn record_delle_ore<'a>(
     epw: &'a Epw,
     periodo: &Periodo,
 ) -> Result<Vec<&'a ValoriOrari>, CorsaError> {
+    let inizio = periodo.inizio;
+    if inizio.giorno_dell_anno().is_none() || i64::from(inizio.anno) < sole::PRIMO_ANNO_GREGORIANO {
+        return Err(CorsaError::DataImpossibile {
+            periodo: periodo.nome.clone(),
+            inizio,
+        });
+    }
     if !epw.fuso_ore.is_finite() || epw.fuso_ore.abs() > 24.0 {
         return Err(CorsaError::MeteoNonAbbinato(NonAbbinato::Fuso(
             epw.fuso_ore,
@@ -1098,9 +1113,9 @@ pub fn record_delle_ore<'a>(
             (Grandezza::Diretta, valori.diretta_normale_wm2),
             (Grandezza::Diffusa, valori.diffusa_orizzontale_wm2),
         ];
-        // A value that is not a finite number is as missing as a sentinel: the
-        // reader takes "NaN" and "inf" for numbers, and a NaN would pass every
-        // range below.
+        // A value that is not a finite number is as missing as a sentinel, and
+        // the reader takes "NaN" and "inf" for numbers. The ranges below would
+        // call a NaN out of range, and let an infinite temperature through.
         if let Some(&(campo, _)) = del_record
             .iter()
             .find(|(_, valore)| !valore.is_some_and(f64::is_finite))
@@ -1612,8 +1627,6 @@ fn scarto_dalla_geometria(
     // length that reaches it. What the shortest length lays outside `celle`
     // every length does, so a turn is given up once that alone reaches
     // `da_battere`: it could still win only by the error of the points' areas.
-    // In the worst cases looked for on purpose, 1.5 cells and the next step of
-    // the search.
     let (corta, passo) = (RAPPORTO_AMMESSO.0 * lunghezza, 1.0 / PUNTI_PER_CELLA);
     let lunghezze =
         ((RAPPORTO_AMMESSO.1 - RAPPORTO_AMMESSO.0) * lunghezza / passo).ceil() as usize + 1;
@@ -2470,8 +2483,9 @@ fn marcia(
         periodo: periodo.nome.clone(),
         inizio: periodo.inizio,
     };
-    // `record_delle_ore` has already refused a time zone an Ora cannot be written
-    // against, so what stops this is a date that is not one.
+    // `record_delle_ore` has already refused a date that is not one and a time
+    // zone an Ora cannot be written against: what is left to stop this is a year
+    // an `i32` does not hold.
     let intervalli = (0..periodo.ore)
         .map(|ora| ore::intervallo_iso(periodo.inizio, ora, luogo.fuso_ore))
         .collect::<Option<Vec<_>>>()
@@ -3371,11 +3385,11 @@ pub fn esegui(
 /// Every Scenario of a Progetto for every one of its Periodi.
 ///
 /// The Derivazione is cached by `(Scenario, Stagione)` and not by Scenario
-/// alone: the leafless Periodo drops the deciduous canopies, so the raster
-/// really does change with the season. On the reference case the two Periodi
-/// fall on either side of the leaf window, so **the cache saves nothing there**;
-/// it pays when one Scenario takes a second Periodo in the same season, which is
-/// what a parametric study is.
+/// alone: the leafless Periodo moves the deciduous canopies to a Strato of their
+/// own, so the rasters really do change with the season. On the reference case
+/// the two Periodi fall on either side of the leaf window, so **the cache saves
+/// nothing there**; it pays when one Scenario takes a second Periodo in the same
+/// season, which is what a parametric study is.
 pub fn esegui_progetto(dir: impl AsRef<Path>) -> Result<Rapporto, CorsaError> {
     let inizio = Instant::now();
     let dir = dir.as_ref();
@@ -4272,6 +4286,65 @@ mod prove {
                 );
             }
         }
+    }
+
+    #[test]
+    fn un_ombra_girata_oltre_la_ricerca_si_ferma_al_suo_limite() {
+        // 70° off, past the 48° the NOTA declares: the turn closest to it wins.
+        let t = sagoma(61, &[(0..3, 0..3)], 10.0);
+        let s = sole(30.0, 160.0);
+        let attesa = ombra_attesa_m(10.0, s);
+        for girata in [70.0, -70.0] {
+            let isolata = OmbraIsolata {
+                finestra: (0..61, 0..61),
+                celle: ombra_a_mano(&t.impronta, 61, attesa, 160.0 + girata),
+            };
+            assert_eq!(
+                scarto_dalla_geometria(&t.impronta, &isolata, 61, attesa, 1.0, s),
+                Some(48f64.copysign(girata))
+            );
+        }
+    }
+
+    #[test]
+    fn a_pari_disaccordo_resta_il_giro_piu_piccolo() {
+        // Next to 2^53 an f64 has no room for a turn of 1°: one step either way
+        // rounds back to no turn at all, and casts the same shadow bit by bit.
+        let azimut = 2f64.powi(53);
+        for giro in [-1.0, 1.0] {
+            assert_eq!(azimut + giro + 180.0, azimut + 180.0);
+        }
+        let t = sagoma(61, &[(0..4, 0..8)], 10.0);
+        let s = sole(30.0, azimut);
+        let attesa = ombra_attesa_m(10.0, s);
+        let isolata = OmbraIsolata {
+            finestra: (0..61, 0..61),
+            celle: ombra_a_mano(&t.impronta, 61, attesa, azimut),
+        };
+        assert_eq!(
+            scarto_dalla_geometria(&t.impronta, &isolata, 61, attesa, 1.0, s),
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn un_giro_che_vince_di_poco_non_si_abbandona() {
+        // The Motore's shadow is under the shortest length tried, so the turns
+        // near -12° cover almost all of it and disagree by little more than what
+        // they lay outside it, the area that gives a turn up. At -12° that area
+        // is 0.04 cells short of giving it up. -12.5° comes out 0.07 cells lower,
+        // but only by the error of the points' areas, and is given up.
+        let t = sagoma(61, &[(0..8, 0..3), (5..8, 3..8)], 10.0);
+        let s = sole(30.0, 12.0);
+        let attesa = ombra_attesa_m(10.0, s);
+        let isolata = OmbraIsolata {
+            finestra: (0..61, 0..61),
+            celle: ombra_a_mano(&t.impronta, 61, 0.4 * attesa, 2.0),
+        };
+        assert_eq!(
+            scarto_dalla_geometria(&t.impronta, &isolata, 61, attesa, 1.0, s),
+            Some(-12.0)
+        );
     }
 
     #[test]

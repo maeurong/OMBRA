@@ -28,7 +28,7 @@ nota = """
 Le somme di controllo sono state calcolate con sha256sum sui file di
 `materiale università/`, che resta fuori dal repository perché non
 redistribuibile. Servono a dire se il file letto è ancora quello di allora.
-La stazione dell'EPW è Perugia; il modello è a Bastia Umbra, una ventina di
+La stazione dell'EPW è Perugia; il modello è a Bastia Umbra, circa cinque
 chilometri più a est. La relazione non discute la differenza.
 """
 

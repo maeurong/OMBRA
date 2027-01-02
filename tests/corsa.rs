@@ -2,8 +2,10 @@
 //! if the defence it names is removed from `src/giornale.rs` or `src/corsa.rs`.
 //!
 //! The Giornale is read back **with the TOML parser**, never by looking for a
-//! substring: a Giornale that does not re-read does not exist, because the page
-//! and the print sheet are renderings of that one file.
+//! substring, except for the order of two sections, which the parser does not
+//! keep: a Giornale that does not re-read does not exist, because what
+//! `ombra interroga` shows is a rendering of that one file, and the interface
+//! will be another.
 
 mod comune;
 
@@ -960,7 +962,7 @@ fn il_giornale_registra_ingressi_versioni_scelte_e_inviluppi() {
 #[test]
 fn il_giornale_dichiara_ogni_strato_di_chioma_con_la_sua_trasmissivita() {
     let mut progetto = progetto_di_prova(6, vec![periodo("inverno", 1, 15, 2)]);
-    // A pine and a plane tree: in January the first is still opaque and the
+    // A pine and a plane tree: in January the first is still in leaf and the
     // second is bare, so the Corsa carries two layers and the Giornale has to
     // name both.
     progetto.scenari[0].alberi = vec![
@@ -1316,8 +1318,7 @@ fn il_giornale_dichiara_l_istante_del_sole_e_il_minuto_del_file_meteo() {
             .map(|m| m.as_integer().unwrap())
             .collect();
         assert_eq!(minuti, vec![atteso]);
-        // The note explains the key it sits next to, and only when there is a
-        // file to explain.
+        // The note explains the key it sits next to.
         let nota = tabella["sole"]["nota"].as_str().unwrap();
         assert!(nota.contains("minuti_del_file_meteo"), "{nota}");
         assert!(nota.contains("k + 0:30"), "{nota}");
@@ -1339,9 +1340,9 @@ fn il_giornale_dichiara_la_rotazione_tolta_all_azimut() {
 
 #[test]
 fn un_file_meteo_non_orario_ferma_la_corsa_prima_del_calcolo() {
-    // A file that will not read leaves the Corsa without a time zone and it
-    // runs on a guess it declares. A file that reads and is not hourly is
-    // another matter: the Corsa would be computed on hours that are not hours.
+    // A file that will not read stops the Corsa, which is left without a time
+    // zone and without weather. One that reads and is not hourly stops it too:
+    // the Corsa would be computed on hours that are not hours.
     let mut mezz_ora = due_giorni("0");
     mezz_ora[30].2 = "30";
     let mut ripetuta = due_giorni("60");
@@ -1443,11 +1444,10 @@ fn il_fuso_orario_della_corsa_viene_dal_file_meteo() {
 }
 
 /// The observer of the sun stands at the station's height, which the weather
-/// file declares (213 m here), and at 0 without one. The Giornale is the only
-/// place it shows: 1830 m against 0 moves the zenith by 2.5e-7 degrees in the
-/// record, far below anything a shadow can see, so no test of the shadows
-/// covers the
-/// passage from `Luogo` to `sole::posizione` inside `marcia`.
+/// file declares (213 m here). The Giornale is the only place it shows: 1830 m
+/// against 0 moves the zenith by 2.5e-7 degrees in the record, far below
+/// anything a shadow can see, so no test of the shadows covers the passage from
+/// `Luogo` to `sole::posizione` inside `marcia`.
 #[test]
 fn la_quota_del_sole_viene_dal_file_meteo() {
     let dir = tempdir_di_prova("quota-dal-meteo");
@@ -1489,8 +1489,8 @@ fn epw_con_il_secondo_record_cambiato(cambia: &[(usize, &str)]) -> ombra::meteo:
 
 #[test]
 fn un_valore_non_finito_vale_mancante() {
-    // The reader takes "NaN" and "inf" for numbers. A NaN compares false with
-    // every bound, so without this it would pass every range below.
+    // The reader takes "NaN" and "inf" for numbers. The ranges alone would call a
+    // NaN out of range, and let an infinite temperature through.
     for (colonna, valore, campo) in [
         (7, "NaN", "temperatura"),
         (7, "inf", "temperatura"),
@@ -1512,7 +1512,7 @@ fn un_valore_non_finito_vale_mancante() {
 #[test]
 fn un_valore_fuori_dall_intervallo_di_monte_ferma_la_corsa() {
     // Upstream's `Weather.__post_init__` (solweig@41840b7
-    // pysrc/solweig/models/weather.py:107-117): humidity in [0, 100], the three
+    // pysrc/solweig/models/weather.py:107-121): humidity in [0, 100], the three
     // radiations not below zero. The edges are inside; the air temperature has
     // no range.
     for (colonna, valore, campo) in [
@@ -2104,6 +2104,40 @@ fn un_fuso_che_non_si_scrive_ferma_la_corsa() {
         let testo = errore.to_string();
         assert!(testo.contains("fuso"), "fuso {fuso}: {testo}");
     }
+}
+
+#[test]
+fn la_data_del_periodo_si_controlla_prima_dei_valori() {
+    // The days are in the file and no hour has a temperature: an error about
+    // the value would send the reader to the wrong file.
+    let senza_temperatura = |anno, mese, giorno| {
+        let righe: Vec<String> = (1..=24)
+            .map(|ora| riga_epw(mese, giorno, ora, "0", &[(7, "99.9")]))
+            .collect();
+        let mut p = periodo("estate", mese, giorno, 3);
+        p.inizio.anno = anno;
+        corsa::record_delle_ore(&epw_da_righe(1.0, &righe), &p)
+            .unwrap_err()
+            .to_string()
+    };
+    for (anno, mese, giorno, causa) in [
+        (2021, 2, 29, "non è una data"),
+        (1582, 12, 31, "solo dal 1583"),
+        // A day of the Julian calendar, which the Gregorian one does not have.
+        (1500, 2, 29, "solo dal 1583"),
+        (1583, 2, 29, "non è una data"),
+        (1583, 1, 1, "manca il valore"),
+    ] {
+        let errore = senza_temperatura(anno, mese, giorno);
+        assert!(errore.contains(causa), "{giorno}/{mese}/{anno}: {errore}");
+    }
+    // Nor does a time zone no Ora can be written against come first, or a day the
+    // file lacks: a typical year has no 29 February.
+    let righe: Vec<String> = (1..=24).map(|o| riga_epw(7, 15, o, "0", &[])).collect();
+    let errore = corsa::record_delle_ore(&epw_da_righe(99.0, &righe), &periodo("a", 2, 29, 3))
+        .unwrap_err()
+        .to_string();
+    assert!(errore.contains("non è una data"), "{errore}");
 }
 
 #[test]
@@ -3089,11 +3123,8 @@ fn una_verifica_mai_eseguita_alza_la_bandiera() {
 
 #[test]
 fn il_giornale_riporta_il_cielo_visibile_con_e_senza_le_chiome() {
-    // A sky view factor does not depend on the hour, so it is the one field of
-    // the radiative chain a Corsa can report today without a Motore that
-    // computes radiation. Two fields and not one: masonry is permanent and a
-    // tree is a decision, and a study that cannot tell them apart cannot argue
-    // for the planting.
+    // Two fields and not one: masonry is permanent and a tree is a decision,
+    // and a study that cannot tell them apart cannot argue for the planting.
     let mut progetto = progetto_di_prova(9, vec![periodo("estate", 7, 15, 4)]);
     progetto.scenari[0].alberi = vec![albero_di_prova("QURO", (2.5, 2.5))];
     let (_, rapporto) = scrivi_ed_esegui("cielo-visibile", &progetto);

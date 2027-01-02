@@ -11,9 +11,10 @@
 //! mechanism, and it buys the only guarantee that matters here: the two
 //! languages cannot drift apart.
 //!
-//! **The technical terms of the domain stay English in both**: *sky view
-//! factor*, *mean radiant temperature*, *UTCI*. Translating them would help
-//! nobody who reads them.
+//! **Tmrt, UTCI and *sky view factor* are the same in both**, and so are the
+//! names of the domain, like Progetto and Corsa, which stay Italian in the
+//! English texts. Of the domain only the Punti di osservazione and the ten
+//! Categorie di stress are translated.
 
 use std::fmt;
 
@@ -24,6 +25,24 @@ use crate::progetto::Parte;
 
 /// Rows and columns of a raster.
 type Forma = (usize, usize);
+
+/// The text with U+FFFD in place of every control character but the newline,
+/// and of the nine explicit directional ones, which change the reading order.
+/// CR LF, the line end of a file written on Windows, becomes a newline.
+///
+/// Names, labels, paths and the lines of a broken TOML come from files somebody
+/// else may have written, and an escape sequence among them could recolour the
+/// screen, rewrite a line or reach the clipboard. Unlike `citato` in `meteo`,
+/// which quotes one field, this keeps the accents and cuts nothing.
+pub fn per_il_terminale(testo: &str) -> String {
+    testo.replace("\r\n", "\n").replace(
+        |c: char| {
+            (c.is_control() && c != '\n')
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        },
+        "\u{fffd}",
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lingua {
@@ -115,8 +134,12 @@ pub struct Messaggi {
     pub esito: &'static str,
     pub verifiche_con_bandiera: fn(usize) -> String,
     pub nessuna_bandiera: &'static str,
+    /// `[verifica_motore]` found no pair to measure, so its flag says nothing.
+    pub motore_non_verificato: &'static str,
     pub campi: &'static str,
     pub campo_senza_dato: &'static str,
+    /// For the fields that exist only at the Punti di osservazione.
+    pub campo_senza_punti: &'static str,
     pub punti: &'static str,
     /// The label of a Punto, its hours in the sun, the hours of the Periodo,
     /// and the per cent of the sky it sees.
@@ -246,6 +269,7 @@ pub struct Messaggi {
     /// The errors of a Corsa, as `CorsaError` tells them apart. The Periodo, the
     /// day, as `giorno_e_mese` writes it, and the year.
     pub corsa_data_impossibile: fn(&str, &str, i32) -> String,
+    pub corsa_prima_del_calendario: fn(&str, &str, i32) -> String,
     pub corsa_senza_latitudine: fn(&str, (f64, f64)) -> String,
     /// The weather file and what its reader said.
     pub corsa_meteo_assente: fn(&str, &str) -> String,
@@ -368,8 +392,11 @@ pub const ITALIANO: Messaggi = Messaggi {
         )
     },
     nessuna_bandiera: "nessuna bandiera alzata",
+    motore_non_verificato:
+        "Verifica del Motore non eseguita: nessuna ombra basta a misurare la direzione",
     campi: "campi:",
     campo_senza_dato: "tutto senza dato",
+    campo_senza_punti: "nessun Punto di osservazione nel Progetto",
     punti: "punti di osservazione:",
     punto_sole_e_cielo: |etichetta, ore, su, cielo| {
         format!("  {etichetta}: {ore:.1} h di sole su {su}, vede il {cielo:.0}% del cielo")
@@ -425,14 +452,17 @@ pub const ITALIANO: Messaggi = Messaggi {
     progetto_griglia: |difetto| format!("griglia non valida: {difetto}"),
     progetto_lato_stretto: "nx e ny devono essere almeno 2",
     progetto_passo: |metri| {
-        format!("il passo di {metri} m non è una lunghezza: dev'essere finito e maggiore di zero")
+        format!("il passo è di {metri} m, e dev'essere un numero finito di almeno 0,1 m")
     },
     progetto_rotazione: |gradi| {
         format!("la rotazione di {gradi} gradi non è un angolo: dev'essere un numero finito")
     },
     progetto_troppe_celle: |nx, ny| format!("{nx} × {ny} celle non entrano in questa macchina"),
     progetto_terreno: |scenario, trovate, attese| {
-        format!("scenario {scenario}: il terreno ha {trovate} celle, la griglia ne vuole {attese}")
+        let celle = if trovate == 1 { "cella" } else { "celle" };
+        format!(
+            "scenario {scenario}: il terreno ha {trovate} {celle}, la griglia ne vuole {attese}"
+        )
     },
     progetto_terreno_oltre_il_limite: |celle| format!("il terreno supera {celle} celle"),
     progetto_nome: |nome| {
@@ -463,7 +493,7 @@ pub const ITALIANO: Messaggi = Messaggi {
     },
     progetto_non_finito: |scenario, quota, parte| {
         format!(
-            "scenario {scenario}: {quota} m di {parte} non è una quota: dev'essere un numero finito"
+            "scenario {scenario}: {parte} ha un'altezza di {quota} m: dev'essere un numero finito"
         )
     },
     progetto_ore_zero: |nome| {
@@ -494,9 +524,10 @@ pub const ITALIANO: Messaggi = Messaggi {
         format!(
             "il periodo «{nome}» ha un «meteo» di cui il sistema non lascia controllare il \
              percorso, {meteo}: {causa}. Su Windows quel percorso potrebbe passare da un \
-             collegamento e portare a un altro computer. Se l'hai scritto tu, copia il file in \
-             una cartella tua e scrivi il percorso nuovo in periodi/{nome}.toml, con / al posto \
-             di \\. Altrimenti non aprirlo, e chiedi il file a chi ti ha dato il Progetto"
+             collegamento e portare a un altro computer. Se l'hai scritto tu, togli la causa \
+             dell'errore, oppure copia il file in una cartella tua e scrivi il percorso nuovo in \
+             periodi/{nome}.toml, con / al posto di \\. Altrimenti non aprirlo, e chiedi il file \
+             a chi ti ha dato il Progetto"
         )
     },
     progetto_soglia_del_muro: |soglia| {
@@ -509,7 +540,7 @@ pub const ITALIANO: Messaggi = Messaggi {
     },
     progetto_soglia_del_motore: |soglia| {
         format!(
-            "una soglia di {soglia} gradi per la Verifica del Motore non è valida: dev'essere un \
+            "una soglia di {soglia}° per la Verifica del Motore non è valida: dev'essere un \
              numero da 4 a 45. Sotto i 4 gradi si avvicina al rumore della misura, 3,5 gradi \
              sul banco di prova con le impronte parallele agli assi della Griglia; sopra i 45 si \
              avvicina al limite entro cui si cerca lo scarto, 48 gradi. Correggi \
@@ -538,11 +569,14 @@ pub const ITALIANO: Messaggi = Messaggi {
     },
     inx_non_numerico: |tag, testo| format!("tag <{tag}>: «{testo}» non è un numero"),
     inx_righe: |tag, attese, trovate| {
-        format!("matrice <{tag}>: dataJ dichiara {attese} righe, la matrice ne ha {trovate}")
+        let righe = if attese == 1 { "riga" } else { "righe" };
+        format!("matrice <{tag}>: dataJ dichiara {attese} {righe}, la matrice ne ha {trovate}")
     },
     inx_colonne: |tag, riga, attese, trovate| {
+        let colonne = if attese == 1 { "colonna" } else { "colonne" };
         format!(
-            "matrice <{tag}>, riga {riga}: dataI dichiara {attese} colonne, la riga ne ha {trovate}"
+            "matrice <{tag}>, riga {riga}: dataI dichiara {attese} {colonne}, la riga ne ha \
+             {trovate}"
         )
     },
     inx_cella_non_numerica: |tag, riga, colonna, j, testo| {
@@ -561,7 +595,7 @@ pub const ITALIANO: Messaggi = Messaggi {
     da_inx_passo_non_uniforme: |dx, dy| {
         format!(
             "il file ha dx = {dx} e dy = {dy}: la Griglia di OMBRA ha un passo solo, e assumere \
-             l'uno per l'altro sposterebbe ogni oggetto del modello. riesporta il modello da \
+             l'uno per l'altro sposterebbe ogni oggetto del modello. Riesporta il modello da \
              ENVI-met con dx uguale a dy: quale dei due passi tenere è una scelta del modello, \
              non di OMBRA"
         )
@@ -588,15 +622,17 @@ pub const ITALIANO: Messaggi = Messaggi {
     meteo_non_leggibile: |file, causa| format!("{file}: non si legge: {causa}"),
     meteo_senza_luogo: |file| {
         format!(
-            "{file}: la prima riga non è un LOCATION con latitudine, longitudine e fuso: senza \
-             fuso orario le ore del file non sono collocabili nel giorno"
+            "{file}: la prima riga non è un LOCATION con latitudine, longitudine, fuso e quota: \
+             senza fuso orario le ore del file non sono collocabili nel giorno, e senza quota non \
+             si calcola la posizione del sole"
         )
     },
     meteo_non_numerico: |file, riga, testo, campo| {
         format!("{file}, riga {riga}: «{testo}» non è un numero, e lì ci va {campo}")
     },
     meteo_riga_corta: |file, riga, campi, minimi| {
-        format!("{file}, riga {riga}: {campi} campi invece dei {minimi} che servono")
+        let nome = if campi == 1 { "campo" } else { "campi" };
+        format!("{file}, riga {riga}: {campi} {nome} invece dei {minimi} che servono")
     },
     meteo_senza_ore: |file| format!("{file}: nessuna riga di dati dopo le otto di intestazione"),
     meteo_giorno_assente: |file, giorno| {
@@ -635,9 +671,8 @@ pub const ITALIANO: Messaggi = Messaggi {
     meteo_giorno_monco: |file, attesa, trovata| {
         format!(
             "{file}: il Periodo chiede {attesa}, e il file a quel punto porta {trovata}. Il file \
-             comincia o finisce a metà di un giorno, e un Periodo che arriva in fondo al file \
-             ricomincia dal primo record del file: serve un file con giorni interi, o un Periodo \
-             che stia nei giorni che il file porta interi"
+             comincia o finisce a metà di un giorno: serve un file con giorni interi, o un \
+             Periodo che stia nei giorni che il file porta interi"
         )
     },
     meteo_quando: |giorno, ora| format!("il {giorno}, ora {ora}"),
@@ -666,10 +701,17 @@ pub const ITALIANO: Messaggi = Messaggi {
              dell'anno non c'è posizione solare"
         )
     },
+    corsa_prima_del_calendario: |periodo, giorno, anno| {
+        format!(
+            "il periodo «{periodo}» comincia il {giorno}/{anno}: OMBRA calcola la posizione del \
+             sole solo dal 1583, il primo anno intero del calendario gregoriano"
+        )
+    },
     corsa_senza_latitudine: |crs, (x, y)| {
         format!(
-            "la griglia è in {crs} con origine ({x}, {y}): senza latitudine non c'è posizione \
-             solare, e questo programma non riproietta"
+            "la griglia è in {crs} con origine ({x}, {y}): per la posizione del sole serve \
+             un'origine in EPSG:4326, prima la longitudine, da -180 a 180, poi la latitudine, da \
+             -90 a 90. Questo programma non riproietta"
         )
     },
     corsa_meteo_assente: |file, motivo| {
@@ -762,7 +804,7 @@ pub const INGLESE: Messaggi = Messaggi {
     opzioni: "options: --lingua it|en   --aiuto   --versione",
 
     comando_assente: "no command given",
-    comando_ignoto: |c| format!("\"{c}\" is not a ombra command"),
+    comando_ignoto: |c| format!("\"{c}\" is not an ombra command"),
     opzione_ignota: |o| format!("\"{o}\" is not an option of this command"),
     opzione_senza_valore: |o| format!("\"{o}\" wants a value after it"),
     argomento_di_troppo: |a| format!("\"{a}\" is one argument too many"),
@@ -796,8 +838,11 @@ pub const INGLESE: Messaggi = Messaggi {
         )
     },
     nessuna_bandiera: "no flag raised",
+    motore_non_verificato:
+        "[verifica_motore] not run: no shadow is enough to measure the direction",
     campi: "fields:",
     campo_senza_dato: "no data at all",
+    campo_senza_punti: "no observation point in the Progetto",
     punti: "observation points:",
     punto_sole_e_cielo: |etichetta, ore, su, cielo| {
         format!("  {etichetta}: {ore:.1} h of sun out of {su}, sees {cielo:.0}% of the sky")
@@ -825,9 +870,9 @@ pub const INGLESE: Messaggi = Messaggi {
 
     motore_troppi_strati: |n| {
         format!(
-            "{n} canopy layers arrived, and the sky view factor with the canopies holds two at \
-             most: how much sky each one covers comes from the difference between three \
-             fields, and a third layer does not fit"
+            "{n} Strati di chioma arrived, and the sky view factor with the canopies holds two \
+             at most: how much sky each one covers comes from the difference between three \
+             fields, and a third Strato does not fit"
         )
     },
     motore_forma_diversa: |nome, trovata, attesa| {
@@ -857,7 +902,7 @@ pub const INGLESE: Messaggi = Messaggi {
     progetto_griglia: |difetto| format!("the Griglia is not valid: {difetto}"),
     progetto_lato_stretto: "nx and ny must be at least 2",
     progetto_passo: |metri| {
-        format!("a step of {metri} m is not a length: it must be finite and greater than zero")
+        format!("the step is {metri} m, and it must be a finite number of at least 0.1 m")
     },
     progetto_rotazione: |gradi| {
         format!("a rotation of {gradi} degrees is not an angle: it must be a finite number")
@@ -866,7 +911,10 @@ pub const INGLESE: Messaggi = Messaggi {
         format!("{nx} × {ny} cells are more than this machine can count")
     },
     progetto_terreno: |scenario, trovate, attese| {
-        format!("Scenario {scenario}: the terrain has {trovate} cells, the Griglia wants {attese}")
+        let cells = if trovate == 1 { "cell" } else { "cells" };
+        format!(
+            "Scenario {scenario}: the terrain has {trovate} {cells}, the Griglia wants {attese}"
+        )
     },
     progetto_terreno_oltre_il_limite: |celle| format!("the terrain has more than {celle} cells"),
     progetto_nome: |nome| {
@@ -932,9 +980,10 @@ pub const INGLESE: Messaggi = Messaggi {
         format!(
             "the Periodo \"{nome}\" has a \"meteo\" whose path the system does not let OMBRA \
              check, {meteo}: {causa}. On Windows that path could go through a link and lead to \
-             another computer. If you wrote it yourself, copy the file to a folder of yours and \
-             write the new path in periodi/{nome}.toml, with / instead of \\. Otherwise do not \
-             open it, and ask whoever gave you the Progetto for the file"
+             another computer. If you wrote it yourself, fix the cause of the error, or copy the \
+             file to a folder of yours and write the new path in periodi/{nome}.toml, with / \
+             instead of \\. Otherwise do not open it, and ask whoever gave you the Progetto for \
+             the file"
         )
     },
     progetto_soglia_del_muro: |soglia| {
@@ -947,7 +996,7 @@ pub const INGLESE: Messaggi = Messaggi {
     },
     progetto_soglia_del_motore: |soglia| {
         format!(
-            "a threshold of {soglia} degrees for [verifica_motore] is not valid: it must be a \
+            "a threshold of {soglia}° for [verifica_motore] is not valid: it must be a \
              number from 4 to 45. Below 4 degrees it nears the noise of the measure, 3.5 degrees \
              on the test bench under footprints along the axes of the Griglia; above 45 it nears \
              the limit of the search, 48 degrees. Correct \"soglia_del_motore_gradi\" in the \
@@ -975,10 +1024,12 @@ pub const INGLESE: Messaggi = Messaggi {
     },
     inx_non_numerico: |tag, testo| format!("tag <{tag}>: '{testo}' is not a number"),
     inx_righe: |tag, attese, trovate| {
-        format!("matrix <{tag}>: dataJ declares {attese} rows, found {trovate}")
+        let rows = if attese == 1 { "row" } else { "rows" };
+        format!("matrix <{tag}>: dataJ declares {attese} {rows}, found {trovate}")
     },
     inx_colonne: |tag, riga, attese, trovate| {
-        format!("matrix <{tag}> row {riga}: dataI declares {attese} columns, found {trovate}")
+        let columns = if attese == 1 { "column" } else { "columns" };
+        format!("matrix <{tag}> row {riga}: dataI declares {attese} {columns}, found {trovate}")
     },
     inx_cella_non_numerica: |tag, riga, colonna, j, testo| {
         format!(
@@ -1025,15 +1076,17 @@ pub const INGLESE: Messaggi = Messaggi {
     meteo_non_leggibile: |file, causa| format!("{file}: cannot be read: {causa}"),
     meteo_senza_luogo: |file| {
         format!(
-            "{file}: the first line is not a LOCATION with latitude, longitude and time zone: \
-             without a time zone the hours of the file have no place in the day"
+            "{file}: the first line is not a LOCATION with latitude, longitude, time zone and \
+             elevation: without a time zone the hours of the file have no place in the day, and \
+             without an elevation OMBRA cannot compute the position of the sun"
         )
     },
     meteo_non_numerico: |file, riga, testo, campo| {
         format!("{file}, line {riga}: \"{testo}\" is not a number, and {campo} goes there")
     },
     meteo_riga_corta: |file, riga, campi, minimi| {
-        format!("{file}, line {riga}: {campi} fields instead of the {minimi} needed")
+        let fields = if campi == 1 { "field" } else { "fields" };
+        format!("{file}, line {riga}: {campi} {fields} instead of the {minimi} needed")
     },
     meteo_senza_ore: |file| format!("{file}: no line of data after the eight lines of the header"),
     meteo_giorno_assente: |file, giorno| {
@@ -1072,9 +1125,8 @@ pub const INGLESE: Messaggi = Messaggi {
     meteo_giorno_monco: |file, attesa, trovata| {
         format!(
             "{file}: the Periodo asks for {attesa}, and at that point the file carries {trovata}. \
-             The file starts or ends in the middle of a day, and a Periodo that reaches the end \
-             of the file starts again from the first record of the file: use a file with whole \
-             days, or a Periodo that stays within the days the file has in full"
+             The file starts or ends in the middle of a day: use a file with whole days, or a \
+             Periodo that stays within the days the file has in full"
         )
     },
     meteo_quando: |giorno, ora| format!("{giorno}, hour {ora}"),
@@ -1103,10 +1155,17 @@ pub const INGLESE: Messaggi = Messaggi {
              day of the year there is no solar position"
         )
     },
+    corsa_prima_del_calendario: |periodo, giorno, anno| {
+        format!(
+            "the Periodo \"{periodo}\" starts on {giorno} {anno}: OMBRA computes the position of \
+             the sun only from 1583, the first whole year of the Gregorian calendar"
+        )
+    },
     corsa_senza_latitudine: |crs, (x, y)| {
         format!(
-            "the Griglia is in {crs} with origin ({x}, {y}): without a latitude there is no solar \
-             position, and this program does not reproject"
+            "the Griglia is in {crs} with origin ({x}, {y}): the position of the sun needs an \
+             origin in EPSG:4326, the longitude first, from -180 to 180, then the latitude, from \
+             -90 to 90. This program does not reproject"
         )
     },
     corsa_meteo_assente: |file, motivo| {

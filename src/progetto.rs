@@ -1,9 +1,9 @@
-//! The Progetto on disk: a directory whose manifest is the truth.
+//! The Progetto on disk: a directory, and a manifest that names its files.
 //!
 //! Layout:
 //! ```text
 //! progetto/
-//! ├── progetto.toml     grid, observation points, scenario and period names
+//! ├── progetto.toml     grid, observation points, choices, checks, scenario and period names
 //! ├── scenari/<nome>.toml
 //! └── periodi/<nome>.toml
 //! ```
@@ -98,7 +98,7 @@ pub enum ProgettoError {
 pub enum GrigliaNonValida {
     /// A side of fewer than two cells.
     LatoStretto,
-    /// A step, in metres, that is not a length.
+    /// A step, in metres, under 0.1 or not a finite number.
     Passo(f64),
     /// A rotation, in degrees, that is not a finite number.
     Rotazione(f64),
@@ -208,6 +208,7 @@ impl std::error::Error for ProgettoError {}
 
 /// The manifest: everything but the scenarios and periods themselves.
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Manifesto {
     nome: String,
     scenari: Vec<String>,
@@ -291,7 +292,10 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
     if p.griglia.nx < 2 || p.griglia.ny < 2 {
         return Err(ProgettoError::Griglia(GrigliaNonValida::LatoStretto));
     }
-    if !(p.griglia.passo_m.is_finite() && p.griglia.passo_m > 0.0) {
+    // The filter that finds which way a Muro faces, `precompute_filters` in
+    // `vendor/solweig/src/wall_aspect.rs`, is about 9 m wide however fine the
+    // Griglia: at a step of 1e-6 m the first of its matrices alone takes 324 TB.
+    if !(p.griglia.passo_m.is_finite() && p.griglia.passo_m >= 0.1) {
         return Err(ProgettoError::Griglia(GrigliaNonValida::Passo(
             p.griglia.passo_m,
         )));
@@ -488,9 +492,9 @@ fn leggi_con_nome<T: for<'a> Deserialize<'a>>(
 ///
 /// Not atomic, and it does not pretend to be: an I/O error partway through
 /// leaves the files written so far on disk. It is ordered, though, and the
-/// manifest goes last, so a half-written Progetto has no manifest rather than a
-/// manifest naming files that are not there. `leggi` refuses the first case
-/// loudly and would believe the second.
+/// manifest goes last, so a new Progetto written halfway has no manifest, and
+/// `leggi` refuses it. Over an older Progetto the old manifest is already there,
+/// and `leggi` would take the old files and the new ones together.
 pub fn scrivi(dir: impl AsRef<Path>, p: &Progetto) -> Result<(), ProgettoError> {
     valida(p)?;
     let dir = dir.as_ref();
@@ -584,7 +588,7 @@ mod tests {
     /// path has no absolute form and `primo_collegamento` finds no link in it.
     #[cfg(unix)]
     #[test]
-    fn un_meteo_che_non_si_lascia_controllare_ferma_il_suo_periodo() {
+    fn un_meteo_che_non_si_lascia_controllare_e_rifiutato_col_nome_del_suo_periodo() {
         let periodo = Periodo {
             nome: "luglio-2021".into(),
             meteo: "a\0b".into(),

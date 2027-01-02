@@ -140,6 +140,22 @@ fn il_singolare_e_il_plurale_si_accordano() {
     assert!((INGLESE.verifiche_con_bandiera)(1).contains("1 check "));
     assert!((INGLESE.verifiche_con_bandiera)(2).contains("2 checks "));
     assert_eq!((INGLESE.scenari_e_periodi)(1, 1), "1 Scenario, 1 Periodo");
+
+    for (testo, atteso) in [
+        ((ITALIANO.progetto_terreno)("s", 1, 4), "ha 1 cella,"),
+        ((ITALIANO.inx_righe)("zTop", 1, 2), "dichiara 1 riga,"),
+        (
+            (ITALIANO.inx_colonne)("zTop", 3, 1, 2),
+            "dichiara 1 colonna,",
+        ),
+        ((ITALIANO.meteo_riga_corta)("x.epw", 9, 1, 22), " 1 campo "),
+        ((INGLESE.progetto_terreno)("s", 1, 4), "has 1 cell,"),
+        ((INGLESE.inx_righe)("zTop", 1, 2), "declares 1 row,"),
+        ((INGLESE.inx_colonne)("zTop", 3, 1, 2), "declares 1 column,"),
+        ((INGLESE.meteo_riga_corta)("x.epw", 9, 1, 22), " 1 field "),
+    ] {
+        assert!(testo.contains(atteso), "«{atteso}» manca in «{testo}»");
+    }
 }
 
 #[test]
@@ -268,9 +284,10 @@ fn uguale(testo: &'static str) -> (&'static str, &'static str) {
     (testo, testo)
 }
 
-/// The first word of Italian left in an English message, if there is one. The
-/// words of the domain and the keys of the files are Italian in both languages,
-/// and are not among these.
+/// The first sign of Italian left in an English message: one of 24 short words,
+/// an accented letter, or «». A text with none of these gets through. The words
+/// of the domain and the keys of the files are Italian in both languages, and
+/// are not among these.
 fn italiano_rimasto(en: &str) -> Option<&str> {
     const PAROLE: [&str; 24] = [
         "il", "lo", "la", "gli", "un", "una", "di", "del", "dell", "della", "dei", "delle", "dal",
@@ -318,7 +335,9 @@ fn dal_sistema() -> io::Error {
 }
 
 // Each `match` below has no `_` arm, so a new variant does not compile here
-// until it says what its message holds.
+// until it says what its message holds. Nothing asks for it in the list its
+// test goes through: left out of there, its texts are never read and the test
+// stays green.
 
 fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
     let parte = |parte: Parte| match parte {
@@ -338,10 +357,7 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
                     vec![("devono essere almeno 2", "must be at least 2")]
                 }
                 GrigliaNonValida::Passo(_) => {
-                    vec![
-                        uguale("-1.5 m "),
-                        ("non è una lunghezza", "is not a length"),
-                    ]
+                    vec![uguale("-1.5 m, "), ("almeno 0,1 m", "at least 0.1 m")]
                 }
                 GrigliaNonValida::Rotazione(_) => {
                     vec![
@@ -387,9 +403,10 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
             pezzi
         }
         ProgettoError::NonFinito { di, .. } => vec![
-            ("scenario s-1: NaN m", "Scenario s-1: NaN m"),
+            ("scenario s-1: ", "Scenario s-1: NaN m"),
             parte(*di),
-            ("non è una quota", "is not a height"),
+            ("ha un'altezza di NaN m", "is not a height"),
+            ("dev'essere un numero finito", "must be a finite number"),
         ],
         ProgettoError::OreZero(_) => vec![
             ("«p-1» dura zero ore", "\"p-1\" lasts zero hours"),
@@ -448,7 +465,18 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
                 "\"p-1\" has a \"meteo\" whose path the system does not let OMBRA check",
             ),
             uguale(", prova.epw: causa-1. "),
-            ("Se l'hai scritto tu", "If you wrote it yourself"),
+            (
+                "potrebbe passare da un collegamento e portare a un altro computer",
+                "could go through a link and lead to another computer",
+            ),
+            (
+                "Se l'hai scritto tu, togli la causa dell'errore",
+                "If you wrote it yourself, fix the cause of the error",
+            ),
+            (
+                "copia il file in una cartella tua",
+                "copy the file to a folder of yours",
+            ),
             (
                 "scrivi il percorso nuovo in periodi/p-1.toml",
                 "write the new path in periodi/p-1.toml",
@@ -468,7 +496,7 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
             uguale("[scelte]"),
         ],
         ProgettoError::SogliaDelMotore(_) => vec![
-            ("3.9 gradi", "3.9 degrees"),
+            uguale("3.9°"),
             ("da 4 a 45", "from 4 to 45"),
             (
                 "3,5 gradi sul banco di prova",
@@ -694,7 +722,7 @@ fn ogni_errore_della_conversione_ha_un_messaggio_in_entrambe_le_lingue() {
             DaInxError::PassoNonUniforme { .. } => vec![
                 ("dx = 1.5 e dy = 2.5", "dx = 1.5 and dy = 2.5"),
                 ("la Griglia di OMBRA", "the Griglia of OMBRA"),
-                ("riesporta il modello", "Export the model again"),
+                ("Riesporta il modello", "Export the model again"),
                 (
                     "è una scelta del modello, non di OMBRA",
                     "belongs to the model, not to OMBRA",
@@ -802,7 +830,9 @@ fn pezzi_del_meteo(errore: &MeteoError) -> Pezzi {
                 "la prima riga non è un LOCATION",
                 "the first line is not a LOCATION",
             ),
+            ("fuso e quota", "time zone and elevation"),
             ("senza fuso orario", "without a time zone"),
+            ("senza quota", "without an elevation"),
         ],
         MeteoError::NonNumerico { campo, .. } => vec![
             alla_riga,
@@ -863,10 +893,6 @@ fn pezzi_del_meteo(errore: &MeteoError) -> Pezzi {
             uguale("prova.epw: "),
             ("chiede il 15/8, ora 1", "asks for 15 Aug, hour 1"),
             ("porta il 15/8, ora 13", "carries 15 Aug, hour 13"),
-            (
-                "dal primo record del file",
-                "from the first record of the file",
-            ),
         ],
     }
 }
@@ -973,6 +999,13 @@ fn grandezza(campo: Grandezza) -> (&'static str, &'static str) {
 
 fn pezzi_della_corsa(errore: &CorsaError) -> Pezzi {
     match errore {
+        CorsaError::DataImpossibile { inizio, .. } if inizio.anno < 1583 => vec![
+            (
+                "«p-1» comincia il 31/12/1582",
+                "\"p-1\" starts on 31 Dec 1582",
+            ),
+            ("solo dal 1583", "only from 1583"),
+        ],
         CorsaError::DataImpossibile { .. } => vec![
             (
                 "«p-1» comincia il 29/2/2021",
@@ -983,7 +1016,11 @@ fn pezzi_della_corsa(errore: &CorsaError) -> Pezzi {
         CorsaError::SenzaLatitudine { .. } => vec![
             uguale("EPSG:32633"),
             uguale("(1.5, 2.5)"),
-            ("senza latitudine", "without a latitude"),
+            (
+                "EPSG:4326, prima la longitudine, da -180 a 180",
+                "EPSG:4326, the longitude first, from -180 to 180",
+            ),
+            ("la latitudine, da -90 a 90", "the latitude, from -90 to 90"),
         ],
         CorsaError::MeteoNonOrario(_) => {
             vec![(
@@ -1093,6 +1130,10 @@ fn ogni_errore_della_corsa_ha_un_messaggio_in_entrambe_le_lingue() {
         CorsaError::DataImpossibile {
             periodo: "p-1".into(),
             inizio: data(2021, 2, 29),
+        },
+        CorsaError::DataImpossibile {
+            periodo: "p-1".into(),
+            inizio: data(1582, 12, 31),
         },
         CorsaError::SenzaLatitudine {
             crs: "EPSG:32633".into(),

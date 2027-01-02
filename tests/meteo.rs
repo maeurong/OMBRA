@@ -305,6 +305,29 @@ fn un_campo_che_non_e_un_numero_ha_il_nome_della_sua_colonna() {
 }
 
 #[test]
+fn una_quota_della_stazione_che_non_e_finita_ferma_la_lettura() {
+    // They read as numbers, and the Corsa would stop over the date of the
+    // Periodo, which has nothing wrong.
+    for quota in ["nan", "inf", "-inf"] {
+        let testo = epw(vec![riga_piena(1, 1, 1)]).replace(",1.0,213.0", &format!(",1.0,{quota}"));
+        let errore = leggi(&testo).unwrap_err();
+        assert!(
+            matches!(
+                errore,
+                MeteoError::NonNumerico {
+                    riga: 1,
+                    campo: CampoEpw::QuotaDellaStazione,
+                    ..
+                }
+            ),
+            "{quota}: {errore:?}"
+        );
+        let detto = errore.to_string();
+        assert!(detto.contains(&format!("«{quota}»")), "{detto}");
+    }
+}
+
+#[test]
 fn il_campo_che_non_e_un_numero_arriva_nel_messaggio_citato() {
     // Same terminal, same Giornale and same untrusted file as the minute
     // field: the message quotes this field the way it quotes that one.
@@ -410,8 +433,8 @@ fn un_minuto_che_non_e_ne_zero_ne_sessanta_e_rifiutato() {
 fn un_minuto_che_non_e_esattamente_zero_o_sessanta_non_passa() {
     // Truncating before comparing would let 0.5 through as 0 and 60.9 as 60,
     // and a cast would turn NaN into 0. A field that is empty or is not a
-    // number is not 0 or 60 either: it stops the Corsa like a 30 does, instead
-    // of making the file unreadable, which the Corsa survives.
+    // number is not 0 or 60 either: it gets the error a 30 gets, which says what
+    // an hourly file carries there.
     for minuto in [
         "0.5", "60.9", "-60", "15", "45", "NaN", "inf", "", " ", "x", "30x",
     ] {
@@ -649,8 +672,8 @@ fn un_mese_o_un_giorno_che_il_calendario_non_ha_sono_rifiutati() {
 fn un_mese_un_giorno_o_un_ora_che_non_sono_un_numero_del_calendario_fermano_la_corsa() {
     // An `as u32` cast would turn a negative number and NaN into 0 and infinity
     // into `u32::MAX`. A field that is empty or is not a number is not in the
-    // calendar either: it stops the Corsa as a fraction does, instead of
-    // making the file unreadable, which the Corsa survives.
+    // calendar either: it gets the error a fraction gets, which says which
+    // numbers go there.
     for testo in ["-1", "-13", "NaN", "inf", "-inf", "", " ", "x", "13x"] {
         let errore = fuori_calendario(testo, "1", "1");
         assert!(errore.contains("il mese è «"), "«{testo}»: {errore}");
@@ -727,9 +750,8 @@ fn un_ora_che_manca_dentro_il_giorno_ferma_la_lettura() {
 
 #[test]
 fn un_buco_ferma_la_corsa_anche_se_la_riga_ha_un_campo_che_non_si_legge() {
-    // The order of the checks is what the Corsa sees: a missing hour stops
-    // it, a temperature that is not a number does not. On a line with both,
-    // the one that stops it has to be the one reported.
+    // A missing hour and a temperature that is not a number both stop the
+    // Corsa, each with its own error. A line with both reports the missing hour.
     let errore = leggi(&epw(vec![
         riga_piena(1, 1, 1),
         riga(1, 1, 3, "sette", "97", "0", "0", "0", "45", "4.0"),
@@ -1029,8 +1051,8 @@ fn in_un_file_di_piu_anni_il_periodo_comincia_dal_primo_giorno_intero() {
 
 #[test]
 fn un_file_che_non_si_legge_non_e_un_file_non_orario() {
-    // The Corsa tells the two apart: a file it could not read leaves it without
-    // a time zone, a file it read and found sub-hourly stops it.
+    // The Corsa stops on both and says which: `SenzaMeteo` for a file it could
+    // not read, `MeteoNonOrario` for one it read and found not hourly.
     let errore = Epw::leggi(Path::new("questo-file-non-esiste.epw")).unwrap_err();
     assert!(!errore.non_orario());
 }
