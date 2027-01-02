@@ -305,6 +305,29 @@ fn un_campo_che_non_e_un_numero_ha_il_nome_della_sua_colonna() {
 }
 
 #[test]
+fn una_quota_della_stazione_che_non_e_finita_ferma_la_lettura() {
+    // They read as numbers, and the Corsa would stop over the date of the
+    // Periodo, which has nothing wrong.
+    for quota in ["nan", "inf", "-inf"] {
+        let testo = epw(vec![riga_piena(1, 1, 1)]).replace(",1.0,213.0", &format!(",1.0,{quota}"));
+        let errore = leggi(&testo).unwrap_err();
+        assert!(
+            matches!(
+                errore,
+                MeteoError::NonNumerico {
+                    riga: 1,
+                    campo: CampoEpw::QuotaDellaStazione,
+                    ..
+                }
+            ),
+            "{quota}: {errore:?}"
+        );
+        let detto = errore.to_string();
+        assert!(detto.contains(&format!("«{quota}»")), "{detto}");
+    }
+}
+
+#[test]
 fn il_campo_che_non_e_un_numero_arriva_nel_messaggio_citato() {
     // Same terminal, same Giornale and same untrusted file as the minute
     // field: the message quotes this field the way it quotes that one.

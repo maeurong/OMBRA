@@ -359,15 +359,17 @@ const ASSENTE_DIREZIONE: f64 = 999.0;
 const ASSENTE_PRESSIONE: f64 = 999_999.0;
 
 fn numero(testo: &str, percorso: &Path, riga: usize, campo: CampoEpw) -> Result<f64, MeteoError> {
-    testo
-        .trim()
-        .parse::<f64>()
-        .map_err(|_| MeteoError::NonNumerico {
-            percorso: percorso.to_path_buf(),
-            riga,
-            campo,
-            testo: citato(testo),
-        })
+    let valore = testo.trim().parse();
+    valore.map_err(|_| non_numerico(testo, percorso, riga, campo))
+}
+
+fn non_numerico(testo: &str, percorso: &Path, riga: usize, campo: CampoEpw) -> MeteoError {
+    MeteoError::NonNumerico {
+        percorso: percorso.to_path_buf(),
+        riga,
+        campo,
+        testo: citato(testo),
+    }
 }
 
 /// A field as an error message quotes it: printable ASCII only, and cut
@@ -465,6 +467,12 @@ impl Epw {
         let longitudine_gradi = numero(luogo[7], percorso, 1, CampoEpw::Longitudine)?;
         let fuso_ore = numero(luogo[8], percorso, 1, CampoEpw::FusoOrario)?;
         let quota_m = numero(luogo[9], percorso, 1, CampoEpw::QuotaDellaStazione)?;
+        // `nan` and `inf` parse as numbers. Further on they would leave the sun
+        // without a position, and the Corsa would blame the date of the Periodo.
+        if !quota_m.is_finite() {
+            let campo = CampoEpw::QuotaDellaStazione;
+            return Err(non_numerico(luogo[9], percorso, 1, campo));
+        }
 
         let mut ore: Vec<ValoriOrari> = Vec::new();
         let mut minuti = Vec::new();
