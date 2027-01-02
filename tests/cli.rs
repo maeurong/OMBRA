@@ -499,9 +499,9 @@ fn interroga_non_da_la_colpa_ai_punti_di_ogni_campo_vuoto() {
     let file = tempdir("cli-interroga-campo-vuoto").join("giornale.toml");
     for testo in [
         // No Punti, and a field that has nothing to do with them.
-        "[[campo]]\ncampo = \"UTCI\"\n",
-        // A field at the Punti, which are there.
-        "[[serie]]\n[[campo]]\ncampo = \"L↓ ai Punti\"\n",
+        "[punti]\ndichiarati = 0\n[[campo]]\ncampo = \"UTCI\"\n",
+        // A field at the Punti, and a Punto with no cell, which has no series.
+        "[punti]\ndichiarati = 1\n[[campo]]\ncampo = \"L↓ ai Punti\"\n",
     ] {
         fs::write(&file, testo).unwrap();
         let esito = ombra(&["--lingua", "it", "interroga", file.to_str().unwrap()]);

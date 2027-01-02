@@ -363,6 +363,11 @@ fn riassunto(tabella: &toml::Table, m: &Messaggi) -> String {
         }
     }
 
+    // The count and not the series: a Punto with no cell has no series either.
+    let punti_dichiarati = tabella
+        .get("punti")
+        .and_then(|p| p.get("dichiarati"))
+        .and_then(|v| v.as_integer());
     if !campi.is_empty() {
         righe.push(m.campi.to_owned());
         for campo in campi {
@@ -388,7 +393,7 @@ fn riassunto(tabella: &toml::Table, m: &Messaggi) -> String {
                 }
                 // No minimum was invented for a field with nothing in it, and
                 // none is invented here either.
-                _ if serie.is_empty() && nome.ends_with(" ai Punti") => {
+                _ if punti_dichiarati == Some(0) && nome.ends_with(" ai Punti") => {
                     format!("  {nome}: {}", m.campo_senza_punti)
                 }
                 _ => format!("  {nome}: {}", m.campo_senza_dato),
