@@ -220,9 +220,18 @@ fn senza_lingua_dichiarata_la_decide_l_ambiente() {
 
 #[test]
 fn una_lingua_che_non_c_e_e_un_errore_d_uso() {
-    let esito = ombra(&["--lingua", "de", "--aiuto"]);
+    let esito = ombra(&["--lingua", "de\u{1b}", "--aiuto"]);
     assert_eq!(codice(&esito), USO_SBAGLIATO);
-    assert!(errori(&esito).contains("de"), "{}", errori(&esito));
+    // `{:?}`, so that a failure does not print the escape raw either.
+    let detto = errori(&esito);
+    assert!(detto.contains("de\u{fffd}"), "{detto:?}");
+
+    for senza_valore in ["--lingua", "--lingua="] {
+        let esito = ombra(&["--aiuto", senza_valore]);
+        assert_eq!(codice(&esito), USO_SBAGLIATO);
+        let detto = errori(&esito);
+        assert!(detto.contains("\"--lingua\" wants a value"), "{detto}");
+    }
 }
 
 #[test]
@@ -733,16 +742,17 @@ fn il_testo_dei_file_non_arriva_grezzo_al_terminale() {
 #[test]
 fn si_sostituiscono_solo_i_controlli_e_i_caratteri_che_cambiano_l_ordine() {
     // The ends of the two ranges, and U+2029, U+202F, U+2065 and U+206A, which
-    // stand just outside them. U+009B opens an escape sequence with no ESC.
+    // stand just outside them. U+009B opens an escape sequence with no ESC. The
+    // line of a file that an error quotes ends in CR LF if Windows wrote it.
     let esito = ombra(&[
         "--lingua",
         "it",
-        "è\n\t\r\u{7f}\u{9b}\u{2029}\u{202a}\u{202e}\u{202f}\u{2065}\u{2066}\u{2069}\u{206a}°",
+        "è\n\r\n\t\r\u{7f}\u{9b}\u{2029}\u{202a}\u{202e}\u{202f}\u{2065}\u{2066}\u{2069}\u{206a}°",
     ]);
     let detto = errori(&esito);
     assert!(
         detto.starts_with(
-            "errore: «è\n\u{fffd}\u{fffd}\u{fffd}\u{fffd}\u{2029}\u{fffd}\u{fffd}\u{202f}\
+            "errore: «è\n\n\u{fffd}\u{fffd}\u{fffd}\u{fffd}\u{2029}\u{fffd}\u{fffd}\u{202f}\
              \u{2065}\u{fffd}\u{fffd}\u{206a}°» non è un comando"
         ),
         "{detto:?}"

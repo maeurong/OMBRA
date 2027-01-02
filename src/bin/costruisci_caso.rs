@@ -13,12 +13,14 @@
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use ombra::da_inx::{
     celle, centro_cella_m, maschere_superfici, progetto_da_inx, unisci_rettangoli,
 };
 use ombra::dominio::*;
 use ombra::inx::{read_inx, Inx};
+use ombra::lingua::per_il_terminale;
 use ombra::progetto;
 use ombra::specie;
 use serde::Deserialize;
@@ -62,14 +64,25 @@ struct PeriodoDiRiferimento {
     direzione_vento_gradi: f64,
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> ExitCode {
+    match costruisci() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("errore: {}", per_il_terminale(&e.to_string()));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn costruisci() -> Result<(), Box<dyn std::error::Error>> {
     let radice = Path::new(RADICE);
     let uscita = match std::env::args().nth(1) {
         Some(percorso) => PathBuf::from(percorso),
         None => radice.join(USCITA_PREDEFINITA),
     };
-    let riferimenti: Riferimenti =
-        toml::from_str(&std::fs::read_to_string(radice.join(RIFERIMENTI))?)?;
+    let percorso = radice.join(RIFERIMENTI);
+    let testo = std::fs::read_to_string(&percorso).map_err(|e| nel_file(&percorso, e))?;
+    let riferimenti: Riferimenti = toml::from_str(&testo).map_err(|e| nel_file(&percorso, e))?;
     let modello = match std::env::args().nth(2) {
         Some(percorso) => PathBuf::from(percorso),
         None => radice.join(&riferimenti.ingressi.modello),
@@ -133,6 +146,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// `errore` with the path it is about: neither `std` nor the TOML reader says it.
+fn nel_file(percorso: &Path, errore: impl std::fmt::Display) -> String {
+    format!("{}: {errore}", percorso.display())
+}
+
 /// Removes the files of `sotto` that the Progetto no longer names.
 ///
 /// After the write and not before, so that a run which fails leaves the previous
@@ -144,23 +162,23 @@ fn togli_orfani<'a>(
     uscita: &Path,
     sotto: &str,
     nomi: impl Iterator<Item = &'a String>,
-) -> std::io::Result<()> {
+) -> Result<(), String> {
     let attesi: HashSet<String> = nomi.map(|nome| format!("{nome}.toml")).collect();
     let cartella = uscita.join(sotto);
     let voci = match std::fs::read_dir(&cartella) {
         Ok(voci) => voci,
         Err(errore) if errore.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(errore) => return Err(errore),
+        Err(errore) => return Err(nel_file(&cartella, errore)),
     };
     for voce in voci {
-        let percorso = voce?.path();
+        let percorso = voce.map_err(|e| nel_file(&cartella, e))?.path();
         let nome = percorso
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default()
             .to_owned();
         if percorso.is_file() && nome.ends_with(".toml") && !attesi.contains(&nome) {
-            std::fs::remove_file(&percorso)?;
+            std::fs::remove_file(&percorso).map_err(|e| nel_file(&percorso, e))?;
         }
     }
     Ok(())

@@ -140,6 +140,22 @@ fn il_singolare_e_il_plurale_si_accordano() {
     assert!((INGLESE.verifiche_con_bandiera)(1).contains("1 check "));
     assert!((INGLESE.verifiche_con_bandiera)(2).contains("2 checks "));
     assert_eq!((INGLESE.scenari_e_periodi)(1, 1), "1 Scenario, 1 Periodo");
+
+    for (testo, atteso) in [
+        ((ITALIANO.progetto_terreno)("s", 1, 4), "ha 1 cella,"),
+        ((ITALIANO.inx_righe)("zTop", 1, 2), "dichiara 1 riga,"),
+        (
+            (ITALIANO.inx_colonne)("zTop", 3, 1, 2),
+            "dichiara 1 colonna,",
+        ),
+        ((ITALIANO.meteo_riga_corta)("x.epw", 9, 1, 22), " 1 campo "),
+        ((INGLESE.progetto_terreno)("s", 1, 4), "has 1 cell,"),
+        ((INGLESE.inx_righe)("zTop", 1, 2), "declares 1 row,"),
+        ((INGLESE.inx_colonne)("zTop", 3, 1, 2), "declares 1 column,"),
+        ((INGLESE.meteo_riga_corta)("x.epw", 9, 1, 22), " 1 field "),
+    ] {
+        assert!(testo.contains(atteso), "«{atteso}» manca in «{testo}»");
+    }
 }
 
 #[test]
@@ -384,9 +400,10 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
             pezzi
         }
         ProgettoError::NonFinito { di, .. } => vec![
-            ("scenario s-1: NaN m", "Scenario s-1: NaN m"),
+            ("scenario s-1: ", "Scenario s-1: NaN m"),
             parte(*di),
-            ("non è una quota", "is not a height"),
+            ("ha un'altezza di NaN m", "is not a height"),
+            ("dev'essere un numero finito", "must be a finite number"),
         ],
         ProgettoError::OreZero(_) => vec![
             ("«p-1» dura zero ore", "\"p-1\" lasts zero hours"),
@@ -465,7 +482,7 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
             uguale("[scelte]"),
         ],
         ProgettoError::SogliaDelMotore(_) => vec![
-            ("3.9 gradi", "3.9 degrees"),
+            uguale("3.9°"),
             ("da 4 a 45", "from 4 to 45"),
             (
                 "3,5 gradi sul banco di prova",
@@ -691,7 +708,7 @@ fn ogni_errore_della_conversione_ha_un_messaggio_in_entrambe_le_lingue() {
             DaInxError::PassoNonUniforme { .. } => vec![
                 ("dx = 1.5 e dy = 2.5", "dx = 1.5 and dy = 2.5"),
                 ("la Griglia di OMBRA", "the Griglia of OMBRA"),
-                ("riesporta il modello", "Export the model again"),
+                ("Riesporta il modello", "Export the model again"),
                 (
                     "è una scelta del modello, non di OMBRA",
                     "belongs to the model, not to OMBRA",

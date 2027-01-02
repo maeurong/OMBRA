@@ -19,7 +19,7 @@ use ombra::corsa;
 use ombra::da_inx::progetto_da_inx;
 use ombra::dominio::Data;
 use ombra::inx::read_inx;
-use ombra::lingua::{Lingua, Messaggi, COSTRUISCI, ESEGUI, INTERROGA};
+use ombra::lingua::{per_il_terminale, Lingua, Messaggi, COSTRUISCI, ESEGUI, INTERROGA};
 use ombra::{ore, progetto};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -37,7 +37,12 @@ fn main() -> ExitCode {
         Ok(esito) => esito,
         Err(codice) => {
             let m = Lingua::dall_ambiente(|n| std::env::var(n).ok()).messaggi();
-            eprintln!("{} {}", m.errore, (m.lingua_ignota)(&codice));
+            let testo = if codice.is_empty() {
+                (m.opzione_senza_valore)("--lingua")
+            } else {
+                (m.lingua_ignota)(&codice)
+            };
+            eprintln!("{} {}", m.errore, per_il_terminale(&testo));
             return ExitCode::from(USO_SBAGLIATO);
         }
     };
@@ -66,23 +71,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// The text with U+FFFD in place of every control character but the newline,
-/// and of the nine explicit directional ones, which change the reading order.
-///
-/// Names, labels, paths and the lines of a broken TOML come from files somebody
-/// else may have written, and an escape sequence among them could recolour the
-/// screen, rewrite a line or reach the clipboard. Unlike `citato` in `meteo`,
-/// which quotes one field, this keeps the accents and cuts nothing.
-fn per_il_terminale(testo: &str) -> String {
-    testo.replace(
-        |c: char| {
-            (c.is_control() && c != '\n')
-                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        },
-        "\u{fffd}",
-    )
-}
-
 enum Problema {
     /// The command was not called correctly. The help text follows.
     Uso(String),
@@ -97,7 +85,7 @@ enum Problema {
 ///
 /// It is read before the command because everything else, the complaint about a
 /// wrong command included, has to come out in it. `Err` carries the code that
-/// was not understood.
+/// was not understood, empty if none was given.
 fn separa_lingua(argomenti: Vec<String>) -> Result<(Lingua, Vec<String>), String> {
     let mut lingua = None;
     let mut restanti = Vec::new();

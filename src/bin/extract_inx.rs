@@ -4,10 +4,22 @@
 //! Usage: `cargo run --bin extract_inx -- "materiale università/LAB1.INX" > casi/bastia/scenario-lab1.toml`
 
 use std::fmt::Write as _;
+use std::process::ExitCode;
 
 use ombra::inx::{read_inx, Matrix};
+use ombra::lingua::per_il_terminale;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> ExitCode {
+    match estrai() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("errore: {}", per_il_terminale(&e.to_string()));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn estrai() -> Result<(), Box<dyn std::error::Error>> {
     let Some(path) = std::env::args().nth(1) else {
         eprintln!("uso: extract_inx <file.INX>");
         std::process::exit(2);

@@ -25,6 +25,24 @@ use crate::progetto::Parte;
 /// Rows and columns of a raster.
 type Forma = (usize, usize);
 
+/// The text with U+FFFD in place of every control character but the newline,
+/// and of the nine explicit directional ones, which change the reading order.
+/// CR LF, the line end of a file written on Windows, becomes a newline.
+///
+/// Names, labels, paths and the lines of a broken TOML come from files somebody
+/// else may have written, and an escape sequence among them could recolour the
+/// screen, rewrite a line or reach the clipboard. Unlike `citato` in `meteo`,
+/// which quotes one field, this keeps the accents and cuts nothing.
+pub fn per_il_terminale(testo: &str) -> String {
+    testo.replace("\r\n", "\n").replace(
+        |c: char| {
+            (c.is_control() && c != '\n')
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        },
+        "\u{fffd}",
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lingua {
     Italiano,
@@ -433,7 +451,10 @@ pub const ITALIANO: Messaggi = Messaggi {
     },
     progetto_troppe_celle: |nx, ny| format!("{nx} × {ny} celle non entrano in questa macchina"),
     progetto_terreno: |scenario, trovate, attese| {
-        format!("scenario {scenario}: il terreno ha {trovate} celle, la griglia ne vuole {attese}")
+        let celle = if trovate == 1 { "cella" } else { "celle" };
+        format!(
+            "scenario {scenario}: il terreno ha {trovate} {celle}, la griglia ne vuole {attese}"
+        )
     },
     progetto_terreno_oltre_il_limite: |celle| format!("il terreno supera {celle} celle"),
     progetto_nome: |nome| {
@@ -464,7 +485,7 @@ pub const ITALIANO: Messaggi = Messaggi {
     },
     progetto_non_finito: |scenario, quota, parte| {
         format!(
-            "scenario {scenario}: {quota} m di {parte} non è una quota: dev'essere un numero finito"
+            "scenario {scenario}: {parte} ha un'altezza di {quota} m: dev'essere un numero finito"
         )
     },
     progetto_ore_zero: |nome| {
@@ -510,7 +531,7 @@ pub const ITALIANO: Messaggi = Messaggi {
     },
     progetto_soglia_del_motore: |soglia| {
         format!(
-            "una soglia di {soglia} gradi per la Verifica del Motore non è valida: dev'essere un \
+            "una soglia di {soglia}° per la Verifica del Motore non è valida: dev'essere un \
              numero da 4 a 45. Sotto i 4 gradi si avvicina al rumore della misura, 3,5 gradi \
              sul banco di prova con le impronte parallele agli assi della Griglia; sopra i 45 si \
              avvicina al limite entro cui si cerca lo scarto, 48 gradi. Correggi \
@@ -539,11 +560,14 @@ pub const ITALIANO: Messaggi = Messaggi {
     },
     inx_non_numerico: |tag, testo| format!("tag <{tag}>: «{testo}» non è un numero"),
     inx_righe: |tag, attese, trovate| {
-        format!("matrice <{tag}>: dataJ dichiara {attese} righe, la matrice ne ha {trovate}")
+        let righe = if attese == 1 { "riga" } else { "righe" };
+        format!("matrice <{tag}>: dataJ dichiara {attese} {righe}, la matrice ne ha {trovate}")
     },
     inx_colonne: |tag, riga, attese, trovate| {
+        let colonne = if attese == 1 { "colonna" } else { "colonne" };
         format!(
-            "matrice <{tag}>, riga {riga}: dataI dichiara {attese} colonne, la riga ne ha {trovate}"
+            "matrice <{tag}>, riga {riga}: dataI dichiara {attese} {colonne}, la riga ne ha \
+             {trovate}"
         )
     },
     inx_cella_non_numerica: |tag, riga, colonna, j, testo| {
@@ -562,7 +586,7 @@ pub const ITALIANO: Messaggi = Messaggi {
     da_inx_passo_non_uniforme: |dx, dy| {
         format!(
             "il file ha dx = {dx} e dy = {dy}: la Griglia di OMBRA ha un passo solo, e assumere \
-             l'uno per l'altro sposterebbe ogni oggetto del modello. riesporta il modello da \
+             l'uno per l'altro sposterebbe ogni oggetto del modello. Riesporta il modello da \
              ENVI-met con dx uguale a dy: quale dei due passi tenere è una scelta del modello, \
              non di OMBRA"
         )
@@ -598,7 +622,8 @@ pub const ITALIANO: Messaggi = Messaggi {
         format!("{file}, riga {riga}: «{testo}» non è un numero, e lì ci va {campo}")
     },
     meteo_riga_corta: |file, riga, campi, minimi| {
-        format!("{file}, riga {riga}: {campi} campi invece dei {minimi} che servono")
+        let nome = if campi == 1 { "campo" } else { "campi" };
+        format!("{file}, riga {riga}: {campi} {nome} invece dei {minimi} che servono")
     },
     meteo_senza_ore: |file| format!("{file}: nessuna riga di dati dopo le otto di intestazione"),
     meteo_giorno_assente: |file, giorno| {
@@ -770,7 +795,7 @@ pub const INGLESE: Messaggi = Messaggi {
     opzioni: "options: --lingua it|en   --aiuto   --versione",
 
     comando_assente: "no command given",
-    comando_ignoto: |c| format!("\"{c}\" is not a ombra command"),
+    comando_ignoto: |c| format!("\"{c}\" is not an ombra command"),
     opzione_ignota: |o| format!("\"{o}\" is not an option of this command"),
     opzione_senza_valore: |o| format!("\"{o}\" wants a value after it"),
     argomento_di_troppo: |a| format!("\"{a}\" is one argument too many"),
@@ -833,9 +858,9 @@ pub const INGLESE: Messaggi = Messaggi {
 
     motore_troppi_strati: |n| {
         format!(
-            "{n} canopy layers arrived, and the sky view factor with the canopies holds two at \
-             most: how much sky each one covers comes from the difference between three \
-             fields, and a third layer does not fit"
+            "{n} Strati di chioma arrived, and the sky view factor with the canopies holds two \
+             at most: how much sky each one covers comes from the difference between three \
+             fields, and a third Strato does not fit"
         )
     },
     motore_forma_diversa: |nome, trovata, attesa| {
@@ -874,7 +899,10 @@ pub const INGLESE: Messaggi = Messaggi {
         format!("{nx} × {ny} cells are more than this machine can count")
     },
     progetto_terreno: |scenario, trovate, attese| {
-        format!("Scenario {scenario}: the terrain has {trovate} cells, the Griglia wants {attese}")
+        let cells = if trovate == 1 { "cell" } else { "cells" };
+        format!(
+            "Scenario {scenario}: the terrain has {trovate} {cells}, the Griglia wants {attese}"
+        )
     },
     progetto_terreno_oltre_il_limite: |celle| format!("the terrain has more than {celle} cells"),
     progetto_nome: |nome| {
@@ -955,7 +983,7 @@ pub const INGLESE: Messaggi = Messaggi {
     },
     progetto_soglia_del_motore: |soglia| {
         format!(
-            "a threshold of {soglia} degrees for [verifica_motore] is not valid: it must be a \
+            "a threshold of {soglia}° for [verifica_motore] is not valid: it must be a \
              number from 4 to 45. Below 4 degrees it nears the noise of the measure, 3.5 degrees \
              on the test bench under footprints along the axes of the Griglia; above 45 it nears \
              the limit of the search, 48 degrees. Correct \"soglia_del_motore_gradi\" in the \
@@ -983,10 +1011,12 @@ pub const INGLESE: Messaggi = Messaggi {
     },
     inx_non_numerico: |tag, testo| format!("tag <{tag}>: '{testo}' is not a number"),
     inx_righe: |tag, attese, trovate| {
-        format!("matrix <{tag}>: dataJ declares {attese} rows, found {trovate}")
+        let rows = if attese == 1 { "row" } else { "rows" };
+        format!("matrix <{tag}>: dataJ declares {attese} {rows}, found {trovate}")
     },
     inx_colonne: |tag, riga, attese, trovate| {
-        format!("matrix <{tag}> row {riga}: dataI declares {attese} columns, found {trovate}")
+        let columns = if attese == 1 { "column" } else { "columns" };
+        format!("matrix <{tag}> row {riga}: dataI declares {attese} {columns}, found {trovate}")
     },
     inx_cella_non_numerica: |tag, riga, colonna, j, testo| {
         format!(
@@ -1042,7 +1072,8 @@ pub const INGLESE: Messaggi = Messaggi {
         format!("{file}, line {riga}: \"{testo}\" is not a number, and {campo} goes there")
     },
     meteo_riga_corta: |file, riga, campi, minimi| {
-        format!("{file}, line {riga}: {campi} fields instead of the {minimi} needed")
+        let fields = if campi == 1 { "field" } else { "fields" };
+        format!("{file}, line {riga}: {campi} {fields} instead of the {minimi} needed")
     },
     meteo_senza_ore: |file| format!("{file}: no line of data after the eight lines of the header"),
     meteo_giorno_assente: |file, giorno| {
