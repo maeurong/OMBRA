@@ -247,17 +247,23 @@ fn a_scenario_file_that_is_a_symlink_is_refused_on_read() {
 /// for instance, and the Giornale would attest that one.
 #[test]
 fn a_file_that_gives_itself_another_name_is_refused_on_read() {
-    for (sotto, nome) in [("scenari", "stato-di-fatto"), ("periodi", "luglio-2021")] {
-        let dir = tempdir_di_prova(&format!("nome-diverso-in-{sotto}"));
+    for (sotto, nome, altro) in [
+        ("scenari", "stato-di-fatto", "esca"),
+        ("periodi", "luglio-2021", "esca"),
+        // Only the case differs: another file, on a case-sensitive disk.
+        ("scenari", "stato-di-fatto", "Stato-di-fatto"),
+        ("periodi", "luglio-2021", "Luglio-2021"),
+    ] {
+        let dir = tempdir_di_prova(&format!("nome-{altro}-in-{sotto}"));
         progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
         let file = dir.join(sotto).join(format!("{nome}.toml"));
         let testo = std::fs::read_to_string(&file).unwrap();
-        std::fs::write(&file, testo.replacen(nome, "esca", 1)).unwrap();
+        std::fs::write(&file, testo.replacen(nome, altro, 1)).unwrap();
         let err = progetto::leggi(&dir).expect_err("deve fallire");
         assert!(
             matches!(&err, ProgettoError::NomeDiverso { percorso, manifesto, scritto }
-                if *percorso == file && manifesto == nome && scritto == "esca"),
-            "{sotto}: {err:?}"
+                if *percorso == file && manifesto == nome && scritto == altro),
+            "{sotto}, {altro}: {err:?}"
         );
     }
 }
