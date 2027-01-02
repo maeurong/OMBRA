@@ -167,6 +167,8 @@ pub struct Messaggi {
     pub progetto_nome: fn(&str) -> String,
     pub progetto_collegamento: fn(&str) -> String,
     pub progetto_nome_duplicato: fn(&str) -> String,
+    /// The file, the name written in it, and the one the manifest has for it.
+    pub progetto_nome_diverso: fn(&str, &str, &str) -> String,
     pub progetto_punto_fuori: fn(u32) -> String,
     /// The Scenario, and the `parte_dello_scenario` that has the footprint.
     pub progetto_impronta_fuori: fn(&str, &str) -> String,
@@ -435,6 +437,12 @@ pub const ITALIANO: Messaggi = Messaggi {
     },
     progetto_nome_duplicato: |nome| {
         format!("il nome «{nome}» compare due volte: due file omonimi si sovrascrivono")
+    },
+    progetto_nome_diverso: |percorso, scritto, manifesto| {
+        format!(
+            "{percorso}: il «nome» scritto qui è «{scritto}», ma progetto.toml chiama questo file \
+             «{manifesto}»: i due nomi devono essere uguali"
+        )
     },
     progetto_punto_fuori: |id| {
         format!("il punto di osservazione {id} cade fuori dall'estensione della Griglia")
@@ -838,6 +846,12 @@ pub const INGLESE: Messaggi = Messaggi {
         format!(
             "the name \"{nome}\" appears twice: two files with the same name would overwrite each \
              other"
+        )
+    },
+    progetto_nome_diverso: |percorso, scritto, manifesto| {
+        format!(
+            "{percorso}: the \"nome\" written here is \"{scritto}\", but progetto.toml calls this \
+             file \"{manifesto}\": the two names must be the same"
         )
     },
     progetto_punto_fuori: |id| {

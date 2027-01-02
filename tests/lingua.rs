@@ -396,6 +396,17 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
             ("porta «ore»", "set \"ore\""),
             uguale("periodi/p-1.toml"),
         ],
+        ProgettoError::NomeDiverso { .. } => vec![
+            uguale("periodi/p-1.toml: "),
+            (
+                "il «nome» scritto qui è «p-2»",
+                "the \"nome\" written here is \"p-2\"",
+            ),
+            (
+                "progetto.toml chiama questo file «p-1»",
+                "progetto.toml calls this file \"p-1\"",
+            ),
+        ],
         ProgettoError::SogliaDelMuro(_) => vec![
             ("0.3 m non è valida", "0.3 m is not valid"),
             ("almeno 0,5 m", "at least 0.5 m"),
@@ -463,6 +474,11 @@ fn ogni_errore_del_progetto_ha_un_messaggio_in_entrambe_le_lingue() {
             non_finito(Parte::Edificio),
             non_finito(Parte::Albero),
             ProgettoError::OreZero("p-1".into()),
+            ProgettoError::NomeDiverso {
+                percorso: "periodi/p-1.toml".into(),
+                manifesto: "p-1".into(),
+                scritto: "p-2".into(),
+            },
             ProgettoError::SogliaDelMuro(0.3),
             ProgettoError::SogliaDelMotore(3.9),
         ],

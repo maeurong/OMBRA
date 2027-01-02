@@ -45,6 +45,14 @@ pub enum ProgettoError {
     Collegamento(PathBuf),
     /// Two Scenari or two Periodi that would land on the same file.
     NomeDuplicato(String),
+    /// A file of a Scenario or a Periodo whose `nome` is not the one the manifest
+    /// has for it. A Corsa goes back to the files by that `nome`, and would open and
+    /// attest one that `leggi` never checked.
+    NomeDiverso {
+        percorso: PathBuf,
+        manifesto: String,
+        scritto: String,
+    },
     /// An object placed where the Griglia does not reach.
     FuoriGriglia(Fuori),
     /// A height that is not a number: a NaN or an infinity in the elevations the
@@ -130,6 +138,11 @@ impl ProgettoError {
                 (m.progetto_collegamento)(&percorso.display().to_string())
             }
             Self::NomeDuplicato(nome) => (m.progetto_nome_duplicato)(nome),
+            Self::NomeDiverso {
+                percorso,
+                manifesto,
+                scritto,
+            } => (m.progetto_nome_diverso)(&percorso.display().to_string(), scritto, manifesto),
             Self::FuoriGriglia(fuori) => match fuori {
                 Fuori::Punto(id) => (m.progetto_punto_fuori)(*id),
                 Fuori::Impronta { scenario, di } => {
@@ -378,6 +391,26 @@ fn leggi_toml<T: for<'a> Deserialize<'a>>(percorso: &Path) -> Result<T, Progetto
     })
 }
 
+/// Reads the file that the manifest calls `nome`, and refuses it if the name
+/// inside is another one.
+fn leggi_con_nome<T: for<'a> Deserialize<'a>>(
+    dir: &Path,
+    sotto: &str,
+    nome: &str,
+    scritto: fn(&T) -> &str,
+) -> Result<T, ProgettoError> {
+    let percorso = percorso_di(dir, sotto, nome)?;
+    let letto = leggi_toml(&percorso)?;
+    if scritto(&letto) != nome {
+        return Err(ProgettoError::NomeDiverso {
+            percorso,
+            manifesto: nome.to_owned(),
+            scritto: scritto(&letto).to_owned(),
+        });
+    }
+    Ok(letto)
+}
+
 /// Writes a Progetto into `dir`, replacing the files that have the same names.
 ///
 /// Not atomic, and it does not pretend to be: an I/O error partway through
@@ -415,11 +448,13 @@ pub fn leggi(dir: impl AsRef<Path>) -> Result<Progetto, ProgettoError> {
     rifiuta_collegamento(&dir.join("periodi"))?;
     let mut scenari = Vec::with_capacity(manifesto.scenari.len());
     for nome in &manifesto.scenari {
-        scenari.push(leggi_toml(&percorso_di(dir, "scenari", nome)?)?);
+        scenari.push(leggi_con_nome(dir, "scenari", nome, |s: &Scenario| {
+            &s.nome
+        })?);
     }
     let mut periodi = Vec::with_capacity(manifesto.periodi.len());
     for nome in &manifesto.periodi {
-        periodi.push(leggi_toml(&percorso_di(dir, "periodi", nome)?)?);
+        periodi.push(leggi_con_nome(dir, "periodi", nome, |p: &Periodo| &p.nome)?);
     }
     let p = Progetto {
         nome: manifesto.nome,

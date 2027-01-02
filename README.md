@@ -115,7 +115,8 @@ almeno un Periodo, che nomina un file meteo EPW del luogo. Nel Progetto si crea 
 cartella `periodi/`, vi si scrive un file TOML come
 [quello estivo del caso di riferimento](casi/bastia/progetto/periodi/estate.toml)
 e se ne aggiunge il nome, lì `estate`, all'elenco `periodi` del manifesto
-`progetto.toml`.
+`progetto.toml`. Il `nome` scritto dentro il file dev'essere lo stesso; vale anche
+per gli Scenari, in `scenari/`.
 
 Da un `.INX` OMBRA non legge nemmeno i Punti di osservazione, e senza Punti il
 Giornale non ha serie. I Punti si scrivono nel manifesto, al posto della riga

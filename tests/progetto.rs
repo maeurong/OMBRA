@@ -242,6 +242,26 @@ fn a_scenario_file_that_is_a_symlink_is_refused_on_read() {
     );
 }
 
+/// A Corsa goes back to the files by the `nome` written inside them. One that is
+/// not in the manifest would lead it to a file that `leggi` never checked, a link
+/// for instance, and the Giornale would attest that one.
+#[test]
+fn a_file_that_gives_itself_another_name_is_refused_on_read() {
+    for (sotto, nome) in [("scenari", "stato-di-fatto"), ("periodi", "luglio-2021")] {
+        let dir = tempdir_di_prova(&format!("nome-diverso-in-{sotto}"));
+        progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+        let file = dir.join(sotto).join(format!("{nome}.toml"));
+        let testo = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, testo.replacen(nome, "esca", 1)).unwrap();
+        let err = progetto::leggi(&dir).expect_err("deve fallire");
+        assert!(
+            matches!(&err, ProgettoError::NomeDiverso { percorso, manifesto, scritto }
+                if *percorso == file && manifesto == nome && scritto == "esca"),
+            "{sotto}: {err:?}"
+        );
+    }
+}
+
 /// `lstat` can fail on a link that a write goes through: a failure does not say
 /// that there is no link.
 #[cfg(target_os = "macos")]
