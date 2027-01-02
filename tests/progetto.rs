@@ -882,6 +882,43 @@ fn a_period_of_zero_hours_is_rejected_and_names_the_file_to_correct() {
     );
 }
 
+/// Neither `leggi` nor `scrivi` opens the weather file, so nothing here reaches
+/// for the server, whatever the rule says.
+#[test]
+fn a_weather_file_on_the_network_is_refused_on_windows_and_only_there() {
+    let dir = tempdir_di_prova("meteo-in-rete");
+    // The second Periodo is the one on the network, and the first is in order.
+    let mut in_rete = progetto_di_prova();
+    let mut locale = in_rete.periodi[0].clone();
+    locale.nome = "gennaio-2021".into();
+    in_rete.periodi.insert(0, locale);
+    progetto::scrivi(&dir, &in_rete).unwrap();
+    let file = dir.join("periodi/luglio-2021.toml");
+    let testo = std::fs::read_to_string(&file).unwrap();
+    let a_mano = testo.replace(
+        "\"ITA_Perugia.161810_IGDG.epw\"",
+        r"'\\server\meteo\perugia.epw'",
+    );
+    std::fs::write(&file, a_mano).unwrap();
+    let letto = progetto::leggi(&dir);
+
+    in_rete.periodi[1].meteo = r"\\server\meteo\perugia.epw".into();
+    let scritto = progetto::scrivi(&dir, &in_rete);
+
+    if !cfg!(windows) {
+        assert_eq!(letto.unwrap(), in_rete);
+        scritto.unwrap();
+        return;
+    }
+    for (chi, esito) in [("leggi", letto.map(drop)), ("scrivi", scritto)] {
+        assert!(
+            matches!(&esito, Err(ProgettoError::MeteoInRete { periodo, meteo })
+                if periodo == "luglio-2021" && *meteo == in_rete.periodi[1].meteo),
+            "{chi}: {esito:?}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Le tre scelte del Progetto
 // ---------------------------------------------------------------------------

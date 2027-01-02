@@ -407,6 +407,41 @@ fn pezzi_del_progetto(errore: &ProgettoError) -> Pezzi {
                 "progetto.toml calls this file \"p-1\"",
             ),
         ],
+        ProgettoError::MeteoInRete { .. } => vec![
+            (
+                "«p-1» ha un «meteo» che comincia come un percorso di rete",
+                "\"p-1\" has a \"meteo\" that starts like a network path",
+            ),
+            uguale(r", \\server\prova.epw: "),
+            ("l'hash della tua password", "the hash of your password"),
+            ("Se conosci quel computer", "If you know that computer"),
+            ("una lettera come Z:", "a letter such as Z:"),
+            (
+                "scrivi il percorso nuovo in periodi/p-1.toml",
+                "write the new path in periodi/p-1.toml",
+            ),
+            (
+                r"con / al posto di \. Altrimenti",
+                r"with / instead of \. Otherwise",
+            ),
+            ("chiedi il file", "ask whoever gave you"),
+        ],
+        ProgettoError::MeteoCollegato { .. } => vec![
+            (
+                "«p-1» arriva al file meteo da un collegamento, rete: ",
+                "\"p-1\" reaches its weather file through a link, rete: ",
+            ),
+            (
+                "il percorso completo del file senza passare dal collegamento",
+                "the full path of the file without going through the link",
+            ),
+            uguale("periodi/p-1.toml"),
+            (
+                r"con / al posto di \. Altrimenti",
+                r"with / instead of \. Otherwise",
+            ),
+            ("chiedi il file", "ask whoever gave you"),
+        ],
         ProgettoError::SogliaDelMuro(_) => vec![
             ("0.3 m non è valida", "0.3 m is not valid"),
             ("almeno 0,5 m", "at least 0.5 m"),
@@ -478,6 +513,14 @@ fn ogni_errore_del_progetto_ha_un_messaggio_in_entrambe_le_lingue() {
                 percorso: "periodi/p-1.toml".into(),
                 manifesto: "p-1".into(),
                 scritto: "p-2".into(),
+            },
+            ProgettoError::MeteoInRete {
+                periodo: "p-1".into(),
+                meteo: r"\\server\prova.epw".into(),
+            },
+            ProgettoError::MeteoCollegato {
+                periodo: "p-1".into(),
+                collegamento: "rete".into(),
             },
             ProgettoError::SogliaDelMuro(0.3),
             ProgettoError::SogliaDelMotore(3.9),

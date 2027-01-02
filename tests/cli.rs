@@ -6,6 +6,8 @@
 //! and could not be carried out. A parametric study that cannot tell the two
 //! apart retries the wrong ones.
 
+mod comune;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -753,6 +755,88 @@ fn esegui_esce_con_uno_se_anche_una_sola_corsa_fallisce() {
         "{detto}"
     );
     assert_eq!(detto.matches("giornale: ").count(), 2, "{detto}");
+}
+
+/// A link can lead to another computer, and the text of the path does not show
+/// it. One that came with the Progetto is on the way of a relative `meteo` when
+/// `ombra` runs from inside the folder, and of a full one when whoever packed the
+/// Progetto knew where it would be unpacked. This one stays on this computer.
+#[test]
+fn su_windows_il_meteo_non_passa_da_un_collegamento() {
+    #[cfg(unix)]
+    let collega = comune::collega_cartella;
+    #[cfg(windows)]
+    let collega = comune::crea_giunzione;
+    let dir = std::path::absolute(tempdir("cli-meteo-collegato")).unwrap();
+    scrivi_progetto(&dir);
+    let mut progetto = ombra::progetto::leggi(&dir).unwrap();
+    fs::create_dir(dir.join("altrove")).unwrap();
+    fs::rename(dir.join("prova.epw"), dir.join("altrove/prova.epw")).unwrap();
+    fs::create_dir(dir.join("meteo")).unwrap();
+    let rete = dir.join("meteo").join("rete");
+    collega(&dir.join("altrove"), &rete);
+    // Every case changes the second Periodo, and the first is in order.
+    let mut primo = progetto.periodi[0].clone();
+    primo.nome = "prima".into();
+    primo.meteo = dir.join("altrove/prova.epw");
+    progetto.periodi.insert(0, primo);
+    let mut esegui_da = |qui: &Path, meteo: &str| {
+        progetto.periodi[1].meteo = meteo.into();
+        ombra::progetto::scrivi(&dir, &progetto).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_ombra"))
+            .args(["--lingua", "it", "esegui", "."])
+            .current_dir(qui)
+            .output()
+            .unwrap()
+    };
+
+    // A link on the way to the folder the user is in is their own.
+    let mio = dir.join("mio");
+    collega(&dir, &mio);
+    let esito = esegui_da(&mio, "altrove/prova.epw");
+    assert_eq!(codice(&esito), 0, "{}", errori(&esito));
+
+    let mut esegui_con = |meteo: &str| esegui_da(&dir, meteo);
+    if !cfg!(windows) {
+        let esito = esegui_con("meteo/rete/prova.epw");
+        assert_eq!(codice(&esito), 0, "{}", errori(&esito));
+        return;
+    }
+    // Windows takes the space off the end of a path, unless it starts with `\\?\`.
+    let coda = PathBuf::from(format!(r"\\?\{}\coda ", dir.display()));
+    comune::collega_cartella(&dir.join("altrove"), &coda);
+    let con_coda = esegui_con("coda /prova.epw");
+    // Left there, it would stop whoever deletes the folder from the Explorer.
+    fs::remove_dir(&coda).unwrap();
+    comune::collega_file(&dir.join("altrove/prova.epw"), &dir.join("prova.epw"));
+    let intero = rete.join("prova.epw");
+    // From the root of the current drive.
+    let senza_disco: PathBuf = intero.components().skip(1).collect();
+    for (esito, collegamento) in [
+        (con_coda, &dir.join("coda ")),
+        (esegui_con("prova.epw"), &dir.join("prova.epw")),
+        (esegui_con("meteo/rete/prova.epw"), &rete),
+        // The first of two: to look past a link is to follow it.
+        (esegui_con("mio/meteo/rete/prova.epw"), &mio),
+        (esegui_con(intero.to_str().unwrap()), &rete),
+        (esegui_con(senza_disco.to_str().unwrap()), &rete),
+        // Windows drops a name and the `..` after it without looking for it: one
+        // that no file can have, and one that reads as a drive.
+        (esegui_con("a<b/../meteo/rete/prova.epw"), &rete),
+        (esegui_con("./Q:/../meteo/rete/prova.epw"), &rete),
+        // What follows a `:` is a stream of the file, and the link is the file.
+        (esegui_con("prova.epw:x"), &dir.join("prova.epw")),
+        (esegui_con("meteo/rete:x/prova.epw"), &rete),
+        (esegui_con("meteo/rete::$INDEX_ALLOCATION/prova.epw"), &rete),
+    ] {
+        let detto = errori(&esito);
+        let atteso = format!(
+            "«estate» arriva al file meteo da un collegamento, {}: ",
+            collegamento.display()
+        );
+        assert_eq!(codice(&esito), 1, "{atteso}{}", uscita(&esito));
+        assert!(detto.contains(&atteso), "{atteso}{detto}");
+    }
 }
 
 #[test]

@@ -11,7 +11,7 @@
 //! cell-sized terrain array and hundreds of objects: keeping them in the manifest
 //! would make the one file a reader is meant to skim unreadable.
 
-use crate::disco::{crea_da_capo, e_un_collegamento};
+use crate::disco::{crea_da_capo, e_un_collegamento, primo_collegamento};
 use crate::dominio::*;
 use crate::lingua::{Messaggi, ITALIANO};
 use serde::{Deserialize, Serialize};
@@ -66,6 +66,19 @@ pub enum ProgettoError {
     /// Corsa would divide the hours in the sun by it, fill every raster with
     /// NaN, and conclude «riuscita» over a field with nothing in it.
     OreZero(String),
+    /// A Periodo whose `meteo` is written as a network path. Refused on Windows
+    /// alone, where opening one can hand the hash of the password to the computer
+    /// that hosts it.
+    MeteoInRete {
+        periodo: String,
+        meteo: PathBuf,
+    },
+    /// A Periodo whose `meteo` goes through a link, which can lead to the same
+    /// place. Refused on Windows alone, like the other.
+    MeteoCollegato {
+        periodo: String,
+        collegamento: PathBuf,
+    },
     /// A wall threshold under half a metre, or one that is not a number.
     SogliaDelMuro(f64),
     /// A threshold of the Verifica del Motore outside 4 to 45 degrees, or one
@@ -156,6 +169,13 @@ impl ProgettoError {
                 di,
             } => (m.progetto_non_finito)(scenario, *quota, (m.parte_dello_scenario)(*di)),
             Self::OreZero(nome) => (m.progetto_ore_zero)(nome),
+            Self::MeteoInRete { periodo, meteo } => {
+                (m.progetto_meteo_di_rete)(periodo, &meteo.display().to_string())
+            }
+            Self::MeteoCollegato {
+                periodo,
+                collegamento,
+            } => (m.progetto_meteo_collegato)(periodo, &collegamento.display().to_string()),
             Self::SogliaDelMuro(soglia) => (m.progetto_soglia_del_muro)(*soglia),
             Self::SogliaDelMotore(soglia) => (m.progetto_soglia_del_motore)(*soglia),
         }
@@ -237,6 +257,17 @@ fn valida_nomi<'a>(nomi: impl Iterator<Item = &'a str>) -> Result<(), ProgettoEr
     Ok(())
 }
 
+/// Whether `percorso` is written as a network path.
+///
+/// Read from the text: `std::path::Prefix` has nothing to say of
+/// `\??\UNC\server\…`, nor of a `\\server` without a share. It errs on the side
+/// of caution: `\\?\C:\…`, which is local, counts as well. A drive such as
+/// `Z:\` does not, mapped to a server or not: whoever mapped it chose to.
+fn percorso_di_rete(percorso: &Path) -> bool {
+    let testo = percorso.to_string_lossy().replace('/', r"\");
+    testo.starts_with(r"\\") || testo.starts_with(r"\??\")
+}
+
 fn valida(p: &Progetto) -> Result<(), ProgettoError> {
     // The Motore takes the gradient of the surface model, which reads the next
     // cell: on a side of one cell `compute_dsm_aspect`, in
@@ -278,6 +309,14 @@ fn valida(p: &Progetto) -> Result<(), ProgettoError> {
     // the Progetto, and every path that computes anything divides by this number.
     if let Some(x) = p.periodi.iter().find(|x| x.ore == 0) {
         return Err(ProgettoError::OreZero(x.nome.clone()));
+    }
+    // Here, because a Corsa reads its Progetto before it opens any weather file.
+    // On macOS and Linux `//Users/…` is a local path like any other.
+    if let Some(x) = (p.periodi.iter()).find(|x| cfg!(windows) && percorso_di_rete(&x.meteo)) {
+        return Err(ProgettoError::MeteoInRete {
+            periodo: x.nome.clone(),
+            meteo: x.meteo.clone(),
+        });
     }
     let est_x = p.griglia.nx as f64 * p.griglia.passo_m;
     let est_y = p.griglia.ny as f64 * p.griglia.passo_m;
@@ -355,6 +394,23 @@ fn rifiuta_collegamento(percorso: &Path) -> Result<(), ProgettoError> {
         Err(e) => Err(ProgettoError::Io {
             percorso: percorso.into(),
             causa: e,
+        }),
+    }
+}
+
+/// Refuses a link on the way to the weather file of `periodo`. It can lead to
+/// another computer, and the text that `valida` reads does not show it. The user's
+/// own links are refused too: nothing tells them from one that came with the Progetto.
+fn rifiuta_meteo_collegato(periodo: &Periodo) -> Result<(), ProgettoError> {
+    match primo_collegamento(&periodo.meteo) {
+        Ok(None) => Ok(()),
+        Ok(Some(collegamento)) => Err(ProgettoError::MeteoCollegato {
+            periodo: periodo.nome.clone(),
+            collegamento,
+        }),
+        Err(causa) => Err(ProgettoError::Io {
+            percorso: periodo.meteo.clone(),
+            causa,
         }),
     }
 }
@@ -466,5 +522,44 @@ pub fn leggi(dir: impl AsRef<Path>) -> Result<Progetto, ProgettoError> {
         verifiche: manifesto.verifiche,
     };
     valida(&p)?;
+    // Here and not in `valida`, which looks at no file and serves `scrivi` too.
+    if cfg!(windows) {
+        for x in &p.periodi {
+            rifiuta_meteo_collegato(x)?;
+        }
+    }
     Ok(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rule reads the text, so it is checked on every system; only the
+    /// refusal is for Windows alone.
+    #[test]
+    fn un_percorso_di_rete_si_riconosce_dal_testo() {
+        for percorso in [
+            r"\\server\meteo\perugia.epw",
+            "//server/meteo/perugia.epw",
+            r"\/server/meteo/perugia.epw",
+            r"\\server",
+            r"\\?\UNC\server\meteo\perugia.epw",
+            r"\\.\UNC\server\meteo\perugia.epw",
+            r"\??\UNC\server\meteo\perugia.epw",
+        ] {
+            assert!(percorso_di_rete(Path::new(percorso)), "{percorso}");
+        }
+        for percorso in [
+            r"Z:\meteo\perugia.epw",
+            "C:/meteo/perugia.epw",
+            r"C:\\meteo\\perugia.epw",
+            "meteo/perugia.epw",
+            r"..\meteo\perugia.epw",
+            r"\meteo\perugia.epw",
+            "/meteo/perugia.epw",
+        ] {
+            assert!(!percorso_di_rete(Path::new(percorso)), "{percorso}");
+        }
+    }
 }
