@@ -167,6 +167,8 @@ pub struct Messaggi {
     pub progetto_nome: fn(&str) -> String,
     pub progetto_collegamento: fn(&str) -> String,
     pub progetto_nome_duplicato: fn(&str) -> String,
+    /// The file, the name written in it, and the one the manifest has for it.
+    pub progetto_nome_diverso: fn(&str, &str, &str) -> String,
     pub progetto_punto_fuori: fn(u32) -> String,
     /// The Scenario, and the `parte_dello_scenario` that has the footprint.
     pub progetto_impronta_fuori: fn(&str, &str) -> String,
@@ -174,6 +176,12 @@ pub struct Messaggi {
     /// The Scenario, the height, and the `parte_dello_scenario` that has it.
     pub progetto_non_finito: fn(&str, f32, &str) -> String,
     pub progetto_ore_zero: fn(&str) -> String,
+    /// The Periodo and the path of its weather file.
+    pub progetto_meteo_di_rete: fn(&str, &str) -> String,
+    /// The Periodo and the link its weather file is reached through.
+    pub progetto_meteo_collegato: fn(&str, &str) -> String,
+    /// The Periodo, the path of its weather file, and what the system said.
+    pub progetto_meteo_non_controllato: fn(&str, &str, &str) -> String,
     pub progetto_soglia_del_muro: fn(f64) -> String,
     pub progetto_soglia_del_motore: fn(f64) -> String,
     pub parte_dello_scenario: fn(Parte) -> &'static str,
@@ -436,6 +444,12 @@ pub const ITALIANO: Messaggi = Messaggi {
     progetto_nome_duplicato: |nome| {
         format!("il nome «{nome}» compare due volte: due file omonimi si sovrascrivono")
     },
+    progetto_nome_diverso: |percorso, scritto, manifesto| {
+        format!(
+            "{percorso}: il «nome» scritto qui è «{scritto}», ma progetto.toml chiama questo file \
+             «{manifesto}»: i due nomi devono essere uguali"
+        )
+    },
     progetto_punto_fuori: |id| {
         format!("il punto di osservazione {id} cade fuori dall'estensione della Griglia")
     },
@@ -456,6 +470,33 @@ pub const ITALIANO: Messaggi = Messaggi {
         format!(
             "il periodo «{nome}» dura zero ore: porta «ore» a un numero maggiore di zero in \
              periodi/{nome}.toml"
+        )
+    },
+    progetto_meteo_di_rete: |nome, meteo| {
+        format!(
+            "il periodo «{nome}» ha un «meteo» che comincia come un percorso di rete, {meteo}: su \
+             Windows aprirlo può consegnare l'hash della tua password al computer che lo ospita. \
+             Se conosci quel computer, copia il file su questo, o raggiungilo da un disco con \
+             una lettera come Z:, e scrivi il percorso nuovo in periodi/{nome}.toml, con / al \
+             posto di \\. Altrimenti non aprirlo, e chiedi il file a chi ti ha dato il Progetto"
+        )
+    },
+    progetto_meteo_collegato: |nome, collegamento| {
+        format!(
+            "il periodo «{nome}» arriva al file meteo da un collegamento, {collegamento}: su \
+             Windows può portare a un altro computer, come un percorso di rete. Se il \
+             collegamento è tuo, scrivi in periodi/{nome}.toml il percorso completo del file \
+             senza passare dal collegamento, con / al posto di \\. Altrimenti non aprirlo, e \
+             chiedi il file a chi ti ha dato il Progetto"
+        )
+    },
+    progetto_meteo_non_controllato: |nome, meteo, causa| {
+        format!(
+            "il periodo «{nome}» ha un «meteo» di cui il sistema non lascia controllare il \
+             percorso, {meteo}: {causa}. Su Windows quel percorso potrebbe passare da un \
+             collegamento e portare a un altro computer. Se l'hai scritto tu, copia il file in \
+             una cartella tua e scrivi il percorso nuovo in periodi/{nome}.toml, con / al posto \
+             di \\. Altrimenti non aprirlo, e chiedi il file a chi ti ha dato il Progetto"
         )
     },
     progetto_soglia_del_muro: |soglia| {
@@ -840,6 +881,12 @@ pub const INGLESE: Messaggi = Messaggi {
              other"
         )
     },
+    progetto_nome_diverso: |percorso, scritto, manifesto| {
+        format!(
+            "{percorso}: the \"nome\" written here is \"{scritto}\", but progetto.toml calls this \
+             file \"{manifesto}\": the two names must be the same"
+        )
+    },
     progetto_punto_fuori: |id| {
         format!("observation point {id} falls outside the extent of the Griglia")
     },
@@ -860,6 +907,34 @@ pub const INGLESE: Messaggi = Messaggi {
         format!(
             "the Periodo \"{nome}\" lasts zero hours: set \"ore\" to a number greater than zero \
              in periodi/{nome}.toml"
+        )
+    },
+    progetto_meteo_di_rete: |nome, meteo| {
+        format!(
+            "the Periodo \"{nome}\" has a \"meteo\" that starts like a network path, {meteo}: on \
+             Windows, opening it can hand the hash of your password to the computer that hosts \
+             it. If you know that computer, copy the file to this one, or reach it through a \
+             drive with a letter such as Z:, and write the new path in periodi/{nome}.toml, \
+             with / instead of \\. Otherwise do not open it, and ask whoever gave you the \
+             Progetto for the file"
+        )
+    },
+    progetto_meteo_collegato: |nome, collegamento| {
+        format!(
+            "the Periodo \"{nome}\" reaches its weather file through a link, {collegamento}: on \
+             Windows it can lead to another computer, as a network path does. If the link is \
+             yours, write in periodi/{nome}.toml the full path of the file without going through \
+             the link, with / instead of \\. Otherwise do not open it, and ask whoever gave you \
+             the Progetto for the file"
+        )
+    },
+    progetto_meteo_non_controllato: |nome, meteo, causa| {
+        format!(
+            "the Periodo \"{nome}\" has a \"meteo\" whose path the system does not let OMBRA \
+             check, {meteo}: {causa}. On Windows that path could go through a link and lead to \
+             another computer. If you wrote it yourself, copy the file to a folder of yours and \
+             write the new path in periodi/{nome}.toml, with / instead of \\. Otherwise do not \
+             open it, and ask whoever gave you the Progetto for the file"
         )
     },
     progetto_soglia_del_muro: |soglia| {

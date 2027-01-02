@@ -19,6 +19,7 @@
 //!   Giornale that does not re-read does not exist.
 
 use crate::derivazione::Raster;
+use crate::disco::{crea_da_capo, e_un_collegamento};
 use crate::dominio::{FonteAltezza, Scenario};
 use crate::lingua::{Messaggi, ITALIANO};
 use crate::motore::VersioneMotore;
@@ -40,7 +41,7 @@ pub enum GiornaleError {
     /// A value that cannot become TOML. It never reaches the file: half a
     /// section written is a Giornale that does not re-read.
     Sezione { sezione: String, causa: String },
-    /// A symbolic link where the Giornale expects a file of its own.
+    /// A symbolic link where the Giornale expects a file or a folder of its own.
     Collegamento(PathBuf),
 }
 
@@ -425,26 +426,28 @@ pub struct Giornale {
 }
 
 impl Giornale {
-    /// Opens `radice/relativo`, refusing a symbolic link **at any level** of the
-    /// path under `radice`.
+    /// Starts a new Giornale at `radice/relativo` in place of the one it finds,
+    /// refusing a symbolic link **at any level** of the path, `radice` included.
     ///
     /// The two arguments are not decoration. Checking only the final file left
     /// the half that matters open: a Progetto is an archive people exchange, and
     /// one whose `corse` is a link to somewhere else makes `create_dir_all`
     /// follow it and the write land where the manifest never names. Walking the
-    /// chain is the only way to see that.
+    /// chain is the only way to see that. For a Corsa `radice` is `corse` itself;
+    /// what is above it is the caller's own.
     pub fn apri(
         radice: impl AsRef<Path>,
         relativo: impl AsRef<Path>,
     ) -> Result<Self, GiornaleError> {
-        let mut percorso = radice.as_ref().to_path_buf();
-        for parte in relativo.as_ref().components() {
+        // Without the separator it can end with: `lstat` follows `corse/`.
+        let radice = radice.as_ref().components().as_path();
+        let mut percorso = PathBuf::new();
+        for parte in std::iter::once(radice.as_os_str()).chain(relativo.as_ref()) {
             percorso.push(parte);
-            match std::fs::symlink_metadata(&percorso) {
-                Ok(m) if m.file_type().is_symlink() => {
-                    return Err(GiornaleError::Collegamento(percorso))
-                }
-                _ => {}
+            match e_un_collegamento(&percorso) {
+                Ok(false) => {}
+                Ok(true) => return Err(GiornaleError::Collegamento(percorso)),
+                Err(causa) => return Err(GiornaleError::Io { percorso, causa }),
             }
         }
         if let Some(genitore) = percorso.parent() {
@@ -453,7 +456,7 @@ impl Giornale {
                 causa,
             })?;
         }
-        let file = std::fs::File::create(&percorso).map_err(|causa| GiornaleError::Io {
+        let file = crea_da_capo(&percorso, "").map_err(|causa| GiornaleError::Io {
             percorso: percorso.clone(),
             causa,
         })?;

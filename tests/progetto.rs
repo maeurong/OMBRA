@@ -242,6 +242,162 @@ fn a_scenario_file_that_is_a_symlink_is_refused_on_read() {
     );
 }
 
+/// A Corsa goes back to the files by the `nome` written inside them. One that is
+/// not in the manifest would lead it to a file that `leggi` never checked, a link
+/// for instance, and the Giornale would attest that one.
+#[test]
+fn a_file_that_gives_itself_another_name_is_refused_on_read() {
+    for (sotto, nome, altro) in [
+        ("scenari", "stato-di-fatto", "esca"),
+        ("periodi", "luglio-2021", "esca"),
+        // Only the case differs: another file, on a case-sensitive disk.
+        ("scenari", "stato-di-fatto", "Stato-di-fatto"),
+        ("periodi", "luglio-2021", "Luglio-2021"),
+    ] {
+        let dir = tempdir_di_prova(&format!("nome-{altro}-in-{sotto}"));
+        progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+        let file = dir.join(sotto).join(format!("{nome}.toml"));
+        let testo = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, testo.replacen(nome, altro, 1)).unwrap();
+        let err = progetto::leggi(&dir).expect_err("deve fallire");
+        assert!(
+            matches!(&err, ProgettoError::NomeDiverso { percorso, manifesto, scritto }
+                if *percorso == file && manifesto == nome && scritto == altro),
+            "{sotto}, {altro}: {err:?}"
+        );
+    }
+}
+
+/// `lstat` can fail on a link that a write goes through: a failure does not say
+/// that there is no link.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_symlink_whose_attributes_cannot_be_read_is_refused_on_write() {
+    let dir = tempdir_di_prova("scenari-collegati-illeggibili");
+    let fuori = dir.join("altrove/stato-di-fatto.toml");
+    std::fs::create_dir(dir.join("altrove")).unwrap();
+    std::fs::write(&fuori, "di un altro").unwrap();
+    comune::collega_cartella(&dir.join("altrove"), &dir.join("scenari"));
+    comune::nega_gli_attributi(&dir.join("scenari"));
+    let esito = progetto::scrivi(&dir, &progetto_di_prova());
+    // Left there, it would stop `git worktree remove`.
+    std::fs::remove_file(dir.join("scenari")).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&fuori).unwrap(),
+        "di un altro",
+        "nessuna scrittura attraverso il collegamento"
+    );
+    assert!(
+        matches!(&esito, Err(ProgettoError::Io { percorso, causa })
+            if *percorso == dir.join("scenari")
+                && causa.kind() == std::io::ErrorKind::PermissionDenied),
+        "variante: {esito:?}"
+    );
+}
+
+/// `lstat` shows a hard link as a regular file, and emptying a file empties it
+/// under all its names.
+#[test]
+fn a_file_hard_linked_into_the_project_keeps_its_content_on_write() {
+    let dir = tempdir_di_prova("file-con-hard-link");
+    std::fs::create_dir(dir.join("scenari")).unwrap();
+    std::fs::create_dir(dir.join("periodi")).unwrap();
+    let legati = [
+        ("manifesto", "progetto.toml"),
+        ("scenario", "scenari/stato-di-fatto.toml"),
+        ("periodo", "periodi/luglio-2021.toml"),
+    ];
+    for (fuori, file) in legati {
+        std::fs::write(dir.join(fuori), "di un altro").unwrap();
+        std::fs::hard_link(dir.join(fuori), dir.join(file)).unwrap();
+    }
+    progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+    for (fuori, file) in legati {
+        assert_eq!(
+            std::fs::read_to_string(dir.join(fuori)).unwrap(),
+            "di un altro",
+            "{file}: la scrittura è uscita dal Progetto"
+        );
+    }
+    assert_eq!(progetto::leggi(&dir).unwrap(), progetto_di_prova());
+}
+
+/// A read-only file can be removed all the same: putting another in its place
+/// has to refuse what a write into it would.
+#[test]
+fn a_read_only_file_is_refused_on_write_and_keeps_its_content() {
+    let dir = tempdir_di_prova("file-di-sola-lettura");
+    progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+    let file = dir.join("progetto.toml");
+    let permessi = std::fs::metadata(&file).unwrap().permissions();
+    let mut sola_lettura = permessi.clone();
+    sola_lettura.set_readonly(true);
+    std::fs::set_permissions(&file, sola_lettura).unwrap();
+    let scrivibile = std::fs::OpenOptions::new().write(true).open(&file).is_ok();
+    let mut p = progetto_di_prova();
+    p.nome = "bastia-riletta".into();
+    let esito = progetto::scrivi(&dir, &p);
+    std::fs::set_permissions(&file, permessi).unwrap();
+    if scrivibile {
+        // Root writes into a read-only file: there is nothing to prove.
+        return;
+    }
+    assert!(
+        matches!(&esito, Err(ProgettoError::Io { percorso, causa })
+            if *percorso == file && causa.kind() == std::io::ErrorKind::PermissionDenied),
+        "variante: {esito:?}"
+    );
+    assert_eq!(progetto::leggi(&dir).unwrap(), progetto_di_prova());
+}
+
+/// The new file is created beside the old one, which has to stay as it is when
+/// that fails. The error names the new one too: with the old there is nothing wrong.
+#[test]
+fn a_file_keeps_its_content_when_the_new_one_cannot_be_created() {
+    let dir = tempdir_di_prova("file-nuovo-che-non-nasce");
+    progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+    // The name the new file has until it takes the one of the old.
+    let occupato = dir.join(format!("ombra-{}.tmp", std::process::id()));
+    std::fs::write(&occupato, "").unwrap();
+    let mut p = progetto_di_prova();
+    p.nome = "bastia-riletta".into();
+    let esito = progetto::scrivi(&dir, &p);
+    assert!(
+        matches!(&esito, Err(ProgettoError::Io { percorso, causa })
+            if *percorso == dir.join("progetto.toml")
+                && causa.kind() == std::io::ErrorKind::AlreadyExists
+                && causa.to_string().contains(&occupato.display().to_string())),
+        "variante: {esito:?}"
+    );
+    assert_eq!(progetto::leggi(&dir).unwrap(), progetto_di_prova());
+}
+
+/// The same when the new file is there and cannot take the name of the old one:
+/// it must not stay behind either.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_keeps_its_content_when_the_new_one_cannot_take_its_name() {
+    let dir = tempdir_di_prova("file-vecchio-che-non-si-toglie");
+    progetto::scrivi(&dir, &progetto_di_prova()).unwrap();
+    let file = dir.join("scenari/stato-di-fatto.toml");
+    comune::cambia_i_diritti(&["+a", "everyone deny delete"], &file);
+    let mut p = progetto_di_prova();
+    p.scenari[0].alberi.clear();
+    let esito = progetto::scrivi(&dir, &p);
+    // Left there, it would stop whoever deletes the folder.
+    comune::cambia_i_diritti(&["-N"], &file);
+    assert!(
+        matches!(&esito, Err(ProgettoError::Io { percorso, causa })
+            if *percorso == file
+                && causa.kind() == std::io::ErrorKind::PermissionDenied
+                // The new file is gone by now, and only the old one was in the way.
+                && !causa.to_string().contains("ombra-")),
+        "variante: {esito:?}"
+    );
+    assert_eq!(progetto::leggi(&dir).unwrap(), progetto_di_prova());
+    assert_eq!(std::fs::read_dir(dir.join("scenari")).unwrap().count(), 1);
+}
+
 #[test]
 fn writing_over_an_existing_project_stays_possible() {
     let dir = tempdir_di_prova("sovrascrittura");
@@ -730,6 +886,43 @@ fn a_period_of_zero_hours_is_rejected_and_names_the_file_to_correct() {
         !dir.join("progetto.toml").exists(),
         "un Periodo rifiutato non lascia un manifesto su disco"
     );
+}
+
+/// Neither `leggi` nor `scrivi` opens the weather file, so nothing here reaches
+/// for the server, whatever the rule says.
+#[test]
+fn a_weather_file_on_the_network_is_refused_on_windows_and_only_there() {
+    let dir = tempdir_di_prova("meteo-in-rete");
+    // The second Periodo is the one on the network, and the first is in order.
+    let mut in_rete = progetto_di_prova();
+    let mut locale = in_rete.periodi[0].clone();
+    locale.nome = "gennaio-2021".into();
+    in_rete.periodi.insert(0, locale);
+    progetto::scrivi(&dir, &in_rete).unwrap();
+    let file = dir.join("periodi/luglio-2021.toml");
+    let testo = std::fs::read_to_string(&file).unwrap();
+    let a_mano = testo.replace(
+        "\"ITA_Perugia.161810_IGDG.epw\"",
+        r"'\\server\meteo\perugia.epw'",
+    );
+    std::fs::write(&file, a_mano).unwrap();
+    let letto = progetto::leggi(&dir);
+
+    in_rete.periodi[1].meteo = r"\\server\meteo\perugia.epw".into();
+    let scritto = progetto::scrivi(&dir, &in_rete);
+
+    if !cfg!(windows) {
+        assert_eq!(letto.unwrap(), in_rete);
+        scritto.unwrap();
+        return;
+    }
+    for (chi, esito) in [("leggi", letto.map(drop)), ("scrivi", scritto)] {
+        assert!(
+            matches!(&esito, Err(ProgettoError::MeteoInRete { periodo, meteo })
+                if periodo == "luglio-2021" && *meteo == in_rete.periodi[1].meteo),
+            "{chi}: {esito:?}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------

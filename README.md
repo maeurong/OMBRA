@@ -115,7 +115,8 @@ almeno un Periodo, che nomina un file meteo EPW del luogo. Nel Progetto si crea 
 cartella `periodi/`, vi si scrive un file TOML come
 [quello estivo del caso di riferimento](casi/bastia/progetto/periodi/estate.toml)
 e se ne aggiunge il nome, lì `estate`, all'elenco `periodi` del manifesto
-`progetto.toml`.
+`progetto.toml`. Il `nome` scritto dentro il file dev'essere lo stesso; vale anche
+per gli Scenari, in `scenari/`.
 
 Da un `.INX` OMBRA non legge nemmeno i Punti di osservazione, e senza Punti il
 Giornale non ha serie. I Punti si scrivono nel manifesto, al posto della riga
@@ -125,7 +126,12 @@ Giornale non ha serie. I Punti si scrivono nel manifesto, al posto della riga
 distingue un comando scritto male (2) da un comando giusto che non è riuscito (1).
 
 Il percorso `meteo` di un Periodo, se relativo, parte dalla cartella da cui si
-lancia `ombra`, non da quella del Progetto.
+lancia `ombra`, non da quella del Progetto. Su Windows non può essere un percorso
+di rete, `//server/…` o `\\server\…`: un Progetto può venire da altri, e aprire un
+file in rete può consegnare l'hash della propria password al computer che lo
+ospita. Chi tiene i file meteo su un server ci arriva da un disco con una lettera,
+`Z:/…`. Sempre su Windows, il percorso non può passare da un collegamento simbolico
+o da una giunzione, che possono portare in rete.
 
 I due Periodi del caso di riferimento leggono il file EPW di Perugia in
 `materiale università/`, che non è nel repository. Da un clone il caso gira con i
@@ -158,9 +164,9 @@ sudo apt-get install -y gcc libc6-dev
 
 Su Windows il linker è quello di Visual Studio: lo installa il carico di lavoro
 «Sviluppo di applicazioni desktop con C++», anche nei soli Build Tools. Da
-PowerShell basta `cargo test`. Cinque test creano collegamenti simbolici:
+PowerShell basta `cargo test`. Otto test creano collegamenti simbolici:
 Windows li permette da un terminale aperto come amministratore, o con la
-modalità sviluppatore attiva. Altrimenti quei cinque falliscono.
+modalità sviluppatore attiva. Altrimenti quegli otto falliscono.
 
 La CI esegue i test su Ubuntu e Windows Server, entrambi x64, e su macOS arm64.
 
