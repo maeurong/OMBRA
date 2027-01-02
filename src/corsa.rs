@@ -4291,6 +4291,65 @@ mod prove {
     }
 
     #[test]
+    fn un_ombra_girata_oltre_la_ricerca_si_ferma_al_suo_limite() {
+        // 70° off, past the 48° the NOTA declares: the turn closest to it wins.
+        let t = sagoma(61, &[(0..3, 0..3)], 10.0);
+        let s = sole(30.0, 160.0);
+        let attesa = ombra_attesa_m(10.0, s);
+        for girata in [70.0, -70.0] {
+            let isolata = OmbraIsolata {
+                finestra: (0..61, 0..61),
+                celle: ombra_a_mano(&t.impronta, 61, attesa, 160.0 + girata),
+            };
+            assert_eq!(
+                scarto_dalla_geometria(&t.impronta, &isolata, 61, attesa, 1.0, s),
+                Some(48f64.copysign(girata))
+            );
+        }
+    }
+
+    #[test]
+    fn a_pari_disaccordo_resta_il_giro_piu_piccolo() {
+        // Next to 2^53 an f64 has no room for a turn of 1°: one step either way
+        // rounds back to no turn at all, and casts the same shadow bit by bit.
+        let azimut = 2f64.powi(53);
+        for giro in [-1.0, 1.0] {
+            assert_eq!(azimut + giro + 180.0, azimut + 180.0);
+        }
+        let t = sagoma(61, &[(0..4, 0..8)], 10.0);
+        let s = sole(30.0, azimut);
+        let attesa = ombra_attesa_m(10.0, s);
+        let isolata = OmbraIsolata {
+            finestra: (0..61, 0..61),
+            celle: ombra_a_mano(&t.impronta, 61, attesa, azimut),
+        };
+        assert_eq!(
+            scarto_dalla_geometria(&t.impronta, &isolata, 61, attesa, 1.0, s),
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn un_giro_che_vince_di_poco_non_si_abbandona() {
+        // The Motore's shadow is under the shortest length tried, so the turns
+        // near -12° cover almost all of it and disagree by little more than what
+        // they lay outside it, the area that gives a turn up. At -12° that area
+        // is 0.04 cells short of giving it up. -12.5° comes out 0.07 cells lower,
+        // but only by the error of the points' areas, and is given up.
+        let t = sagoma(61, &[(0..8, 0..3), (5..8, 3..8)], 10.0);
+        let s = sole(30.0, 12.0);
+        let attesa = ombra_attesa_m(10.0, s);
+        let isolata = OmbraIsolata {
+            finestra: (0..61, 0..61),
+            celle: ombra_a_mano(&t.impronta, 61, 0.4 * attesa, 2.0),
+        };
+        assert_eq!(
+            scarto_dalla_geometria(&t.impronta, &isolata, 61, attesa, 1.0, s),
+            Some(-12.0)
+        );
+    }
+
+    #[test]
     fn un_ombra_accorciata_di_una_cella_non_sposta_il_verso() {
         // The Motore's own shadow, then the same without its furthest cells
         // along the shadow, the last cell of length.
