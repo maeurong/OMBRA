@@ -374,8 +374,8 @@ fn esegui_e_interroga_lavorano_sullo_stesso_progetto() {
     assert!(detto.contains("1 Corsa"), "{detto}");
     assert!(detto.contains("riuscita"), "{detto}");
 
-    // The path of the Giornale is on the page precisely so the next command can
-    // be typed from it.
+    // `esegui` prints the path of the Giornale precisely so the next command
+    // can be typed from it.
     let giornale = detto
         .lines()
         .find_map(|r| r.trim().strip_prefix("giornale: "))

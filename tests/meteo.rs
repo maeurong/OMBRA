@@ -750,9 +750,8 @@ fn un_ora_che_manca_dentro_il_giorno_ferma_la_lettura() {
 
 #[test]
 fn un_buco_ferma_la_corsa_anche_se_la_riga_ha_un_campo_che_non_si_legge() {
-    // The order of the checks is what the Corsa sees: a missing hour stops
-    // it, a temperature that is not a number does not. On a line with both,
-    // the one that stops it has to be the one reported.
+    // A missing hour and a temperature that is not a number both stop the
+    // Corsa, each with its own error. A line with both reports the missing hour.
     let errore = leggi(&epw(vec![
         riga_piena(1, 1, 1),
         riga(1, 1, 3, "sette", "97", "0", "0", "0", "45", "4.0"),
@@ -1052,8 +1051,8 @@ fn in_un_file_di_piu_anni_il_periodo_comincia_dal_primo_giorno_intero() {
 
 #[test]
 fn un_file_che_non_si_legge_non_e_un_file_non_orario() {
-    // The Corsa tells the two apart: a file it could not read leaves it without
-    // a time zone, a file it read and found sub-hourly stops it.
+    // The Corsa stops on both and says which: `SenzaMeteo` for a file it could
+    // not read, `MeteoNonOrario` for one it read and found not hourly.
     let errore = Epw::leggi(Path::new("questo-file-non-esiste.epw")).unwrap_err();
     assert!(!errore.non_orario());
 }

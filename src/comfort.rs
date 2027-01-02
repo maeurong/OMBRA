@@ -134,8 +134,7 @@ pub const SOGLIE_DELLE_CATEGORIE: [(CategoriaDiStress, f64); 9] = [
 ];
 
 /// The Categoria di stress of a UTCI value. A NaN falls to the coldest, as the
-/// comparisons are all false: the callers in the Corsa will keep NaN out
-/// before asking.
+/// comparisons are all false: `ombra interroga` keeps NaN out before asking.
 pub fn categoria_di_stress(utci_c: f64) -> CategoriaDiStress {
     SOGLIE_DELLE_CATEGORIE
         .iter()

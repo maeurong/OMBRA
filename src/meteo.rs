@@ -5,8 +5,8 @@
 //! longitude and **time zone** — which the header carries, and the hourly
 //! values a Periodo asks for.
 //!
-//! **The time zone is the reason this module exists before the radiation does.**
-//! Until now the Corsa guessed the zone from the longitude, and a guess of one
+//! **The time zone is the reason this module was written before the radiation.**
+//! Until then the Corsa guessed the zone from the longitude, and a guess of one
 //! hour moves every shadow by fifteen degrees of hour angle. The EPW states it,
 //! and the file is already an Ingresso of the Corsa with its own checksum.
 //!

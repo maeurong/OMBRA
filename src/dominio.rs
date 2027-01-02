@@ -268,7 +268,7 @@ pub enum ModelloDiCielo {
     Isotropo,
 }
 
-/// The Postura of the person the Tmrt will be computed for.
+/// The Postura of the person the Tmrt is computed for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Postura {
     #[default]
@@ -288,7 +288,7 @@ pub enum Postura {
 pub struct ScelteDiProgetto {
     pub modello_di_cielo: ModelloDiCielo,
     pub postura: Postura,
-    /// The smallest step between two adjacent cells that will form a Muro.
+    /// The smallest step between two adjacent cells that forms a Muro.
     /// The Corsa passes it to `motore::muri`.
     pub soglia_del_muro_m: f64,
 }

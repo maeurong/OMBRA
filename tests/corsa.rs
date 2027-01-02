@@ -2,8 +2,10 @@
 //! if the defence it names is removed from `src/giornale.rs` or `src/corsa.rs`.
 //!
 //! The Giornale is read back **with the TOML parser**, never by looking for a
-//! substring: a Giornale that does not re-read does not exist, because the page
-//! and the print sheet are renderings of that one file.
+//! substring, except for the order of two sections, which the parser does not
+//! keep: a Giornale that does not re-read does not exist, because what
+//! `ombra interroga` shows is a rendering of that one file, and the interface
+//! will be another.
 
 mod comune;
 
@@ -1316,8 +1318,7 @@ fn il_giornale_dichiara_l_istante_del_sole_e_il_minuto_del_file_meteo() {
             .map(|m| m.as_integer().unwrap())
             .collect();
         assert_eq!(minuti, vec![atteso]);
-        // The note explains the key it sits next to, and only when there is a
-        // file to explain.
+        // The note explains the key it sits next to.
         let nota = tabella["sole"]["nota"].as_str().unwrap();
         assert!(nota.contains("minuti_del_file_meteo"), "{nota}");
         assert!(nota.contains("k + 0:30"), "{nota}");
@@ -1339,9 +1340,9 @@ fn il_giornale_dichiara_la_rotazione_tolta_all_azimut() {
 
 #[test]
 fn un_file_meteo_non_orario_ferma_la_corsa_prima_del_calcolo() {
-    // A file that will not read leaves the Corsa without a time zone and it
-    // runs on a guess it declares. A file that reads and is not hourly is
-    // another matter: the Corsa would be computed on hours that are not hours.
+    // A file that will not read stops the Corsa, which is left without a time
+    // zone and without weather. One that reads and is not hourly stops it too:
+    // the Corsa would be computed on hours that are not hours.
     let mut mezz_ora = due_giorni("0");
     mezz_ora[30].2 = "30";
     let mut ripetuta = due_giorni("60");
@@ -1443,11 +1444,10 @@ fn il_fuso_orario_della_corsa_viene_dal_file_meteo() {
 }
 
 /// The observer of the sun stands at the station's height, which the weather
-/// file declares (213 m here), and at 0 without one. The Giornale is the only
-/// place it shows: 1830 m against 0 moves the zenith by 2.5e-7 degrees in the
-/// record, far below anything a shadow can see, so no test of the shadows
-/// covers the
-/// passage from `Luogo` to `sole::posizione` inside `marcia`.
+/// file declares (213 m here). The Giornale is the only place it shows: 1830 m
+/// against 0 moves the zenith by 2.5e-7 degrees in the record, far below
+/// anything a shadow can see, so no test of the shadows covers the passage from
+/// `Luogo` to `sole::posizione` inside `marcia`.
 #[test]
 fn la_quota_del_sole_viene_dal_file_meteo() {
     let dir = tempdir_di_prova("quota-dal-meteo");
@@ -3123,11 +3123,8 @@ fn una_verifica_mai_eseguita_alza_la_bandiera() {
 
 #[test]
 fn il_giornale_riporta_il_cielo_visibile_con_e_senza_le_chiome() {
-    // A sky view factor does not depend on the hour, so it is the one field of
-    // the radiative chain a Corsa can report today without a Motore that
-    // computes radiation. Two fields and not one: masonry is permanent and a
-    // tree is a decision, and a study that cannot tell them apart cannot argue
-    // for the planting.
+    // Two fields and not one: masonry is permanent and a tree is a decision,
+    // and a study that cannot tell them apart cannot argue for the planting.
     let mut progetto = progetto_di_prova(9, vec![periodo("estate", 7, 15, 4)]);
     progetto.scenari[0].alberi = vec![albero_di_prova("QURO", (2.5, 2.5))];
     let (_, rapporto) = scrivi_ed_esegui("cielo-visibile", &progetto);
