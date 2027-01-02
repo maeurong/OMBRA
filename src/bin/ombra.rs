@@ -302,6 +302,13 @@ fn riassunto(tabella: &toml::Table, m: &Messaggi) -> String {
     } else {
         (m.verifiche_con_bandiera)(con_bandiera)
     });
+    let motore_verificato = tabella
+        .get("verifica_motore")
+        .and_then(|v| v.get("eseguita"))
+        .and_then(|v| v.as_bool());
+    if motore_verificato == Some(false) {
+        righe.push(m.motore_non_verificato.to_owned());
+    }
 
     // What the views need to write an Ora as a day and an interval: the start
     // of the Periodo, and the list of Ore the extremes of a field point into.
@@ -381,6 +388,9 @@ fn riassunto(tabella: &toml::Table, m: &Messaggi) -> String {
                 }
                 // No minimum was invented for a field with nothing in it, and
                 // none is invented here either.
+                _ if serie.is_empty() && nome.ends_with(" ai Punti") => {
+                    format!("  {nome}: {}", m.campo_senza_punti)
+                }
                 _ => format!("  {nome}: {}", m.campo_senza_dato),
             };
             righe.push(riga);

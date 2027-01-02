@@ -133,8 +133,12 @@ pub struct Messaggi {
     pub esito: &'static str,
     pub verifiche_con_bandiera: fn(usize) -> String,
     pub nessuna_bandiera: &'static str,
+    /// `[verifica_motore]` found no pair to measure, so its flag says nothing.
+    pub motore_non_verificato: &'static str,
     pub campi: &'static str,
     pub campo_senza_dato: &'static str,
+    /// For the fields that exist only at the Punti di osservazione.
+    pub campo_senza_punti: &'static str,
     pub punti: &'static str,
     /// The label of a Punto, its hours in the sun, the hours of the Periodo,
     /// and the per cent of the sky it sees.
@@ -387,8 +391,11 @@ pub const ITALIANO: Messaggi = Messaggi {
         )
     },
     nessuna_bandiera: "nessuna bandiera alzata",
+    motore_non_verificato:
+        "Verifica del Motore non eseguita: nessuna ombra basta a misurare la direzione",
     campi: "campi:",
     campo_senza_dato: "tutto senza dato",
+    campo_senza_punti: "nessun Punto di osservazione nel Progetto",
     punti: "punti di osservazione:",
     punto_sole_e_cielo: |etichetta, ore, su, cielo| {
         format!("  {etichetta}: {ore:.1} h di sole su {su}, vede il {cielo:.0}% del cielo")
@@ -829,8 +836,11 @@ pub const INGLESE: Messaggi = Messaggi {
         )
     },
     nessuna_bandiera: "no flag raised",
+    motore_non_verificato:
+        "[verifica_motore] not run: no shadow is enough to measure the direction",
     campi: "fields:",
     campo_senza_dato: "no data at all",
+    campo_senza_punti: "no observation point in the Progetto",
     punti: "observation points:",
     punto_sole_e_cielo: |etichetta, ore, su, cielo| {
         format!("  {etichetta}: {ore:.1} h of sun out of {su}, sees {cielo:.0}% of the sky")

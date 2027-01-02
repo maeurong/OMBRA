@@ -436,11 +436,93 @@ fn interroga_conta_tutte_le_verifiche() {
     }
 }
 
+#[test]
+fn interroga_dice_quando_la_verifica_del_motore_non_e_stata_eseguita() {
+    let dir = tempdir("cli-interroga-motore-non-verificato");
+    let file = dir.join("giornale.toml");
+    let detto = |lingua: &str, testo: &str| {
+        fs::write(&file, testo).unwrap();
+        let esito = ombra(&["--lingua", lingua, "interroga", file.to_str().unwrap()]);
+        assert_eq!(codice(&esito), 0, "{}", errori(&esito));
+        uscita(&esito)
+    };
+    // Right under the line on the flags, which alone reads as a check passed.
+    let non_eseguita = "[verifica_motore]\neseguita = false\nbandiera = false\n";
+    for (lingua, attese) in [
+        (
+            "it",
+            "nessuna bandiera alzata\n\
+             Verifica del Motore non eseguita: nessuna ombra basta a misurare la direzione\n",
+        ),
+        (
+            "en",
+            "no flag raised\n\
+             [verifica_motore] not run: no shadow is enough to measure the direction\n",
+        ),
+    ] {
+        let detto = detto(lingua, non_eseguita);
+        assert!(detto.contains(attese), "{detto}");
+    }
+    let con_un_altra = format!("{non_eseguita}[verifica_ombra]\nbandiera = true\n");
+    let detto_it = detto("it", &con_un_altra);
+    assert!(
+        detto_it.contains("la bandiera alzata\nVerifica del Motore non eseguita"),
+        "{detto_it}"
+    );
+    // Run, or written by a version that had no such check.
+    for altro in [
+        "[verifica_motore]\neseguita = true\nbandiera = false\n",
+        "[corsa]\n",
+    ] {
+        let detto = detto("it", altro);
+        assert!(!detto.contains("Verifica del Motore"), "{detto}");
+    }
+}
+
+#[test]
+fn interroga_senza_punti_dice_perche_mancano_i_valori_ai_punti() {
+    let giornale = giornale_di("cli-senza-punti", |p| p.punti.clear());
+    for (lingua, motivo) in [
+        ("it", "nessun Punto di osservazione nel Progetto"),
+        ("en", "no observation point in the Progetto"),
+    ] {
+        let esito = ombra(&["--lingua", lingua, "interroga", giornale.to_str().unwrap()]);
+        let detto = uscita(&esito);
+        for campo in ["L↓ ai Punti", "L↑ ai Punti"] {
+            assert!(detto.contains(&format!("{campo}: {motivo}")), "{detto}");
+        }
+    }
+}
+
+#[test]
+fn interroga_non_da_la_colpa_ai_punti_di_ogni_campo_vuoto() {
+    let file = tempdir("cli-interroga-campo-vuoto").join("giornale.toml");
+    for testo in [
+        // No Punti, and a field that has nothing to do with them.
+        "[[campo]]\ncampo = \"UTCI\"\n",
+        // A field at the Punti, which are there.
+        "[[serie]]\n[[campo]]\ncampo = \"L↓ ai Punti\"\n",
+    ] {
+        fs::write(&file, testo).unwrap();
+        let esito = ombra(&["--lingua", "it", "interroga", file.to_str().unwrap()]);
+        let detto = uscita(&esito);
+        assert!(detto.contains(": tutto senza dato"), "{detto}");
+    }
+}
+
 /// Runs the Progetto of `scrivi_progetto` in `nome` and returns the path of its
 /// Giornale.
 fn giornale_del_progetto(nome: &str) -> PathBuf {
+    giornale_di(nome, |_| {})
+}
+
+/// As [`giornale_del_progetto`], with the Progetto changed before it runs.
+fn giornale_di(nome: &str, cambia: impl Fn(&mut ombra::dominio::Progetto)) -> PathBuf {
     let dir = tempdir(nome);
     scrivi_progetto(&dir);
+    let mut progetto = ombra::progetto::leggi(&dir).unwrap();
+    cambia(&mut progetto);
+    ombra::progetto::scrivi(&dir, &progetto).unwrap();
     let esito = ombra(&["--lingua", "it", "esegui", dir.to_str().unwrap()]);
     assert_eq!(codice(&esito), 0, "{}", errori(&esito));
     let detto = uscita(&esito);
